@@ -1,0 +1,279 @@
+# WorkPilot 项目说明
+
+## 项目定位
+
+WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平台。
+
+它不是一个单纯的聊天机器人，而是一个能进入企业工作流的 AI 助手。项目目标是把“知识检索、Agent 分析、工单流转、人工处理、知识沉淀”串成一个完整闭环。
+
+核心流程：
+
+```text
+用户提问 -> 知识检索 -> Agent 分析 -> 工单流转 -> 人工处理 -> 知识沉淀
+```
+
+## 核心概念
+
+### Agent
+
+Agent 是系统里的 AI 助手。
+
+它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
+
+当前阶段 Agent 还是 MVP mock 版本，主要用于跑通调用链路。后续会接入 LangGraph、RAG、工具调用和人工确认节点。
+
+### 知识库
+
+知识库用于保存企业内部文档和经验材料，例如：
+
+- 排障手册
+- 操作流程
+- 制度文档
+- 产品说明
+- 历史问题复盘
+
+后续知识库会支持文档上传、内容解析、文本切分、向量化、Qdrant 检索和答案引用来源展示。
+
+### 工单
+
+工单是一条需要被跟进处理的任务记录。
+
+当一个问题不能只靠 Agent 回答解决，而是需要人工介入时，就应该创建工单。
+
+典型工单示例：
+
+```text
+标题：支付失败率升高
+描述：Agent 初步判断可能和支付网关超时有关，需要 SRE 介入排查
+优先级：HIGH
+状态：OPEN
+处理人：暂未分配
+```
+
+当前工单状态流转：
+
+```text
+OPEN -> IN_PROGRESS -> RESOLVED -> CLOSED
+```
+
+系统支持的合法流转：
+
+```text
+OPEN -> IN_PROGRESS / CLOSED
+IN_PROGRESS -> RESOLVED / OPEN
+RESOLVED -> CLOSED / IN_PROGRESS
+CLOSED -> 不可再流转
+```
+
+## 项目模块
+
+```text
+web/          Vue 3 + TypeScript + Vite 前端后台
+backend/      Spring Boot + MyBatis 后端业务服务
+ai-service/   FastAPI Agent/RAG 服务
+infra/        MySQL、Redis、MinIO、Qdrant 等基础设施
+docs/         架构、接口、路线图等文档
+```
+
+## 技术栈
+
+### 前端
+
+- Vue 3
+- TypeScript
+- Vite
+
+### 后端
+
+- Java 21
+- Spring Boot 3
+- MyBatis
+- Maven
+- MySQL
+- Springdoc OpenAPI
+
+### AI 服务
+
+- Python
+- FastAPI
+- LangGraph
+- LangChain
+- Qdrant
+
+### 基础设施
+
+- Docker Compose
+- MySQL
+- Redis
+- MinIO
+- Qdrant
+
+## 当前业务链路
+
+### Agent 对话链路
+
+```text
+web -> backend /api/agent/chat -> ai-service /agent/chat
+```
+
+执行过程：
+
+1. 用户在前端 Agent 工作台输入问题。
+2. 前端调用后端 `/api/agent/chat`。
+3. 后端通过 `AgentClient` 调用 AI 服务 `/agent/chat`。
+4. AI 服务返回回答、执行步骤、引用来源和是否建议创建工单。
+5. 后端将本次 Agent 运行记录写入 `agent_runs` 表。
+6. 前端展示 Agent 回答和执行轨迹。
+7. 如果 Agent 建议人工介入，前端可以一键创建真实工单。
+
+### 工单链路
+
+```text
+web -> backend /api/tickets -> MySQL tickets
+```
+
+当前支持：
+
+- 创建工单
+- 通过真实表单创建工单
+- 查询工单列表
+- 更新工单状态
+- 从 Agent 工作台一键创建工单
+
+### 知识库链路
+
+```text
+web -> backend /api/knowledge/documents -> MySQL knowledge_documents
+```
+
+当前支持：
+
+- 创建知识文档元数据
+- 通过真实表单创建知识文档元数据
+- 查询知识文档列表
+
+## 数据表
+
+当前 MySQL 初始化脚本位于：
+
+```text
+infra/mysql/init/001_schema.sql
+```
+
+已包含基础表：
+
+- `users`：用户
+- `knowledge_documents`：知识库文档元数据
+- `tickets`：工单
+- `agent_runs`：Agent 运行记录
+
+## 已完成功能
+
+- 项目骨架
+- Docker Compose 基础设施配置
+- Vue 前端后台骨架
+- Spring Boot 后端服务骨架
+- FastAPI AI 服务骨架
+- MySQL 初始化表结构
+- 健康检查接口
+- Agent 对话接口
+- AI 服务 mock workflow
+- 后端调用 AI 服务
+- AI 服务不可用时的后端 fallback
+- Agent 运行记录落库
+- 工单创建与列表
+- 工单状态流转
+- Agent 一键创建工单
+- 知识库文档创建与列表
+- 前端工单和知识库真实创建表单
+- 后端统一异常响应
+- 参数校验错误格式化
+- 前端展示后端错误信息
+- OpenAPI/Swagger 接口文档
+- `.env`、`.env.example`、Docker Compose 和后端默认 MySQL 配置对齐
+- 后端基础单元测试
+
+## 下一步计划
+
+### 1. 企业后端基本功
+
+- RBAC 权限模型
+- 操作审计日志
+- Redis 会话缓存
+
+### 2. RAG 能力
+
+- 文档上传到 MinIO
+- 文档解析
+- 文本切分
+- 向量化
+- 写入 Qdrant
+- Agent 检索知识库
+- 答案引用来源展示
+
+### 3. Agent 工具调用
+
+- 工具注册中心
+- 工具权限控制
+- LangGraph 多节点工作流
+- 人工确认节点
+- Agent 执行轨迹落库
+
+## 本地启动顺序
+
+### 1. 启动基础设施
+
+```powershell
+docker compose up -d mysql redis minio qdrant
+```
+
+### 2. 启动后端
+
+```powershell
+cd backend
+mvn spring-boot:run
+```
+
+后端接口文档：
+
+```text
+http://localhost:8080/api/swagger-ui/index.html
+```
+
+### 3. 启动 AI 服务
+
+```powershell
+cd ai-service
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8001
+```
+
+### 4. 启动前端
+
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+## 维护说明
+
+这份文档用于记录项目整体理解和阶段性进展。后续每完成一个业务闭环、架构调整或重要功能，都应该同步更新本文档。
+
+## 验证命令
+
+后端：
+
+```powershell
+cd backend
+mvn test
+```
+
+前端：
+
+```powershell
+cd web
+npm run build
+```

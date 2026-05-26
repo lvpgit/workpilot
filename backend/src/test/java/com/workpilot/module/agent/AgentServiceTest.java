@@ -1,0 +1,54 @@
+package com.workpilot.module.agent;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** AgentService 单元测试：用 mock 隔离外部依赖，仅验证业务行为。 */
+@ExtendWith(MockitoExtension.class) // 启用 Mockito 扩展，不启动 Spring 容器
+class AgentServiceTest {
+    @Mock
+    private AgentClient agentClient; // 模拟 AI 客户端调用
+
+    @Mock
+    private AgentRunMapper agentRunMapper; // 模拟持久化写入
+
+    @InjectMocks
+    private AgentService agentService; // 被测对象，自动注入上述 mock
+
+    @Test
+    void chatPersistsAgentRunAndReturnsResponse() {
+        // Given: 准备请求、下游响应与 mock 行为
+        AgentChatRequest request = new AgentChatRequest("conv-001", "Payment failures increased");
+        AgentChatResponse response = new AgentChatResponse(
+                "conv-001",
+                "Create a high priority ticket.",
+                List.of("classify intent", "suggest ticket escalation"),
+                List.of("mock://knowledge/payment-troubleshooting"),
+                true
+        );
+        when(agentClient.chat(request)).thenReturn(response);
+
+        // When: 调用被测方法
+        AgentChatResponse result = agentService.chat(request);
+
+        // Then: 校验落库参数与返回值
+        ArgumentCaptor<AgentRunInsertParam> captor = ArgumentCaptor.forClass(AgentRunInsertParam.class);
+        verify(agentRunMapper).insert(captor.capture());
+        AgentRunInsertParam persisted = captor.getValue();
+        assertThat(persisted.getConversationId()).isEqualTo("conv-001");
+        assertThat(persisted.getUserMessage()).isEqualTo("Payment failures increased");
+        assertThat(persisted.getFinalAnswer()).isEqualTo("Create a high priority ticket.");
+        assertThat(persisted.getStatus()).isEqualTo("COMPLETED");
+        assertThat(result).isSameAs(response);
+    }
+}
