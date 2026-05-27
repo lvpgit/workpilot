@@ -36,14 +36,27 @@ export interface AuditLog {
 }
 
 export interface CurrentUser {
+  sessionId: string
   username: string
   displayName: string
   roleCode: string
 }
 
+let authHeaders: Record<string, string> = {}
+
+export function setCurrentSession(sessionId: string) {
+  authHeaders = {
+    'X-Session-Id': sessionId
+  }
+}
+
+export function clearCurrentSession() {
+  authHeaders = {}
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    headers: { 'Content-Type': 'application/json', ...authHeaders, ...options?.headers },
     ...options
   })
 

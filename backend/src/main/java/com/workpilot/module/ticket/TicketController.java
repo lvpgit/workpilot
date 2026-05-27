@@ -1,6 +1,7 @@
 package com.workpilot.module.ticket;
 
 import com.workpilot.common.ApiResponse;
+import com.workpilot.common.RequireRole;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -28,11 +29,13 @@ public class TicketController {
     }
 
     @PostMapping
+    @RequireRole({"ADMIN", "OPERATOR"})
     public ApiResponse<Map<String, Long>> create(@Valid @RequestBody CreateTicketRequest request) {
         return ApiResponse.ok(Map.of("id", ticketService.create(request)));
     }
 
     @PatchMapping("/{id}/status")
+    @RequireRole({"ADMIN", "OPERATOR"})
     public ApiResponse<Ticket> updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateTicketStatusRequest request

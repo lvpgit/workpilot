@@ -16,6 +16,9 @@ class AuthServiceTest {
     @Mock
     private UserMapper userMapper;
 
+    @Mock
+    private SessionService sessionService;
+
     @InjectMocks
     private AuthService authService;
 
@@ -28,9 +31,16 @@ class AuthServiceTest {
                 .roleCode("ADMIN")
                 .build();
         when(userMapper.findByUsername("admin")).thenReturn(user);
+        when(sessionService.createSession(user)).thenReturn(new AuthSession(
+                "session-1",
+                "admin",
+                "System Admin",
+                "ADMIN"
+        ));
 
         LoginResponse response = authService.login(new LoginRequest("admin", "admin123"));
 
+        assertThat(response.sessionId()).isEqualTo("session-1");
         assertThat(response.username()).isEqualTo("admin");
         assertThat(response.displayName()).isEqualTo("System Admin");
         assertThat(response.roleCode()).isEqualTo("ADMIN");

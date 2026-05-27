@@ -8,6 +8,8 @@ import {
   listDocuments,
   listTickets,
   login,
+  clearCurrentSession,
+  setCurrentSession,
   updateTicketStatus,
   type AuditLog,
   type AgentChatResponse,
@@ -67,11 +69,13 @@ async function loadInitialData() {
 function submitLogin() {
   safeRun(async () => {
     currentUser.value = await login(loginForm.value.username.trim(), loginForm.value.password)
+    setCurrentSession(currentUser.value.sessionId)
     await loadInitialData()
   })
 }
 
 function logout() {
+  clearCurrentSession()
   currentUser.value = null
   agentResult.value = null
   createdAgentTicketId.value = null

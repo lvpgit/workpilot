@@ -8,9 +8,11 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 @Service
 public class AuthService {
     private final UserMapper userMapper;
+    private final SessionService sessionService;
 
-    public AuthService(UserMapper userMapper) {
+    public AuthService(UserMapper userMapper, SessionService sessionService) {
         this.userMapper = userMapper;
+        this.sessionService = sessionService;
     }
 
     public LoginResponse login(LoginRequest request) {
@@ -18,6 +20,14 @@ public class AuthService {
         if (user == null || !user.getPassword().equals(request.password())) {
             throw new ResponseStatusException(UNAUTHORIZED, "用户名或密码错误");
         }
-        return new LoginResponse(user.getUsername(), user.getDisplayName(), user.getRoleCode());
+
+        //登录成功，创建session并存入redis
+        AuthSession session = sessionService.createSession(user);
+        return new LoginResponse(
+                session.sessionId(),
+                session.username(),
+                session.displayName(),
+                session.roleCode()
+        );
     }
 }

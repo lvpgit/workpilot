@@ -1,6 +1,7 @@
 package com.workpilot.module.knowledge;
 
 import com.workpilot.common.ApiResponse;
+import com.workpilot.common.RequireRole;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,6 +27,7 @@ public class KnowledgeDocumentController {
     }
 
     @PostMapping
+    @RequireRole({"ADMIN"})
     public ApiResponse<Map<String, Long>> create(@Valid @RequestBody CreateKnowledgeDocumentRequest request) {
         return ApiResponse.ok(Map.of("id", service.create(request)));
     }

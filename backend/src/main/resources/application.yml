@@ -11,6 +11,12 @@ spring:
     username: ${MYSQL_USER:lvpin}
     password: ${MYSQL_PASSWORD:123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:123456}
+      timeout: 2s
 
 mybatis:
   type-aliases-package: com.workpilot.module/*/*Mapper
@@ -20,8 +26,31 @@ mybatis:
 workpilot:
   ai-service-base-url: ${AI_SERVICE_BASE_URL:http://localhost:8001}
 
+springdoc:
+  # 禁用自动生成 /v3/api-docs 端点（因为我们用 Knife4j 替代），设为 false 则不生成单独的 /v3/api-docs
+  swagger-ui:
+    # Knife4j 官方推荐设置
+    enabled: false
+  api-docs:
+    enabled: true
+  paths-to-exclude: /error
+  show-actuator: false
+  use-fqn: false
+
+knife4j:
+  # Knife4j 配置
+  enable: true
+  openapi:
+    # 聚合多个 OpenAPI 文档（可选）
+    group-configs: [ ]
+  documents: [ ]
+  before-script: [ ]
+  after-script: [ ]
+  header: [ ]
+
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+

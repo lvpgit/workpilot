@@ -62,6 +62,15 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - `ADMIN`：全部操作
   - `OPERATOR`：运行 Agent、创建/处理工单、查看知识库
   - `VIEWER`：查看数据和审计日志，不能创建或修改
+- 后端接口权限：
+  - `@RequireRole`
+  - `RoleInterceptor`
+  - `WebConfig`
+  - 登录成功后后端生成 `sessionId`
+  - Redis 保存 `sessionId -> 当前用户`
+  - 前端请求自动携带 `X-Session-Id`
+  - 后端从 Redis 会话恢复当前用户和角色
+  - 审计日志 actor 从当前会话读取
 
 ## 重要入口
 
@@ -103,7 +112,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 5, Failures: 0, Errors: 0
+Tests run: 14, Failures: 0, Errors: 0
 BUILD SUCCESS
 ```
 
@@ -118,19 +127,21 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：RBAC 权限模型。
+下一步建议做：RAG 文档上传和解析链路。
 
 目标：
 
 ```text
-用户登录 -> 角色识别 -> 接口权限控制 -> 前端按角色展示入口
+上传文档 -> 保存文件到 MinIO -> 解析文本 -> 文本切分 -> 写入知识库处理状态
 ```
 
 建议实现顺序：
 
-1. 前端请求头带上 `X-Username` 和 `X-User-Role`。
-2. 后端增加 `@RequireRole` 和权限拦截器。
-3. 审计日志 actor 从 `X-Username` 读取。
+1. 为知识库新增上传接口和上传表单。
+2. 后端接入 MinIO 客户端并保存原始文件。
+3. 记录文档文件地址、大小和处理状态。
+4. 增加简单文本解析入口，先支持 `.txt` / `.md`。
+5. 为后续切分、向量化和 Qdrant 检索预留状态流转。
 
 ## 下一次会话怎么接上
 

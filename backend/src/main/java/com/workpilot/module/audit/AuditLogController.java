@@ -1,6 +1,7 @@
 package com.workpilot.module.audit;
 
 import com.workpilot.common.ApiResponse;
+import com.workpilot.common.RequireRole;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -18,6 +19,7 @@ public class AuditLogController {
     }
 
     @GetMapping
+    @RequireRole({"ADMIN", "VIEWER"})
     public ApiResponse<List<AuditLog>> list(@RequestParam(defaultValue = "50") int limit) {
         return ApiResponse.ok(auditLogService.findRecent(limit));
     }
