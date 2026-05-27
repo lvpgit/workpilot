@@ -4,20 +4,23 @@ import {
   chatWithAgent,
   createDocument,
   createTicket,
+  listAuditLogs,
   listDocuments,
   listTickets,
   updateTicketStatus,
+  type AuditLog,
   type AgentChatResponse,
   type KnowledgeDocument,
   type Ticket
 } from './api'
 
-const activeView = ref<'workspace' | 'knowledge' | 'tickets'>('workspace')
+const activeView = ref<'workspace' | 'knowledge' | 'tickets' | 'audit'>('workspace')
 const message = ref('线上订单支付失败率升高，帮我查一下可能原因')
 const agentResult = ref<AgentChatResponse | null>(null)
 const createdAgentTicketId = ref<number | null>(null)
 const tickets = ref<Ticket[]>([])
 const documents = ref<KnowledgeDocument[]>([])
+const auditLogs = ref<AuditLog[]>([])
 const ticketForm = ref({
   title: '',
   description: '',
@@ -47,6 +50,7 @@ function runAgent() {
   safeRun(async () => {
     createdAgentTicketId.value = null
     agentResult.value = await chatWithAgent(message.value)
+    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -54,6 +58,7 @@ function submitTicket() {
   safeRun(async () => {
     await createTicket(ticketForm.value.title.trim(), ticketForm.value.description.trim(), ticketForm.value.priority)
     tickets.value = await listTickets()
+    auditLogs.value = await listAuditLogs()
     ticketForm.value = {
       title: '',
       description: '',
@@ -70,6 +75,7 @@ function submitDocument() {
       documentForm.value.contentType
     )
     documents.value = await listDocuments()
+    auditLogs.value = await listAuditLogs()
     documentForm.value = {
       title: '',
       category: 'SRE',
@@ -102,6 +108,7 @@ function changeTicketStatus(ticket: Ticket, status: string) {
   safeRun(async () => {
     await updateTicketStatus(ticket.id, status)
     tickets.value = await listTickets()
+    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -139,15 +146,41 @@ function createTicketFromAgent() {
     const created = await createTicket(buildAgentTicketTitle(), buildAgentTicketDescription(agentResult.value!), 'HIGH')
     createdAgentTicketId.value = created.id
     tickets.value = await listTickets()
+    auditLogs.value = await listAuditLogs()
     activeView.value = 'tickets'
   })
 }
 
+function refreshAuditLogs() {
+  safeRun(async () => {
+    auditLogs.value = await listAuditLogs()
+  })
+}
+
+function pageTitle() {
+  const titles = {
+    workspace: 'Agent 工作台',
+    knowledge: '知识库管理',
+    tickets: '工单流转',
+    audit: '审计日志'
+  }
+  return titles[activeView.value]
+}
+
+function formatDateTime(value: string) {
+  return new Date(value).toLocaleString()
+}
+
 onMounted(() => {
   safeRun(async () => {
-    const [ticketData, documentData] = await Promise.allSettled([listTickets(), listDocuments()])
+    const [ticketData, documentData, auditData] = await Promise.allSettled([
+      listTickets(),
+      listDocuments(),
+      listAuditLogs()
+    ])
     if (ticketData.status === 'fulfilled') tickets.value = ticketData.value
     if (documentData.status === 'fulfilled') documents.value = documentData.value
+    if (auditData.status === 'fulfilled') auditLogs.value = auditData.value
   })
 })
 </script>
@@ -167,13 +200,14 @@ onMounted(() => {
         <button :class="{ active: activeView === 'workspace' }" @click="activeView = 'workspace'">工作台</button>
         <button :class="{ active: activeView === 'knowledge' }" @click="activeView = 'knowledge'">知识库</button>
         <button :class="{ active: activeView === 'tickets' }" @click="activeView = 'tickets'">工单</button>
+        <button :class="{ active: activeView === 'audit' }" @click="activeView = 'audit'">审计日志</button>
       </nav>
     </aside>
 
     <section class="content">
       <header class="topbar">
         <div>
-          <h1>{{ activeView === 'workspace' ? 'Agent 工作台' : activeView === 'knowledge' ? '知识库管理' : '工单流转' }}</h1>
+          <h1>{{ pageTitle() }}</h1>
           <p>把问答、工具调用、工单和知识沉淀接进同一个企业流程。</p>
         </div>
         <span class="status-dot">{{ loading ? '处理中' : '就绪' }}</span>
@@ -335,6 +369,35 @@ onMounted(() => {
             </tbody>
           </table>
         </section>
+      </section>
+
+      <section v-if="activeView === 'audit'" class="panel">
+        <div class="section-title">
+          <h2>最近操作</h2>
+          <button class="secondary" :disabled="loading" @click="refreshAuditLogs">刷新</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>时间</th>
+              <th>操作者</th>
+              <th>动作</th>
+              <th>资源</th>
+              <th>描述</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="log in auditLogs" :key="log.id">
+              <td>{{ log.id }}</td>
+              <td>{{ formatDateTime(log.createdAt) }}</td>
+              <td>{{ log.actor }}</td>
+              <td>{{ log.action }}</td>
+              <td>{{ log.resourceType }} #{{ log.resourceId || '-' }}</td>
+              <td>{{ log.description || '-' }}</td>
+            </tr>
+          </tbody>
+        </table>
       </section>
     </section>
   </main>

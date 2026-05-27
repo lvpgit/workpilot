@@ -35,7 +35,16 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  actor VARCHAR(64) NOT NULL,
+  action VARCHAR(64) NOT NULL,
+  resource_type VARCHAR(64) NOT NULL,
+  resource_id VARCHAR(64),
+  description TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 INSERT INTO users (username, display_name, role_code)
 VALUES ('admin', 'System Admin', 'ADMIN')
 ON DUPLICATE KEY UPDATE display_name = VALUES(display_name);
-

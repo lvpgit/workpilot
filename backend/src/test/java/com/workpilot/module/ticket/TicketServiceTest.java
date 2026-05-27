@@ -1,5 +1,6 @@
 package com.workpilot.module.ticket;
 
+import com.workpilot.module.audit.AuditLogService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -12,6 +13,7 @@ import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,6 +21,9 @@ import static org.mockito.Mockito.when;
 class TicketServiceTest {
     @Mock
     private TicketMapper ticketMapper;
+
+    @Mock
+    private AuditLogService auditLogService;
 
     @InjectMocks
     private TicketService ticketService;
@@ -35,6 +40,12 @@ class TicketServiceTest {
         verify(ticketMapper).updateStatus(org.mockito.ArgumentMatchers.eq(1L), statusCaptor.capture());
         assertThat(statusCaptor.getValue()).isEqualTo("IN_PROGRESS");
         assertThat(result.status()).isEqualTo("IN_PROGRESS");
+        verify(auditLogService).record(
+                eq("TICKET_STATUS_UPDATED"),
+                eq("TICKET"),
+                eq("1"),
+                eq("Ticket status changed from OPEN to IN_PROGRESS")
+        );
     }
 
     @Test

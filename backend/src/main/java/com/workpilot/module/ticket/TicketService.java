@@ -1,5 +1,6 @@
 package com.workpilot.module.ticket;
 
+import com.workpilot.module.audit.AuditLogService;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -11,9 +12,11 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 @Service
 public class TicketService {
     private final TicketMapper ticketMapper;
+    private final AuditLogService auditLogService;
 
-    public TicketService(TicketMapper ticketMapper) {
+    public TicketService(TicketMapper ticketMapper, AuditLogService auditLogService) {
         this.ticketMapper = ticketMapper;
+        this.auditLogService = auditLogService;
     }
 
     public List<Ticket> findAll() {
@@ -27,6 +30,12 @@ public class TicketService {
                 request.priority()
         );
         ticketMapper.insert(param);
+        auditLogService.record(
+                "TICKET_CREATED",
+                "TICKET",
+                String.valueOf(param.getId()),
+                "Created ticket: %s".formatted(request.title())
+        );
         return param.getId();
     }
 
@@ -51,7 +60,14 @@ public class TicketService {
         }
 
         ticketMapper.updateStatus(id, target.name());
-        return ticketMapper.findById(id);
+        Ticket updatedTicket = ticketMapper.findById(id);
+        auditLogService.record(
+                "TICKET_STATUS_UPDATED",
+                "TICKET",
+                String.valueOf(id),
+                "Ticket status changed from %s to %s".formatted(current, target)
+        );
+        return updatedTicket;
     }
 
     private TicketStatus parseStatus(String status) {

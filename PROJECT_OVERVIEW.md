@@ -166,6 +166,7 @@ infra/mysql/init/001_schema.sql
 - `knowledge_documents`：知识库文档元数据
 - `tickets`：工单
 - `agent_runs`：Agent 运行记录
+- `audit_logs`：操作审计日志
 
 ## 已完成功能
 
@@ -192,13 +193,13 @@ infra/mysql/init/001_schema.sql
 - OpenAPI/Swagger 接口文档
 - `.env`、`.env.example`、Docker Compose 和后端默认 MySQL 配置对齐
 - 后端基础单元测试
+- 操作审计日志表、写入服务、查询接口和前端页面
 
 ## 下一步计划
 
 ### 1. 企业后端基本功
 
 - RBAC 权限模型
-- 操作审计日志
 - Redis 会话缓存
 
 ### 2. RAG 能力

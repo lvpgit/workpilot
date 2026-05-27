@@ -71,6 +71,21 @@ CLOSED -> 不可再流转
 }
 ```
 
+### 审计日志
+
+`GET /api/audit/logs?limit=50`
+
+返回最近操作日志，`limit` 默认 50，后端会限制在 1 到 100 之间。
+
+当前记录的动作：
+
+```text
+AGENT_CHAT
+TICKET_CREATED
+TICKET_STATUS_UPDATED
+KNOWLEDGE_DOCUMENT_CREATED
+```
+
 ## FastAPI ai-service
 
 ### Agent 工作流

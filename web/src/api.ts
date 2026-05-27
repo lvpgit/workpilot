@@ -25,6 +25,16 @@ export interface KnowledgeDocument {
   status: string
 }
 
+export interface AuditLog {
+  id: number
+  actor: string
+  action: string
+  resourceType: string
+  resourceId?: string
+  description?: string
+  createdAt: string
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -77,4 +87,8 @@ export function createDocument(title: string, category: string, contentType: str
     method: 'POST',
     body: JSON.stringify({ title, category, contentType })
   })
+}
+
+export function listAuditLogs(limit = 50): Promise<AuditLog[]> {
+  return request(`/audit/logs?limit=${limit}`)
 }

@@ -49,6 +49,11 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - OpenAPI / Swagger
 - `.env`、`.env.example`、`docker-compose.yml`、`application.yml` 默认配置对齐
 - 后端基础单元测试
+- 操作审计日志：
+  - `audit_logs` 表
+  - `GET /api/audit/logs`
+  - Agent、工单、知识库关键操作写日志
+  - 前端“审计日志”页面
 
 ## 重要入口
 
@@ -103,46 +108,30 @@ npm run build
 
 当前结果：构建成功。
 
-## 明天建议继续做
+## 下一步建议继续做
 
-下一步建议做：操作审计日志。
+下一步建议做：RBAC 权限模型。
 
 目标：
 
 ```text
-运行 Agent -> 写审计日志
-创建工单 -> 写审计日志
-更新工单状态 -> 写审计日志
-创建知识文档 -> 写审计日志
+用户登录 -> 角色识别 -> 接口权限控制 -> 前端按角色展示入口
 ```
 
 建议实现顺序：
 
-1. 在 MySQL 初始化脚本里新增 `audit_logs` 表。
-2. 后端新增 `audit` 模块：
-   - `AuditLog`
-   - `AuditLogMapper`
-   - `AuditLogService`
-   - `AuditLogInsertParam`
-3. 在这些业务点调用 `AuditLogService`：
-   - `AgentService.chat`
-   - `TicketService.create`
-   - `TicketService.updateStatus`
-   - `KnowledgeDocumentService.create`
-4. 增加审计日志查询接口：
-
-```http
-GET /api/audit/logs
-```
-
-5. 前端增加一个“审计日志”页面或先在现有后台里展示最近日志。
+1. 明确 MVP 角色：`ADMIN`、`OPERATOR`、`VIEWER`。
+2. 增加登录接口或开发期用户切换接口。
+3. 后端增加简单权限拦截。
+4. 前端保存当前用户和角色。
+5. 根据角色控制工单、知识库、审计页面操作权限。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做操作审计日志。
+请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 RBAC 权限模型。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。

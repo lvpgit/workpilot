@@ -1,5 +1,6 @@
 package com.workpilot.module.agent;
 
+import com.workpilot.module.audit.AuditLogService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -10,6 +11,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -21,6 +25,9 @@ class AgentServiceTest {
 
     @Mock
     private AgentRunMapper agentRunMapper; // 模拟持久化写入
+
+    @Mock
+    private AuditLogService auditLogService;
 
     @InjectMocks
     private AgentService agentService; // 被测对象，自动注入上述 mock
@@ -37,6 +44,11 @@ class AgentServiceTest {
                 true
         );
         when(agentClient.chat(request)).thenReturn(response);
+        doAnswer(invocation -> {
+            AgentRunInsertParam param = invocation.getArgument(0);
+            param.setId(7L);
+            return null;
+        }).when(agentRunMapper).insert(any(AgentRunInsertParam.class));
 
         // When: 调用被测方法
         AgentChatResponse result = agentService.chat(request);
@@ -49,6 +61,12 @@ class AgentServiceTest {
         assertThat(persisted.getUserMessage()).isEqualTo("Payment failures increased");
         assertThat(persisted.getFinalAnswer()).isEqualTo("Create a high priority ticket.");
         assertThat(persisted.getStatus()).isEqualTo("COMPLETED");
+        verify(auditLogService).record(
+                eq("AGENT_CHAT"),
+                eq("AGENT_RUN"),
+                eq("7"),
+                eq("Agent chat completed for conversation conv-001")
+        );
         assertThat(result).isSameAs(response);
     }
 }
