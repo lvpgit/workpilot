@@ -11,6 +11,27 @@ OpenAPI JSON: http://localhost:8080/api/v3/api-docs
 
 ## Spring Boot backend
 
+### 登录
+
+`POST /api/auth/login`
+
+```json
+{
+  "username": "admin",
+  "password": "admin123"
+}
+```
+
+返回：
+
+```json
+{
+  "username": "admin",
+  "displayName": "System Admin",
+  "roleCode": "ADMIN"
+}
+```
+
 ### 健康检查
 
 `GET /api/health`

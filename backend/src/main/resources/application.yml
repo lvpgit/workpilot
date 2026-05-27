@@ -13,6 +13,7 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
 
 mybatis:
+  type-aliases-package: com.workpilot.module/*/*Mapper
   configuration:
     map-underscore-to-camel-case: true
 

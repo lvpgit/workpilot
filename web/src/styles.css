@@ -25,6 +25,49 @@ textarea {
   min-height: 100vh;
 }
 
+.login-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+}
+
+.login-panel {
+  display: grid;
+  gap: 14px;
+  width: min(420px, 100%);
+  border: 1px solid #dde4ee;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.08);
+  padding: 24px;
+}
+
+.login-panel h1 {
+  font-size: 24px;
+  margin: 6px 0 0;
+}
+
+.login-panel p {
+  color: #64748b;
+  margin: 0;
+}
+
+.login-brand {
+  color: #172033;
+  margin-bottom: 4px;
+}
+
+.login-users {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 13px;
+  margin-top: 4px;
+  padding-top: 12px;
+}
+
 .sidebar {
   background: #172033;
   color: #f8fafc;
@@ -105,6 +148,31 @@ textarea {
   color: #167345;
   padding: 7px 12px;
   font-size: 13px;
+  font-weight: 700;
+}
+
+.user-strip {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 10px;
+}
+
+.current-user {
+  display: grid;
+  gap: 2px;
+  min-width: 120px;
+  text-align: right;
+}
+
+.current-user strong {
+  color: #1f2937;
+  font-size: 14px;
+}
+
+.current-user span {
+  color: #64748b;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -246,6 +314,12 @@ button:disabled {
   color: #94a3b8;
 }
 
+.permission-note {
+  color: #64748b;
+  line-height: 1.7;
+  margin: 0;
+}
+
 .answer,
 .empty {
   color: #475569;
@@ -339,5 +413,14 @@ th {
   .section-title {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .user-strip {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .current-user {
+    text-align: left;
   }
 }

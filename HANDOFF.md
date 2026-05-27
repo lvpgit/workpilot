@@ -54,6 +54,14 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - `GET /api/audit/logs`
   - Agent、工单、知识库关键操作写日志
   - 前端“审计日志”页面
+- MVP 登录：
+  - `POST /api/auth/login`
+  - 初始化用户：`admin/admin123`、`operator/operator123`、`viewer/viewer123`
+  - 前端登录页、当前用户展示、退出
+- 前端角色控制：
+  - `ADMIN`：全部操作
+  - `OPERATOR`：运行 Agent、创建/处理工单、查看知识库
+  - `VIEWER`：查看数据和审计日志，不能创建或修改
 
 ## 重要入口
 
@@ -120,11 +128,9 @@ npm run build
 
 建议实现顺序：
 
-1. 明确 MVP 角色：`ADMIN`、`OPERATOR`、`VIEWER`。
-2. 增加登录接口或开发期用户切换接口。
-3. 后端增加简单权限拦截。
-4. 前端保存当前用户和角色。
-5. 根据角色控制工单、知识库、审计页面操作权限。
+1. 前端请求头带上 `X-Username` 和 `X-User-Role`。
+2. 后端增加 `@RequireRole` 和权限拦截器。
+3. 审计日志 actor 从 `X-Username` 读取。
 
 ## 下一次会话怎么接上
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import {
   chatWithAgent,
   createDocument,
@@ -7,14 +7,21 @@ import {
   listAuditLogs,
   listDocuments,
   listTickets,
+  login,
   updateTicketStatus,
   type AuditLog,
   type AgentChatResponse,
+  type CurrentUser,
   type KnowledgeDocument,
   type Ticket
 } from './api'
 
 const activeView = ref<'workspace' | 'knowledge' | 'tickets' | 'audit'>('workspace')
+const currentUser = ref<CurrentUser | null>(null)
+const loginForm = ref({
+  username: 'admin',
+  password: 'admin123'
+})
 const message = ref('线上订单支付失败率升高，帮我查一下可能原因')
 const agentResult = ref<AgentChatResponse | null>(null)
 const createdAgentTicketId = ref<number | null>(null)
@@ -46,7 +53,65 @@ async function safeRun(task: () => Promise<void>) {
   }
 }
 
+async function loadInitialData() {
+  const [ticketData, documentData, auditData] = await Promise.allSettled([
+    listTickets(),
+    listDocuments(),
+    listAuditLogs()
+  ])
+  if (ticketData.status === 'fulfilled') tickets.value = ticketData.value
+  if (documentData.status === 'fulfilled') documents.value = documentData.value
+  if (auditData.status === 'fulfilled') auditLogs.value = auditData.value
+}
+
+function submitLogin() {
+  safeRun(async () => {
+    currentUser.value = await login(loginForm.value.username.trim(), loginForm.value.password)
+    await loadInitialData()
+  })
+}
+
+function logout() {
+  currentUser.value = null
+  agentResult.value = null
+  createdAgentTicketId.value = null
+  tickets.value = []
+  documents.value = []
+  auditLogs.value = []
+  activeView.value = 'workspace'
+}
+
+function hasRole(...roles: string[]) {
+  return currentUser.value ? roles.includes(currentUser.value.roleCode) : false
+}
+
+function canRunAgent() {
+  return hasRole('ADMIN', 'OPERATOR')
+}
+
+function canCreateTicket() {
+  return hasRole('ADMIN', 'OPERATOR')
+}
+
+function canUpdateTicket() {
+  return hasRole('ADMIN', 'OPERATOR')
+}
+
+function canCreateDocument() {
+  return hasRole('ADMIN')
+}
+
+function canViewAudit() {
+  return hasRole('ADMIN', 'VIEWER')
+}
+
+function switchView(view: 'workspace' | 'knowledge' | 'tickets' | 'audit') {
+  if (view === 'audit' && !canViewAudit()) return
+  activeView.value = view
+}
+
 function runAgent() {
+  if (!canRunAgent()) return
   safeRun(async () => {
     createdAgentTicketId.value = null
     agentResult.value = await chatWithAgent(message.value)
@@ -55,6 +120,7 @@ function runAgent() {
 }
 
 function submitTicket() {
+  if (!canCreateTicket()) return
   safeRun(async () => {
     await createTicket(ticketForm.value.title.trim(), ticketForm.value.description.trim(), ticketForm.value.priority)
     tickets.value = await listTickets()
@@ -68,6 +134,7 @@ function submitTicket() {
 }
 
 function submitDocument() {
+  if (!canCreateDocument()) return
   safeRun(async () => {
     await createDocument(
       documentForm.value.title.trim(),
@@ -105,6 +172,7 @@ function statusLabel(status: string) {
 }
 
 function changeTicketStatus(ticket: Ticket, status: string) {
+  if (!canUpdateTicket()) return
   safeRun(async () => {
     await updateTicketStatus(ticket.id, status)
     tickets.value = await listTickets()
@@ -141,6 +209,7 @@ function buildAgentTicketDescription(result: AgentChatResponse) {
 
 function createTicketFromAgent() {
   if (!agentResult.value) return
+  if (!canCreateTicket()) return
 
   safeRun(async () => {
     const created = await createTicket(buildAgentTicketTitle(), buildAgentTicketDescription(agentResult.value!), 'HIGH')
@@ -170,23 +239,41 @@ function pageTitle() {
 function formatDateTime(value: string) {
   return new Date(value).toLocaleString()
 }
-
-onMounted(() => {
-  safeRun(async () => {
-    const [ticketData, documentData, auditData] = await Promise.allSettled([
-      listTickets(),
-      listDocuments(),
-      listAuditLogs()
-    ])
-    if (ticketData.status === 'fulfilled') tickets.value = ticketData.value
-    if (documentData.status === 'fulfilled') documents.value = documentData.value
-    if (auditData.status === 'fulfilled') auditLogs.value = auditData.value
-  })
-})
 </script>
 
 <template>
-  <main class="app-shell">
+  <main v-if="!currentUser" class="login-page">
+    <form class="login-panel" @submit.prevent="submitLogin">
+      <div class="brand login-brand">
+        <span class="brand-mark">W</span>
+        <div>
+          <strong>WorkPilot</strong>
+          <small>Enterprise Agent</small>
+        </div>
+      </div>
+
+      <h1>登录控制台</h1>
+      <p>使用初始化用户进入系统。</p>
+
+      <p v-if="error" class="error">{{ error }}</p>
+
+      <label for="login-username">用户名</label>
+      <input id="login-username" v-model="loginForm.username" autocomplete="username" required />
+
+      <label for="login-password">密码</label>
+      <input id="login-password" v-model="loginForm.password" autocomplete="current-password" required type="password" />
+
+      <button class="primary" :disabled="loading" type="submit">{{ loading ? '登录中' : '登录' }}</button>
+
+      <div class="login-users">
+        <span>admin / admin123</span>
+        <span>operator / operator123</span>
+        <span>viewer / viewer123</span>
+      </div>
+    </form>
+  </main>
+
+  <main v-else class="app-shell">
     <aside class="sidebar">
       <div class="brand">
         <span class="brand-mark">W</span>
@@ -198,9 +285,9 @@ onMounted(() => {
 
       <nav class="nav">
         <button :class="{ active: activeView === 'workspace' }" @click="activeView = 'workspace'">工作台</button>
-        <button :class="{ active: activeView === 'knowledge' }" @click="activeView = 'knowledge'">知识库</button>
-        <button :class="{ active: activeView === 'tickets' }" @click="activeView = 'tickets'">工单</button>
-        <button :class="{ active: activeView === 'audit' }" @click="activeView = 'audit'">审计日志</button>
+        <button :class="{ active: activeView === 'knowledge' }" @click="switchView('knowledge')">知识库</button>
+        <button :class="{ active: activeView === 'tickets' }" @click="switchView('tickets')">工单</button>
+        <button v-if="canViewAudit()" :class="{ active: activeView === 'audit' }" @click="switchView('audit')">审计日志</button>
       </nav>
     </aside>
 
@@ -210,7 +297,14 @@ onMounted(() => {
           <h1>{{ pageTitle() }}</h1>
           <p>把问答、工具调用、工单和知识沉淀接进同一个企业流程。</p>
         </div>
-        <span class="status-dot">{{ loading ? '处理中' : '就绪' }}</span>
+        <div class="user-strip">
+          <span class="status-dot">{{ loading ? '处理中' : '就绪' }}</span>
+          <div class="current-user">
+            <strong>{{ currentUser.displayName }}</strong>
+            <span>{{ currentUser.roleCode }}</span>
+          </div>
+          <button class="text-button" type="button" @click="logout">退出</button>
+        </div>
       </header>
 
       <p v-if="error" class="error">{{ error }}</p>
@@ -219,7 +313,8 @@ onMounted(() => {
         <div class="panel agent-panel">
           <label for="agent-message">用户问题</label>
           <textarea id="agent-message" v-model="message" rows="7" />
-          <button class="primary" :disabled="loading" @click="runAgent">运行 Agent</button>
+          <button class="primary" :disabled="loading || !canRunAgent()" @click="runAgent">运行 Agent</button>
+          <p v-if="!canRunAgent()" class="permission-note">当前角色只能查看数据，不能运行 Agent。</p>
         </div>
 
         <div class="panel">
@@ -237,7 +332,11 @@ onMounted(() => {
               </div>
             </div>
             <div v-if="agentResult.ticketSuggested" class="agent-action">
-              <button class="primary" :disabled="loading || createdAgentTicketId !== null" @click="createTicketFromAgent">
+              <button
+                class="primary"
+                :disabled="loading || createdAgentTicketId !== null || !canCreateTicket()"
+                @click="createTicketFromAgent"
+              >
                 {{ createdAgentTicketId ? `已创建工单 #${createdAgentTicketId}` : '创建工单' }}
               </button>
             </div>
@@ -255,7 +354,7 @@ onMounted(() => {
       </section>
 
       <section v-if="activeView === 'knowledge'" class="page-grid">
-        <form class="panel form-panel" @submit.prevent="submitDocument">
+        <form v-if="canCreateDocument()" class="panel form-panel" @submit.prevent="submitDocument">
           <h2>新增知识文档</h2>
           <label for="document-title">标题</label>
           <input id="document-title" v-model="documentForm.title" required placeholder="例如：支付系统排障手册" />
@@ -273,6 +372,10 @@ onMounted(() => {
 
           <button class="primary" :disabled="loading" type="submit">创建文档</button>
         </form>
+        <section v-else class="panel">
+          <h2>知识库权限</h2>
+          <p class="permission-note">当前角色可以查看知识文档，不能创建新文档。</p>
+        </section>
 
         <section class="panel">
           <div class="section-title">
@@ -302,7 +405,7 @@ onMounted(() => {
       </section>
 
       <section v-if="activeView === 'tickets'" class="page-grid">
-        <form class="panel form-panel" @submit.prevent="submitTicket">
+        <form v-if="canCreateTicket()" class="panel form-panel" @submit.prevent="submitTicket">
           <h2>新增工单</h2>
           <label for="ticket-title">标题</label>
           <input id="ticket-title" v-model="ticketForm.title" required placeholder="例如：支付失败率升高" />
@@ -326,6 +429,10 @@ onMounted(() => {
 
           <button class="primary" :disabled="loading" type="submit">创建工单</button>
         </form>
+        <section v-else class="panel">
+          <h2>工单权限</h2>
+          <p class="permission-note">当前角色可以查看工单，不能创建或修改工单。</p>
+        </section>
 
         <section class="panel">
           <div class="section-title">
@@ -353,16 +460,18 @@ onMounted(() => {
                 <td>{{ ticket.assignee || '-' }}</td>
                 <td>
                   <div class="table-actions">
-                    <button
-                      v-for="status in nextTicketStatuses(ticket.status)"
-                      :key="status"
-                      class="text-button"
-                      :disabled="loading"
-                      @click="changeTicketStatus(ticket, status)"
-                    >
-                      {{ statusLabel(status) }}
-                    </button>
-                    <span v-if="nextTicketStatuses(ticket.status).length === 0" class="muted">无</span>
+                    <template v-if="canUpdateTicket()">
+                      <button
+                        v-for="status in nextTicketStatuses(ticket.status)"
+                        :key="status"
+                        class="text-button"
+                        :disabled="loading"
+                        @click="changeTicketStatus(ticket, status)"
+                      >
+                        {{ statusLabel(status) }}
+                      </button>
+                    </template>
+                    <span v-if="!canUpdateTicket() || nextTicketStatuses(ticket.status).length === 0" class="muted">无</span>
                   </div>
                 </td>
               </tr>

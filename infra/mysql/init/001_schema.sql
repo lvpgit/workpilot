@@ -1,10 +1,14 @@
 CREATE TABLE IF NOT EXISTS users (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   username VARCHAR(64) NOT NULL UNIQUE,
+  password VARCHAR(128) NOT NULL,
   display_name VARCHAR(128) NOT NULL,
   role_code VARCHAR(32) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS password VARCHAR(128) NOT NULL DEFAULT 'admin123' AFTER username;
 
 CREATE TABLE IF NOT EXISTS knowledge_documents (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -45,6 +49,11 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-INSERT INTO users (username, display_name, role_code)
-VALUES ('admin', 'System Admin', 'ADMIN')
-ON DUPLICATE KEY UPDATE display_name = VALUES(display_name);
+INSERT INTO users (username, password, display_name, role_code)
+VALUES ('admin', 'admin123', 'System Admin', 'ADMIN'),
+       ('operator', 'operator123', 'Operator', 'OPERATOR'),
+       ('viewer', 'viewer123', 'Viewer', 'VIEWER')
+ON DUPLICATE KEY UPDATE
+  password = VALUES(password),
+  display_name = VALUES(display_name),
+  role_code = VALUES(role_code);

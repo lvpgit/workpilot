@@ -35,6 +35,12 @@ export interface AuditLog {
   createdAt: string
 }
 
+export interface CurrentUser {
+  username: string
+  displayName: string
+  roleCode: string
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -57,6 +63,13 @@ export function chatWithAgent(message: string): Promise<AgentChatResponse> {
       conversationId: 'demo-conversation',
       message
     })
+  })
+}
+
+export function login(username: string, password: string): Promise<CurrentUser> {
+  return request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password })
   })
 }
 
