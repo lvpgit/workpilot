@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-05-26
+更新时间：2026-05-27
 
 ## 当前项目位置
 
@@ -71,6 +71,16 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 前端请求自动携带 `X-Session-Id`
   - 后端从 Redis 会话恢复当前用户和角色
   - 审计日志 actor 从当前会话读取
+- 前端登录态持久化：
+  - 登录成功后将 `CurrentUser` 和 `sessionId` 保存到 `localStorage`
+  - 页面刷新后自动恢复当前用户、请求头和初始数据
+  - 后端返回 `401` 时清理本地登录态并提示重新登录
+- 后端目录分层重构：
+  - `controller/`：接口入口
+  - `service/`：业务编排
+  - `mapper/`：MyBatis 数据访问
+  - `pojo/dto`、`pojo/entity`、`pojo/vo`：请求、实体、响应对象
+  - `other/`：枚举和基础设施辅助类
 
 ## 重要入口
 
@@ -148,7 +158,7 @@ npm run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 RBAC 权限模型。
+请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 RAG 文档上传到 MinIO。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import {
   chatWithAgent,
   createDocument,
@@ -17,6 +17,8 @@ import {
   type KnowledgeDocument,
   type Ticket
 } from './api'
+
+const CURRENT_USER_STORAGE_KEY = 'workpilot.currentUser'
 
 const activeView = ref<'workspace' | 'knowledge' | 'tickets' | 'audit'>('workspace')
 const currentUser = ref<CurrentUser | null>(null)
@@ -42,6 +44,31 @@ const documentForm = ref({
 })
 const loading = ref(false)
 const error = ref('')
+
+function readStoredCurrentUser(): CurrentUser | null {
+  const raw = localStorage.getItem(CURRENT_USER_STORAGE_KEY)
+  if (!raw) return null
+
+  try {
+    const user = JSON.parse(raw) as CurrentUser
+    if (!user.sessionId || !user.username || !user.displayName || !user.roleCode) {
+      localStorage.removeItem(CURRENT_USER_STORAGE_KEY)
+      return null
+    }
+    return user
+  } catch {
+    localStorage.removeItem(CURRENT_USER_STORAGE_KEY)
+    return null
+  }
+}
+
+function persistCurrentUser(user: CurrentUser) {
+  localStorage.setItem(CURRENT_USER_STORAGE_KEY, JSON.stringify(user))
+}
+
+function clearStoredCurrentUser() {
+  localStorage.removeItem(CURRENT_USER_STORAGE_KEY)
+}
 
 async function safeRun(task: () => Promise<void>) {
   loading.value = true
@@ -70,12 +97,14 @@ function submitLogin() {
   safeRun(async () => {
     currentUser.value = await login(loginForm.value.username.trim(), loginForm.value.password)
     setCurrentSession(currentUser.value.sessionId)
+    persistCurrentUser(currentUser.value)
     await loadInitialData()
   })
 }
 
 function logout() {
   clearCurrentSession()
+  clearStoredCurrentUser()
   currentUser.value = null
   agentResult.value = null
   createdAgentTicketId.value = null
@@ -243,6 +272,26 @@ function pageTitle() {
 function formatDateTime(value: string) {
   return new Date(value).toLocaleString()
 }
+
+function handleUnauthorized() {
+  logout()
+  error.value = '登录已过期，请重新登录'
+}
+
+onMounted(() => {
+  window.addEventListener('workpilot:unauthorized', handleUnauthorized)
+
+  const storedUser = readStoredCurrentUser()
+  if (!storedUser) return
+
+  currentUser.value = storedUser
+  setCurrentSession(storedUser.sessionId)
+  safeRun(loadInitialData)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('workpilot:unauthorized', handleUnauthorized)
+})
 </script>
 
 <template>

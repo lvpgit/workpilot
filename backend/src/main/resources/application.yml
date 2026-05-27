@@ -19,7 +19,7 @@ spring:
       timeout: 2s
 
 mybatis:
-  type-aliases-package: com.workpilot.module/*/*Mapper
+#  type-aliases-package: com.workpilot.mapper
   configuration:
     map-underscore-to-camel-case: true
 

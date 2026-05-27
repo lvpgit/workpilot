@@ -1,7 +1,7 @@
 package com.workpilot.common;
 
-import com.workpilot.module.auth.AuthSession;
-import com.workpilot.module.auth.SessionService;
+import com.workpilot.pojo.vo.AuthSession;
+import com.workpilot.service.SessionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;

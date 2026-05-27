@@ -1,6 +1,12 @@
 package com.workpilot.module.agent;
 
-import com.workpilot.module.audit.AuditLogService;
+import com.workpilot.mapper.AgentRunMapper;
+import com.workpilot.pojo.dto.AgentChatRequest;
+import com.workpilot.pojo.entity.AgentRun;
+import com.workpilot.pojo.vo.AgentChatResponse;
+import com.workpilot.service.AgentClient;
+import com.workpilot.service.AgentService;
+import com.workpilot.service.AuditLogService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -45,18 +51,18 @@ class AgentServiceTest {
         );
         when(agentClient.chat(request)).thenReturn(response);
         doAnswer(invocation -> {
-            AgentRunInsertParam param = invocation.getArgument(0);
+            AgentRun param = invocation.getArgument(0);
             param.setId(7L);
             return null;
-        }).when(agentRunMapper).insert(any(AgentRunInsertParam.class));
+        }).when(agentRunMapper).insert(any(AgentRun.class));
 
         // When: 调用被测方法
         AgentChatResponse result = agentService.chat(request);
 
         // Then: 校验落库参数与返回值
-        ArgumentCaptor<AgentRunInsertParam> captor = ArgumentCaptor.forClass(AgentRunInsertParam.class);
+        ArgumentCaptor<AgentRun> captor = ArgumentCaptor.forClass(AgentRun.class);
         verify(agentRunMapper).insert(captor.capture());
-        AgentRunInsertParam persisted = captor.getValue();
+        AgentRun persisted = captor.getValue();
         assertThat(persisted.getConversationId()).isEqualTo("conv-001");
         assertThat(persisted.getUserMessage()).isEqualTo("Payment failures increased");
         assertThat(persisted.getFinalAnswer()).isEqualTo("Create a high priority ticket.");

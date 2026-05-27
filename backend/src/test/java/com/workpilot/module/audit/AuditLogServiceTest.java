@@ -1,7 +1,10 @@
 package com.workpilot.module.audit;
 
 import com.workpilot.common.RoleInterceptor;
-import com.workpilot.module.auth.AuthSession;
+import com.workpilot.mapper.AuditLogMapper;
+import com.workpilot.pojo.entity.AuditLog;
+import com.workpilot.pojo.vo.AuthSession;
+import com.workpilot.service.AuditLogService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,7 +50,7 @@ class AuditLogServiceTest {
 
         auditLogService.record("TICKET_CREATED", "TICKET", "12", "Created ticket");
 
-        ArgumentCaptor<AuditLogInsertParam> captor = ArgumentCaptor.forClass(AuditLogInsertParam.class);
+        ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
         verify(auditLogMapper).insert(captor.capture());
         assertThat(captor.getValue().getActor()).isEqualTo("operator");
     }

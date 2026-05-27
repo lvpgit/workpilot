@@ -110,6 +110,23 @@ docs/         架构、接口、路线图等文档
 
 ## 当前业务链路
 
+### 登录和权限链路
+
+```text
+web 登录 -> backend /api/auth/login -> Redis session
+web 请求 -> X-Session-Id -> RoleInterceptor -> @RequireRole
+```
+
+执行过程：
+
+1. 用户调用登录接口。
+2. 后端校验账号密码，生成 `sessionId`。
+3. Redis 保存 `sessionId -> 当前用户身份和角色`。
+4. 前端保存 `CurrentUser` 到 `localStorage`，并在请求中携带 `X-Session-Id`。
+5. 页面刷新后，前端从 `localStorage` 恢复当前用户和请求头。
+6. 后端拦截器从 Redis 会话恢复用户角色，对 `@RequireRole` 接口做权限校验。
+7. Redis session 过期或无效时，接口返回 `401`，前端清理本地登录态并回到登录页。
+
 ### Agent 对话链路
 
 ```text
@@ -196,12 +213,15 @@ infra/mysql/init/001_schema.sql
 - 操作审计日志表、写入服务、查询接口和前端页面
 - 登录接口和 MVP 用户角色数据
 - 前端登录页、当前用户展示和退出
+- 前端刷新后通过 `localStorage` 恢复登录态
+- `401` 会话失效时自动清理本地登录态
 - 前端按角色控制页面入口和操作按钮
 - 后端 `@RequireRole` 接口权限拦截
 - Redis 会话缓存
 - 登录成功后生成 `sessionId`，前端请求自动携带 `X-Session-Id`
 - 后端从 Redis 会话恢复当前用户和角色
 - 审计日志 actor 接入当前会话用户
+- 后端目录调整为 `controller / service / mapper / pojo(dto/entity/vo)` 分层
 
 ## 下一步计划
 

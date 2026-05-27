@@ -27,4 +27,3 @@ def run_agent(request: AgentChatRequest) -> AgentChatResponse:
         citations=["mock://knowledge/payment-troubleshooting"],
         ticket_suggested=ticket_suggested,
     )
-

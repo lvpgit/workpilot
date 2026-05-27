@@ -7,6 +7,8 @@ services:
       MYSQL_USER: ${MYSQL_USER:-lvpin}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-123456}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      TZ: 'Asia/Shanghai'
+    command: --default-time-zone='+08:00'
     ports:
       - "3306:3306"
     volumes:

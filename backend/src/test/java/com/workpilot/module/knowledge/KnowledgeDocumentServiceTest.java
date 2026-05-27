@@ -1,6 +1,10 @@
 package com.workpilot.module.knowledge;
 
-import com.workpilot.module.audit.AuditLogService;
+import com.workpilot.mapper.KnowledgeDocumentMapper;
+import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
+import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.service.AuditLogService;
+import com.workpilot.service.KnowledgeDocumentService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -27,10 +31,10 @@ class KnowledgeDocumentServiceTest {
     @Test
     void createPersistsDocumentAndAuditLog() {
         doAnswer(invocation -> {
-            KnowledgeDocumentInsertParam param = invocation.getArgument(0);
+            KnowledgeDocument param = invocation.getArgument(0);
             param.setId(9L);
             return null;
-        }).when(mapper).insert(any(KnowledgeDocumentInsertParam.class));
+        }).when(mapper).insert(any(KnowledgeDocument.class));
 
         Long id = service.create(new CreateKnowledgeDocumentRequest("Payment Runbook", "SRE", "MARKDOWN"));
 

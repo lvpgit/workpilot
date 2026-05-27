@@ -63,6 +63,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const payload = await response.json().catch(() => null)
 
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('workpilot:unauthorized'))
+    }
     throw new Error(payload?.message || `Request failed: ${response.status}`)
   }
 

@@ -1,5 +1,12 @@
 package com.workpilot.module.auth;
 
+import com.workpilot.mapper.UserMapper;
+import com.workpilot.pojo.dto.LoginRequest;
+import com.workpilot.pojo.entity.CurrentUser;
+import com.workpilot.pojo.vo.AuthSession;
+import com.workpilot.pojo.vo.LoginResponse;
+import com.workpilot.service.AuthService;
+import com.workpilot.service.SessionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;

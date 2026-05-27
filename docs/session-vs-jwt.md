@@ -27,6 +27,8 @@ workpilot:session:{sessionId} -> { username, displayName, roleCode }
 X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
 
+当前前端还会把登录响应中的 `CurrentUser` 保存到 `localStorage`。这样刷新页面时，可以恢复当前用户、恢复 `X-Session-Id` 请求头，并重新拉取初始数据。
+
 后端收到请求后：
 
 1. 从请求头读取 `X-Session-Id`。
@@ -35,6 +37,8 @@ X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 4. 如果存在，恢复当前用户和角色。
 5. 对标注了 `@RequireRole` 的接口做角色校验。
 6. 审计日志从当前会话中读取操作者。
+
+如果 Redis 中的 session 已过期或不存在，后端返回 `401`。前端收到 `401` 后会清理 `localStorage` 中的登录态，并提示用户重新登录。
 
 ## JWT 方案是什么
 
