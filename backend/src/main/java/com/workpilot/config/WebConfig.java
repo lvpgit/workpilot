@@ -30,7 +30,10 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/doc.html",            // Knife4j 文档页面
                         "/swagger-ui.html",     // Swagger UI 页面
-                        "/v3/api-docs**",       // OpenAPI 文档端点
+                        "/swagger-ui/**",       // Swagger UI 静态资源
+                        "/v3/api-docs",         // OpenAPI 文档端点
+                        "/v3/api-docs/**",      // OpenAPI 配置端点
+                        "/swagger-resources/**",// Swagger/Knife4j 兼容资源
                         "/webjars/**",          // WebJars 静态资源（js/css）
                         "/actuator/**",         // Spring Boot Actuator
                         "/static/**",           // 静态资源

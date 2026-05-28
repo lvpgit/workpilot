@@ -32,7 +32,7 @@ Agent 是系统里的 AI 助手。
 - 产品说明
 - 历史问题复盘
 
-知识库当前已支持文档上传、内容解析、文本切分、向量化和写入 Qdrant。后续会接入 Agent 检索和答案引用来源展示。
+知识库当前已支持文档上传、内容解析、文本切分、向量化、写入 Qdrant、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。
 
 ### 工单
 
@@ -91,6 +91,7 @@ docs/         架构、接口、路线图等文档
 - Maven
 - MySQL
 - Springdoc OpenAPI
+- 官方 Qdrant Java client
 
 ### AI 服务
 
@@ -218,8 +219,13 @@ infra/mysql/init/001_schema.sql
 - 上传后自动完成 `PARSED -> CHUNKED -> INDEXED` 状态流转
 - Embedding 抽象和 mock 实现
 - 知识库索引编排，`PENDING` chunk 可标记为 `INDEXED`
-- VectorStore 抽象和 Qdrant 实现，索引流程已通过 VectorStore 返回 `vectorId`
+- VectorStore 抽象和官方 Qdrant Java client 实现，索引流程已通过 VectorStore 返回 `vectorId`
 - 上传知识文档后自动执行切分和索引，当前索引目标为 Qdrant
+- 知识检索服务，输入问题后生成查询向量并调用 Qdrant search 返回相关 chunk
+- 知识检索调试接口：`POST /api/knowledge/search`
+- Agent 对话已接入知识检索命中结果，并返回真实 `knowledge://...` citations
+- Agent 调用 ai-service 时已传递 `knowledge_context`，ai-service mock workflow 会基于最相关 chunk 生成回答
+- 前端 Agent 工作台已将知识库 citations 展示为引用卡片
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息
@@ -243,8 +249,8 @@ infra/mysql/init/001_schema.sql
 
 ### 1. RAG 能力
 
-- Agent 检索知识库
-- 答案引用来源展示
+- 将 mock embedding 替换为真实 embedding 模型
+- 为引用来源补充文档标题和内容预览
 
 ### 2. Agent 工具调用
 

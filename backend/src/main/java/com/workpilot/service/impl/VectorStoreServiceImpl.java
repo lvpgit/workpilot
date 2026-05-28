@@ -1,69 +1,107 @@
 package com.workpilot.service.impl;
 
 import com.workpilot.pojo.entity.KnowledgeChunk;
+import com.workpilot.pojo.vo.KnowledgeSearchResult;
 import com.workpilot.service.VectorStoreService;
+import io.qdrant.client.QdrantClient;
+import io.qdrant.client.QdrantGrpcClient;
+import io.qdrant.client.grpc.Collections.Distance;
+import io.qdrant.client.grpc.Collections.VectorParams;
+import io.qdrant.client.grpc.Points.PointStruct;
+import io.qdrant.client.grpc.Points.ScoredPoint;
+import io.qdrant.client.grpc.Points.SearchPoints;
+import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import static io.qdrant.client.PointIdFactory.id;
+import static io.qdrant.client.ValueFactory.value;
+import static io.qdrant.client.VectorsFactory.vectors;
+import static io.qdrant.client.WithPayloadSelectorFactory.enable;
 
 @Service
 public class VectorStoreServiceImpl implements VectorStoreService {
-    private final RestClient restClient;
+    private final QdrantClient client;
     private final String collectionName;
     private final int vectorSize;
-    // 是否已经创建过集合，使用 AtomicBoolean 以支持高并发场景下的安全检查和状态更新
     private final AtomicBoolean collectionReady = new AtomicBoolean(false);
     private final Object collectionLock = new Object();
 
     public VectorStoreServiceImpl(
-            @Value("${workpilot.qdrant.base-url}") String baseUrl,
+            @Value("${workpilot.qdrant.host}") String host,
+            @Value("${workpilot.qdrant.grpc-port}") int grpcPort,
+            @Value("${workpilot.qdrant.use-tls}") boolean useTls,
             @Value("${workpilot.qdrant.collection}") String collectionName,
             @Value("${workpilot.qdrant.vector-size}") int vectorSize
     ) {
-        this.restClient = RestClient.builder().baseUrl(baseUrl).build();
+        this.client = new QdrantClient(QdrantGrpcClient.newBuilder(host, grpcPort, useTls).build());
         this.collectionName = collectionName;
         this.vectorSize = vectorSize;
     }
 
     @Override
-    public String upsertKnowledgeChunk(KnowledgeChunk chunk, List<Float> embedding) {
-        validate(chunk, embedding);
-        String vectorId = buildVectorId(chunk.getId());
-
-        // 构造 Qdrant payload，包含必要的元信息以支持后续检索和调试
-        Map<String, Object> payload = Map.of(
-                "documentId", chunk.getDocumentId(),
-                "chunkId", chunk.getId(),
-                "chunkIndex", chunk.getChunkIndex(),
-                "content", chunk.getContent(),
-                "charCount", chunk.getCharCount()
-        );
+    public List<KnowledgeSearchResult> searchKnowledgeChunks(List<Float> embedding, int limit) {
+        validateEmbedding(embedding);
+        if (limit <= 0) {
+            throw new IllegalArgumentException("检索数量必须大于 0");
+        }
 
         try {
             ensureCollection();
-            restClient.put()
-                    .uri("/collections/{collectionName}/points?wait=true", collectionName)
-                    .body(new UpsertPointsRequest(List.of(new QdrantPoint(vectorId, embedding, payload))))
-                    .retrieve()
-                    .toBodilessEntity();
-            return vectorId;
-        } catch (RuntimeException e) {
+            List<ScoredPoint> points = client.searchAsync(SearchPoints.newBuilder()
+                    .setCollectionName(collectionName)
+                    .addAllVector(embedding)
+                    .setWithPayload(enable(true))
+                    .setLimit(limit)
+                    .build()).get();
+            return points.stream()
+                    .map(this::toSearchResult)
+                    .toList();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("检索 Qdrant 被中断", e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("检索 Qdrant 失败", e);
+        }
+    }
+
+    @Override
+    public String upsertKnowledgeChunk(KnowledgeChunk chunk, List<Float> embedding) {
+        validate(chunk, embedding);
+        UUID vectorUuid = buildVectorUuid(chunk.getId());
+
+        try {
+            ensureCollection();
+            // 创建向量
+            PointStruct point = PointStruct.newBuilder()
+                    .setId(id(vectorUuid))
+                    .setVectors(vectors(embedding))
+                    .putAllPayload(Map.of(
+                            "documentId", value(chunk.getDocumentId()),
+                            "chunkId", value(chunk.getId()),
+                            "chunkIndex", value(chunk.getChunkIndex()),
+                            "content", value(chunk.getContent()),
+                            "charCount", value(chunk.getCharCount())
+                    ))
+                    .build();
+            client.upsertAsync(collectionName, List.of(point)).get();
+            return vectorUuid.toString();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("写入 Qdrant 被中断", e);
+        } catch (ExecutionException e) {
             throw new IllegalStateException("写入 Qdrant 失败", e);
         }
     }
 
-    /**
-     * 创建 Qdrant 集合，如果已存在则跳过。使用双重检查锁定确保线程安全且性能最优。
-     *
-     */
-    private void ensureCollection() {
+    private void ensureCollection() throws ExecutionException, InterruptedException {
         if (collectionReady.get()) {
             return;
         }
@@ -71,45 +109,13 @@ public class VectorStoreServiceImpl implements VectorStoreService {
             if (collectionReady.get()) {
                 return;
             }
-            if (!collectionExists()) {
-                createCollection();
+            if (!client.collectionExistsAsync(collectionName).get()) {
+                client.createCollectionAsync(collectionName, VectorParams.newBuilder()
+                        .setDistance(Distance.Cosine)
+                        .setSize(vectorSize)
+                        .build()).get();
             }
             collectionReady.set(true);
-        }
-    }
-
-    /**
-     * 检查 Qdrant collection 是否存在
-     *
-     * @return
-     */
-    private boolean collectionExists() {
-        try {
-            restClient.get()
-                    .uri("/collections/{collectionName}", collectionName)
-                    .retrieve()
-                    .toBodilessEntity();
-            return true;
-        } catch (RestClientResponseException e) {
-            if (e.getStatusCode().value() == 404) {
-                return false;
-            }
-            throw new IllegalStateException("检查 Qdrant collection 失败", e);
-        }
-    }
-
-    /**
-     * 创建 Qdrant collection
-     */
-    private void createCollection() {
-        try {
-            restClient.put()
-                    .uri("/collections/{collectionName}", collectionName)
-                    .body(new CreateCollectionRequest(new VectorConfig(vectorSize, "Cosine")))
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (RuntimeException e) {
-            throw new IllegalStateException("创建 Qdrant collection 失败", e);
         }
     }
 
@@ -132,6 +138,10 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         if (chunk.getCharCount() == null) {
             throw new IllegalArgumentException("知识片段字符数不能为空");
         }
+        validateEmbedding(embedding);
+    }
+
+    private void validateEmbedding(List<Float> embedding) {
         if (embedding == null) {
             throw new IllegalArgumentException("向量不能为空");
         }
@@ -140,25 +150,54 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         }
     }
 
-    /**
-     * 构建向量 ID
-     *
-     * @param chunkId
-     * @return
-     */
-    private String buildVectorId(Long chunkId) {
-        return UUID.nameUUIDFromBytes(("knowledge-chunk:" + chunkId).getBytes(StandardCharsets.UTF_8)).toString();
+    private KnowledgeSearchResult toSearchResult(ScoredPoint point) {
+        Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload = point.getPayloadMap();
+        return new KnowledgeSearchResult(
+                toLong(payload.get("documentId")),
+                toLong(payload.get("chunkId")),
+                toInteger(payload.get("chunkIndex")),
+                toText(payload.get("content")),
+                toInteger(payload.get("charCount")),
+                (double) point.getScore()
+        );
     }
 
-    private record CreateCollectionRequest(VectorConfig vectors) {
+    private Long toLong(io.qdrant.client.grpc.JsonWithInt.Value value) {
+        if (value == null) {
+            return null;
+        }
+        return switch (value.getKindCase()) {
+            case INTEGER_VALUE -> value.getIntegerValue();
+            case DOUBLE_VALUE -> (long) value.getDoubleValue();
+            case STRING_VALUE -> value.getStringValue().isBlank() ? null : Long.valueOf(value.getStringValue());
+            default -> null;
+        };
     }
 
-    private record VectorConfig(int size, String distance) {
+    private Integer toInteger(io.qdrant.client.grpc.JsonWithInt.Value value) {
+        Long longValue = toLong(value);
+        return longValue == null ? null : longValue.intValue();
     }
 
-    private record UpsertPointsRequest(List<QdrantPoint> points) {
+    private String toText(io.qdrant.client.grpc.JsonWithInt.Value value) {
+        if (value == null) {
+            return null;
+        }
+        return switch (value.getKindCase()) {
+            case STRING_VALUE -> value.getStringValue();
+            case INTEGER_VALUE -> String.valueOf(value.getIntegerValue());
+            case DOUBLE_VALUE -> String.valueOf(value.getDoubleValue());
+            case BOOL_VALUE -> String.valueOf(value.getBoolValue());
+            default -> null;
+        };
     }
 
-    private record QdrantPoint(String id, List<Float> vector, Map<String, Object> payload) {
+    private UUID buildVectorUuid(Long chunkId) {
+        return UUID.nameUUIDFromBytes(("knowledge-chunk:" + chunkId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    @PreDestroy
+    public void close() {
+        client.close();
     }
 }

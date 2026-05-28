@@ -54,6 +54,31 @@ X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 }
 ```
 
+返回中的 `citations` 会优先使用知识库检索命中结果：
+
+```text
+knowledge://document/1/chunk/10 score=0.9100
+```
+
+后端调用 ai-service 时会附带检索到的知识上下文：
+
+```json
+{
+  "conversation_id": "conv-001",
+  "message": "订单支付失败率升高，帮我排查",
+  "knowledge_context": [
+    {
+      "document_id": 1,
+      "chunk_id": 10,
+      "chunk_index": 0,
+      "content": "支付失败排查步骤...",
+      "char_count": 128,
+      "score": 0.91
+    }
+  ]
+}
+```
+
 ### 工单
 
 `GET /api/tickets`
@@ -137,6 +162,34 @@ file: .txt 或 .md 文件，最大 5MB
 文本切分 -> knowledge_chunks
 mock embedding -> Qdrant
 状态 -> INDEXED
+```
+
+`POST /api/knowledge/search`
+
+用于调试知识库向量检索链路。
+
+```json
+{
+  "query": "支付失败怎么排查？",
+  "limit": 5
+}
+```
+
+`limit` 可选，默认 5，最大 20。
+
+返回字段包含：
+
+```json
+[
+  {
+    "documentId": 1,
+    "chunkId": 10,
+    "chunkIndex": 0,
+    "content": "支付失败排查步骤...",
+    "charCount": 128,
+    "score": 0.91
+  }
+]
 ```
 
 ### 审计日志

@@ -46,6 +46,14 @@ const documentFileInput = ref<HTMLInputElement | null>(null)
 const loading = ref(false)
 const error = ref('')
 
+type ParsedCitation = {
+  raw: string
+  kind: 'knowledge' | 'raw'
+  documentId?: string
+  chunkId?: string
+  score?: string
+}
+
 function readStoredCurrentUser(): CurrentUser | null {
   const raw = localStorage.getItem(CURRENT_USER_STORAGE_KEY)
   if (!raw) return null
@@ -250,6 +258,31 @@ function buildAgentTicketDescription(result: AgentChatResponse) {
   ].join('\n')
 }
 
+function parseCitation(citation: string): ParsedCitation {
+  const matched = citation.match(/^knowledge:\/\/document\/([^/]+)\/chunk\/([^\s]+)(?:\s+score=([^\s]+))?$/)
+  if (!matched) {
+    return {
+      raw: citation,
+      kind: 'raw'
+    }
+  }
+
+  return {
+    raw: citation,
+    kind: 'knowledge',
+    documentId: matched[1],
+    chunkId: matched[2],
+    score: matched[3]
+  }
+}
+
+function citationScoreLabel(score?: string) {
+  if (!score || score === 'unknown') return '未知'
+  const value = Number(score)
+  if (Number.isNaN(value)) return score
+  return value.toFixed(4)
+}
+
 function createTicketFromAgent() {
   if (!agentResult.value) return
   if (!canCreateTicket()) return
@@ -415,9 +448,30 @@ onUnmounted(() => {
               <li v-for="step in agentResult.steps" :key="step">{{ step }}</li>
             </ol>
             <h3>引用来源</h3>
-            <ul class="source-list">
-              <li v-for="citation in agentResult.citations" :key="citation">{{ citation }}</li>
-            </ul>
+            <div v-if="agentResult.citations.length > 0" class="citation-list">
+              <article v-for="citation in agentResult.citations" :key="citation" class="citation-card">
+                <template v-if="parseCitation(citation).kind === 'knowledge'">
+                  <div class="citation-main">
+                    <span class="citation-icon">K</span>
+                    <div>
+                      <strong>知识库引用</strong>
+                      <span>文档 #{{ parseCitation(citation).documentId }} / 片段 #{{ parseCitation(citation).chunkId }}</span>
+                    </div>
+                  </div>
+                  <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>
+                </template>
+                <template v-else>
+                  <div class="citation-main">
+                    <span class="citation-icon">S</span>
+                    <div>
+                      <strong>外部引用</strong>
+                      <span>{{ citation }}</span>
+                    </div>
+                  </div>
+                </template>
+              </article>
+            </div>
+            <p v-else class="empty">暂无引用来源。</p>
           </template>
           <p v-else class="empty">等待第一次 Agent 运行。</p>
         </div>

@@ -35,17 +35,21 @@ workpilot:
     secret-key: ${MINIO_ROOT_PASSWORD:minio_root}
     bucket: ${MINIO_BUCKET:workpilot-knowledge}
   qdrant:
-    base-url: ${QDRANT_BASE_URL:http://localhost:6333}
+    host: ${QDRANT_HOST:localhost}
+    grpc-port: ${QDRANT_GRPC_PORT:6334}
+    use-tls: ${QDRANT_USE_TLS:false}
     collection: ${QDRANT_COLLECTION:workpilot_knowledge_chunks}
     vector-size: ${QDRANT_VECTOR_SIZE:8}
 
 springdoc:
-  # 禁用自动生成 /v3/api-docs 端点（因为我们用 Knife4j 替代），设为 false 则不生成单独的 /v3/api-docs
   swagger-ui:
-    # Knife4j 官方推荐设置
-    enabled: false
+    enabled: true
   api-docs:
     enabled: true
+  group-configs:
+    - group: WorkPilot
+      paths-to-match: /**
+      packages-to-scan: com.workpilot.controller
   paths-to-exclude: /error
   show-actuator: false
   use-fqn: false

@@ -98,11 +98,32 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 上传流程已在切分后自动调用索引
 - VectorStore 抽象 MVP：
   - 新增 `VectorStoreService`
-  - `VectorStoreServiceImpl` 已接入 Qdrant REST upsert
+  - `VectorStoreServiceImpl` 已接入官方 `io.qdrant:client`，通过 gRPC 连接 Qdrant
   - 首次写入时会检查并创建 Qdrant collection
   - point payload 包含 `documentId`、`chunkId`、`chunkIndex`、`content`、`charCount`
   - `KnowledgeIndexService` 已通过 `VectorStoreService.upsertKnowledgeChunk(...)` 获取 `vectorId`
   - 上传知识文档后自动执行切分、embedding、写入 Qdrant，并将文档状态更新为 `INDEXED`
+- 知识检索服务 MVP：
+  - 新增 `KnowledgeSearchService`
+  - 输入问题文本后复用 `EmbeddingService` 生成查询向量
+  - `VectorStoreService` 新增 `searchKnowledgeChunks(...)`
+  - `VectorStoreServiceImpl` 已调用 Qdrant search 并返回相关 chunk、相似度和 payload 信息
+- 知识检索调试接口：
+  - `POST /api/knowledge/search`
+  - 请求参数：`query`、可选 `limit`
+  - 返回 Qdrant 命中的 chunk、相似度和 payload 信息
+- Agent 接入知识检索：
+  - `AgentService.chat(...)` 会先调用 AI 服务，再用用户消息检索知识库
+  - 如果检索命中 chunk，会把命中结果转成 `knowledge://document/{documentId}/chunk/{chunkId} score={score}` 引用
+  - 如果知识检索失败或无命中，保留 AI 服务原始 citations，避免 Agent 对话不可用
+- Agent 知识上下文传递：
+  - `AgentService.chat(...)` 现在会先检索知识库，再调用 ai-service
+  - `AgentClient` 调用 `/agent/chat` 时会传递 `knowledge_context`
+  - ai-service mock workflow 已根据最相关 chunk 生成回答，并返回对应 citations
+- 前端引用来源展示：
+  - Agent 工作台会解析 `knowledge://document/{documentId}/chunk/{chunkId} score={score}`
+  - 知识库引用展示为卡片，显示文档 ID、chunk ID 和相似度
+  - 非知识库引用保留原始文本展示
 
 ## 重要入口
 
@@ -144,7 +165,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 20, Failures: 0, Errors: 0
+Tests run: 21, Failures: 0, Errors: 0
 BUILD SUCCESS
 ```
 
@@ -159,28 +180,28 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：Agent 检索知识库并展示引用来源。
+下一步建议做：替换 mock embedding，接入真实 embedding 模型。
 
 目标：
 
 ```text
-用户提问 -> 后端/AI 服务检索 Qdrant -> 取回相关 chunk -> Agent 生成回答 -> 展示引用来源
+真实文档文本 -> 真实 embedding -> Qdrant -> 真实语义检索 -> Agent 引用/回答
 ```
 
 建议实现顺序：
 
-1. 增加知识检索接口或服务方法：输入问题文本，输出相关 chunk。
-2. 复用 `EmbeddingService` 对问题做向量化。
-3. 调用 Qdrant search，返回 chunk payload 和相似度。
-4. 将检索结果传给 Agent 工作流。
-5. 前端展示回答引用来源。
+1. 选择 embedding provider，例如 OpenAI、Ollama、DashScope 或 Jina。
+2. 新增真实 `EmbeddingService` 实现，并通过配置在 mock/real 之间切换。
+3. 处理向量维度变更，必要时重建 Qdrant collection。
+4. 重置 `knowledge_chunks.embedding_status` 并重新索引历史 chunk。
+5. 为引用来源补充文档标题和内容预览。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 Agent 知识检索和引用来源展示。
+请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做真实 embedding 接入方案。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。

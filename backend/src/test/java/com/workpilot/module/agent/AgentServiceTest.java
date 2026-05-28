@@ -4,9 +4,11 @@ import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.pojo.vo.AgentChatResponse;
+import com.workpilot.pojo.vo.KnowledgeSearchResult;
 import com.workpilot.service.impl.AgentClient;
 import com.workpilot.service.impl.AgentService;
 import com.workpilot.service.impl.AuditLogService;
+import com.workpilot.service.impl.KnowledgeSearchService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -35,6 +37,9 @@ class AgentServiceTest {
     @Mock
     private AuditLogService auditLogService;
 
+    @Mock
+    private KnowledgeSearchService knowledgeSearchService;
+
     @InjectMocks
     private AgentService agentService; // 被测对象，自动注入上述 mock
 
@@ -49,7 +54,16 @@ class AgentServiceTest {
                 List.of("mock://knowledge/payment-troubleshooting"),
                 true
         );
-        when(agentClient.chat(request)).thenReturn(response);
+        KnowledgeSearchResult searchResult = new KnowledgeSearchResult(
+                1L,
+                10L,
+                0,
+                "Payment troubleshooting",
+                23,
+                0.91
+        );
+        when(knowledgeSearchService.search("Payment failures increased")).thenReturn(List.of(searchResult));
+        when(agentClient.chat(request, List.of(searchResult))).thenReturn(response);
         doAnswer(invocation -> {
             AgentRun param = invocation.getArgument(0);
             param.setId(7L);
@@ -73,6 +87,6 @@ class AgentServiceTest {
                 eq("7"),
                 eq("Agent 对话完成，会话 ID：conv-001")
         );
-        assertThat(result).isSameAs(response);
+        assertThat(result.citations()).containsExactly("knowledge://document/1/chunk/10 score=0.9100");
     }
 }
