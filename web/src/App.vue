@@ -2,7 +2,6 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import {
   chatWithAgent,
-  createDocument,
   createTicket,
   listAuditLogs,
   listDocuments,
@@ -10,6 +9,7 @@ import {
   login,
   clearCurrentSession,
   setCurrentSession,
+  uploadDocument,
   updateTicketStatus,
   type AuditLog,
   type AgentChatResponse,
@@ -40,8 +40,9 @@ const ticketForm = ref({
 const documentForm = ref({
   title: '',
   category: 'SRE',
-  contentType: 'MARKDOWN'
+  file: null as File | null
 })
+const documentFileInput = ref<HTMLInputElement | null>(null)
 const loading = ref(false)
 const error = ref('')
 
@@ -169,19 +170,28 @@ function submitTicket() {
 function submitDocument() {
   if (!canCreateDocument()) return
   safeRun(async () => {
-    await createDocument(
-      documentForm.value.title.trim(),
-      documentForm.value.category.trim(),
-      documentForm.value.contentType
-    )
+    if (!documentForm.value.file) {
+      throw new Error('请选择要上传的 .txt 或 .md 文档')
+    }
+    await uploadDocument(documentForm.value.title.trim(), documentForm.value.category.trim(), documentForm.value.file)
     documents.value = await listDocuments()
     auditLogs.value = await listAuditLogs()
     documentForm.value = {
       title: '',
       category: 'SRE',
-      contentType: 'MARKDOWN'
+      file: null
     }
+    if (documentFileInput.value) documentFileInput.value.value = ''
   })
+}
+
+function onDocumentFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  documentForm.value.file = file
+  if (file && !documentForm.value.title.trim()) {
+    documentForm.value.title = file.name.replace(/\.[^.]+$/, '')
+  }
 }
 
 function nextTicketStatuses(status: string) {
@@ -271,6 +281,13 @@ function pageTitle() {
 
 function formatDateTime(value: string) {
   return new Date(value).toLocaleString()
+}
+
+function formatFileSize(value?: number) {
+  if (!value) return '-'
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  return `${(value / 1024 / 1024).toFixed(1)} MB`
 }
 
 function handleUnauthorized() {
@@ -408,22 +425,25 @@ onUnmounted(() => {
 
       <section v-if="activeView === 'knowledge'" class="page-grid">
         <form v-if="canCreateDocument()" class="panel form-panel" @submit.prevent="submitDocument">
-          <h2>新增知识文档</h2>
+          <h2>上传知识文档</h2>
           <label for="document-title">标题</label>
           <input id="document-title" v-model="documentForm.title" required placeholder="例如：支付系统排障手册" />
 
           <label for="document-category">分类</label>
           <input id="document-category" v-model="documentForm.category" required placeholder="例如：SRE" />
 
-          <label for="document-content-type">内容类型</label>
-          <select id="document-content-type" v-model="documentForm.contentType">
-            <option value="MARKDOWN">Markdown</option>
-            <option value="PDF">PDF</option>
-            <option value="DOCX">Word</option>
-            <option value="TEXT">Text</option>
-          </select>
+          <label for="document-file">文件</label>
+          <input
+            id="document-file"
+            ref="documentFileInput"
+            accept=".txt,.md,text/plain,text/markdown"
+            required
+            type="file"
+            @change="onDocumentFileChange"
+          />
+          <p class="permission-note">当前支持 .txt / .md，最大 5 MB。上传后会保存原文件并解析文本。</p>
 
-          <button class="primary" :disabled="loading" type="submit">创建文档</button>
+          <button class="primary" :disabled="loading" type="submit">上传并解析</button>
         </form>
         <section v-else class="panel">
           <h2>知识库权限</h2>
@@ -442,6 +462,8 @@ onUnmounted(() => {
                 <th>分类</th>
                 <th>类型</th>
                 <th>状态</th>
+                <th>文件</th>
+                <th>大小</th>
               </tr>
             </thead>
             <tbody>
@@ -451,6 +473,8 @@ onUnmounted(() => {
                 <td>{{ doc.category }}</td>
                 <td>{{ doc.contentType }}</td>
                 <td>{{ doc.status }}</td>
+                <td>{{ doc.fileName || '-' }}</td>
+                <td>{{ formatFileSize(doc.fileSize) }}</td>
               </tr>
             </tbody>
           </table>

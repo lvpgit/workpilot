@@ -18,6 +18,9 @@ public class KnowledgeDocument {
     private String category;
     private String contentType;
     private String status;
+    private String objectKey;
+    private String fileName;
+    private Long fileSize;
+    private String contentText;
     private LocalDateTime createdAt;
 }
-

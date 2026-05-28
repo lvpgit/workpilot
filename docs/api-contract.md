@@ -26,10 +26,17 @@ OpenAPI JSON: http://localhost:8080/api/v3/api-docs
 
 ```json
 {
+  "sessionId": "7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
   "username": "admin",
   "displayName": "System Admin",
   "roleCode": "ADMIN"
 }
+```
+
+登录后前端请求会携带：
+
+```http
+X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
 
 ### 健康检查
@@ -82,6 +89,23 @@ CLOSED -> 不可再流转
 
 `GET /api/knowledge/documents`
 
+返回字段包含：
+
+```json
+[
+  {
+    "id": 1,
+    "title": "支付系统排障手册",
+    "category": "SRE",
+    "contentType": "MARKDOWN",
+    "status": "PARSED",
+    "objectKey": "knowledge/2026-05-28/uuid-runbook.md",
+    "fileName": "runbook.md",
+    "fileSize": 1024
+  }
+]
+```
+
 `POST /api/knowledge/documents`
 
 ```json
@@ -90,6 +114,27 @@ CLOSED -> 不可再流转
   "category": "SRE",
   "contentType": "MARKDOWN"
 }
+```
+
+`POST /api/knowledge/documents/upload`
+
+请求类型：`multipart/form-data`
+
+字段：
+
+```text
+title: 文档标题
+category: 文档分类
+file: .txt 或 .md 文件，最大 5MB
+```
+
+处理结果：
+
+```text
+原始文件 -> MinIO bucket workpilot-knowledge
+文件元数据 -> knowledge_documents
+解析文本 -> knowledge_documents.content_text
+状态 -> PARSED
 ```
 
 ### 审计日志
@@ -105,6 +150,7 @@ AGENT_CHAT
 TICKET_CREATED
 TICKET_STATUS_UPDATED
 KNOWLEDGE_DOCUMENT_CREATED
+KNOWLEDGE_DOCUMENT_UPLOADED
 ```
 
 ## FastAPI ai-service

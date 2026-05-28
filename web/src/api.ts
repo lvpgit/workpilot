@@ -23,6 +23,9 @@ export interface KnowledgeDocument {
   category: string
   contentType: string
   status: string
+  objectKey?: string
+  fileName?: string
+  fileSize?: number
 }
 
 export interface AuditLog {
@@ -55,9 +58,16 @@ export function clearCurrentSession() {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const isFormData = options?.body instanceof FormData
+  const headers: Record<string, string> = {
+    ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
+    ...authHeaders,
+    ...(options?.headers as Record<string, string> | undefined)
+  }
+
   const response = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...authHeaders, ...options?.headers },
-    ...options
+    ...options,
+    headers
   })
 
   const payload = await response.json().catch(() => null)
@@ -115,6 +125,18 @@ export function createDocument(title: string, category: string, contentType: str
   return request('/knowledge/documents', {
     method: 'POST',
     body: JSON.stringify({ title, category, contentType })
+  })
+}
+
+export function uploadDocument(title: string, category: string, file: File): Promise<{ id: number }> {
+  const formData = new FormData()
+  formData.append('title', title)
+  formData.append('category', category)
+  formData.append('file', file)
+
+  return request('/knowledge/documents/upload', {
+    method: 'POST',
+    body: formData
   })
 }
 

@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-05-27
+更新时间：2026-05-28
 
 ## 当前项目位置
 
@@ -81,6 +81,13 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - `mapper/`：MyBatis 数据访问
   - `pojo/dto`、`pojo/entity`、`pojo/vo`：请求、实体、响应对象
   - `other/`：枚举和基础设施辅助类
+- RAG 文档上传与解析 MVP：
+  - `POST /api/knowledge/documents/upload`
+  - 后端接入 MinIO，自动创建 `workpilot-knowledge` bucket
+  - 前端知识库页面支持上传 `.txt` / `.md` 文件
+  - 原始文件保存到 MinIO，文件名、对象 key、大小写入 `knowledge_documents`
+  - `.txt` / `.md` 内容按 UTF-8 解析到 `content_text`
+  - 上传后文档状态为 `PARSED`
 
 ## 重要入口
 
@@ -122,7 +129,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 14, Failures: 0, Errors: 0
+Tests run: 16, Failures: 0, Errors: 0
 BUILD SUCCESS
 ```
 
@@ -137,28 +144,28 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：RAG 文档上传和解析链路。
+下一步建议做：RAG 文本切分和向量化准备。
 
 目标：
 
 ```text
-上传文档 -> 保存文件到 MinIO -> 解析文本 -> 文本切分 -> 写入知识库处理状态
+解析文本 -> 文本切分 -> 保存 chunk -> 生成 embedding -> 写入 Qdrant -> Agent 检索引用
 ```
 
 建议实现顺序：
 
-1. 为知识库新增上传接口和上传表单。
-2. 后端接入 MinIO 客户端并保存原始文件。
-3. 记录文档文件地址、大小和处理状态。
-4. 增加简单文本解析入口，先支持 `.txt` / `.md`。
-5. 为后续切分、向量化和 Qdrant 检索预留状态流转。
+1. 新增 `knowledge_chunks` 表，关联 `knowledge_documents`。
+2. 对 `content_text` 做固定窗口切分，保存 chunk 序号和内容。
+3. 增加文档处理状态流转：`PARSED -> CHUNKED -> INDEXED`。
+4. 接入 embedding 生成入口，先保留 mock 或可配置实现。
+5. 将 chunk 向量写入 Qdrant，并让 Agent mock 检索引用来源。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 RAG 文档上传到 MinIO。
+请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 RAG 文本切分和向量化准备。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。

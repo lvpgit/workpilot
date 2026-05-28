@@ -16,8 +16,18 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
   category VARCHAR(64) NOT NULL,
   content_type VARCHAR(32) NOT NULL,
   status VARCHAR(32) NOT NULL,
+  object_key VARCHAR(512),
+  file_name VARCHAR(255),
+  file_size BIGINT,
+  content_text LONGTEXT,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE knowledge_documents
+  ADD COLUMN IF NOT EXISTS object_key VARCHAR(512) AFTER status,
+  ADD COLUMN IF NOT EXISTS file_name VARCHAR(255) AFTER object_key,
+  ADD COLUMN IF NOT EXISTS file_size BIGINT AFTER file_name,
+  ADD COLUMN IF NOT EXISTS content_text LONGTEXT AFTER file_size;
 
 CREATE TABLE IF NOT EXISTS tickets (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,

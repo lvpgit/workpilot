@@ -161,12 +161,15 @@ web -> backend /api/tickets -> MySQL tickets
 
 ```text
 web -> backend /api/knowledge/documents -> MySQL knowledge_documents
+web -> backend /api/knowledge/documents/upload -> MinIO + MySQL knowledge_documents
 ```
 
 当前支持：
 
 - 创建知识文档元数据
-- 通过真实表单创建知识文档元数据
+- 通过真实表单上传 `.txt` / `.md` 文档
+- 原始文件保存到 MinIO
+- 文档文件名、对象 key、文件大小和解析文本写入 MySQL
 - 查询知识文档列表
 
 ## 数据表
@@ -203,7 +206,10 @@ infra/mysql/init/001_schema.sql
 - 工单状态流转
 - Agent 一键创建工单
 - 知识库文档创建与列表
-- 前端工单和知识库真实创建表单
+- 前端工单真实创建表单
+- 前端知识库 `.txt` / `.md` 上传表单
+- MinIO 文档原文件保存
+- 知识库文档基础文本解析，解析结果写入 `content_text`
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息
@@ -227,8 +233,6 @@ infra/mysql/init/001_schema.sql
 
 ### 1. RAG 能力
 
-- 文档上传到 MinIO
-- 文档解析
 - 文本切分
 - 向量化
 - 写入 Qdrant

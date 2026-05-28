@@ -1,6 +1,7 @@
 .idea/
 .vscode/
 *.iml
+.codex/
 
 target/
 node_modules/
