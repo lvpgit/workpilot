@@ -3,7 +3,7 @@ package com.workpilot.controller;
 import com.workpilot.common.ApiResponse;
 import com.workpilot.common.RequireRole;
 import com.workpilot.pojo.vo.AuditLogResponse;
-import com.workpilot.service.AuditLogService;
+import com.workpilot.service.impl.AuditLogService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;

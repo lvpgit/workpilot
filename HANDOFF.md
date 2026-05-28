@@ -89,6 +89,20 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - `.txt` / `.md` 内容按 UTF-8 解析到 `content_text`
   - 上传后自动切分文本并写入 `knowledge_chunks`
   - 文档状态流转为 `CHUNKED`
+- Embedding 与索引编排 MVP：
+  - 新增 `EmbeddingService` 抽象和 `MockEmbeddingService`
+  - `knowledge_chunks` 增加 `embedding_status`、`vector_id`、`indexed_at`
+  - 新增 `KnowledgeIndexService`
+  - 可读取 `PENDING` chunk，生成 mock embedding，标记 chunk 为 `INDEXED`
+  - 文档索引完成后状态更新为 `INDEXED`
+  - 上传流程已在切分后自动调用索引
+- VectorStore 抽象 MVP：
+  - 新增 `VectorStoreService`
+  - `VectorStoreServiceImpl` 已接入 Qdrant REST upsert
+  - 首次写入时会检查并创建 Qdrant collection
+  - point payload 包含 `documentId`、`chunkId`、`chunkIndex`、`content`、`charCount`
+  - `KnowledgeIndexService` 已通过 `VectorStoreService.upsertKnowledgeChunk(...)` 获取 `vectorId`
+  - 上传知识文档后自动执行切分、embedding、写入 Qdrant，并将文档状态更新为 `INDEXED`
 
 ## 重要入口
 
@@ -130,7 +144,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 18, Failures: 0, Errors: 0
+Tests run: 20, Failures: 0, Errors: 0
 BUILD SUCCESS
 ```
 
@@ -145,28 +159,28 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：Embedding 抽象和 Qdrant 写入。
+下一步建议做：Agent 检索知识库并展示引用来源。
 
 目标：
 
 ```text
-knowledge_chunks -> 生成 embedding -> 写入 Qdrant -> Agent 检索引用
+用户提问 -> 后端/AI 服务检索 Qdrant -> 取回相关 chunk -> Agent 生成回答 -> 展示引用来源
 ```
 
 建议实现顺序：
 
-1. 定义 `EmbeddingService` 抽象，先提供 mock 实现。
-2. 为 `knowledge_chunks` 增加向量化状态或索引状态字段。
-3. 新增 `VectorStoreService`，封装 Qdrant collection 初始化和 upsert。
-4. 将 chunk 向量写入 Qdrant，并把文档状态更新为 `INDEXED`。
-5. 让 Agent mock 检索引用来源，为后续真实 RAG 做接口对齐。
+1. 增加知识检索接口或服务方法：输入问题文本，输出相关 chunk。
+2. 复用 `EmbeddingService` 对问题做向量化。
+3. 调用 Qdrant search，返回 chunk payload 和相似度。
+4. 将检索结果传给 Agent 工作流。
+5. 前端展示回答引用来源。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 Embedding 抽象和 Qdrant 写入。
+请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 Agent 知识检索和引用来源展示。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。

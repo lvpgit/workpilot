@@ -4,7 +4,7 @@ import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
-import com.workpilot.service.KnowledgeChunkService;
+import com.workpilot.service.impl.KnowledgeChunkService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -47,8 +47,10 @@ class KnowledgeChunkServiceTest {
         assertThat(chunks.get(0).getDocumentId()).isEqualTo(12L);
         assertThat(chunks.get(0).getChunkIndex()).isEqualTo(0);
         assertThat(chunks.get(0).getCharCount()).isEqualTo(800);
+        assertThat(chunks.get(0).getEmbeddingStatus()).isEqualTo("PENDING");
         assertThat(chunks.get(1).getChunkIndex()).isEqualTo(1);
         assertThat(chunks.get(1).getCharCount()).isEqualTo(220);
+        assertThat(chunks.get(1).getEmbeddingStatus()).isEqualTo("PENDING");
         verify(knowledgeDocumentMapper).updateStatus(12L, "CHUNKED");
     }
 

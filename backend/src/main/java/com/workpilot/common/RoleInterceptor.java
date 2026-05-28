@@ -1,7 +1,7 @@
 package com.workpilot.common;
 
 import com.workpilot.pojo.vo.AuthSession;
-import com.workpilot.service.SessionService;
+import com.workpilot.service.impl.SessionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;

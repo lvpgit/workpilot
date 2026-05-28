@@ -17,5 +17,8 @@ public class KnowledgeChunk {
     private Integer chunkIndex;
     private String content;
     private Integer charCount;
+    private String embeddingStatus;
+    private String vectorId;
+    private LocalDateTime indexedAt;
     private LocalDateTime createdAt;
 }

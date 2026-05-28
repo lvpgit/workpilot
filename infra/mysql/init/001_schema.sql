@@ -71,6 +71,9 @@ create table if not exists knowledge_chunks
     chunk_index int       not null,
     content     text      not null,
     char_count  int       not null,
+    embedding_status varchar(32) not null default 'PENDING',
+    vector_id varchar(128),
+    indexed_at timestamp null,
     created_at  timestamp not null default current_timestamp,
     INDEX idx_knowledge_chunks_document_id (document_id)
 );

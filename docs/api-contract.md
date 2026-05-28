@@ -98,7 +98,7 @@ CLOSED -> 不可再流转
     "title": "支付系统排障手册",
     "category": "SRE",
     "contentType": "MARKDOWN",
-    "status": "CHUNKED",
+    "status": "INDEXED",
     "objectKey": "knowledge/2026-05-28/uuid-runbook.md",
     "fileName": "runbook.md",
     "fileSize": 1024
@@ -135,7 +135,8 @@ file: .txt 或 .md 文件，最大 5MB
 文件元数据 -> knowledge_documents
 解析文本 -> knowledge_documents.content_text
 文本切分 -> knowledge_chunks
-状态 -> CHUNKED
+mock embedding -> Qdrant
+状态 -> INDEXED
 ```
 
 ### 审计日志

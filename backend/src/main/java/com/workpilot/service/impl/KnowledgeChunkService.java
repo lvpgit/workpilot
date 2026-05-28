@@ -1,10 +1,11 @@
-package com.workpilot.service;
+package com.workpilot.service.impl;
 
 import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -28,7 +29,8 @@ public class KnowledgeChunkService {
      *
      * @param document
      */
-    @Transactional
+    //和调用者在同一个事务中，调用者如果没有事务，则新建一个事务
+    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)
     public int chunk(KnowledgeDocument document) {
         if (document.getId() == null) {
             throw new ResponseStatusException(BAD_REQUEST, "知识文档 ID 不能为空");
@@ -49,6 +51,7 @@ public class KnowledgeChunkService {
                     .chunkIndex(i)
                     .content(content)
                     .charCount(content.length())
+                    .embeddingStatus("PENDING")
                     .build());
         }
 

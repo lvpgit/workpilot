@@ -34,6 +34,10 @@ workpilot:
     access-key: ${MINIO_ROOT_USER:minio_root}
     secret-key: ${MINIO_ROOT_PASSWORD:minio_root}
     bucket: ${MINIO_BUCKET:workpilot-knowledge}
+  qdrant:
+    base-url: ${QDRANT_BASE_URL:http://localhost:6333}
+    collection: ${QDRANT_COLLECTION:workpilot_knowledge_chunks}
+    vector-size: ${QDRANT_VECTOR_SIZE:8}
 
 springdoc:
   # 禁用自动生成 /v3/api-docs 端点（因为我们用 Knife4j 替代），设为 false 则不生成单独的 /v3/api-docs

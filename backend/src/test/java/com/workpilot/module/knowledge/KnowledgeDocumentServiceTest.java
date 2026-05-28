@@ -3,10 +3,11 @@ package com.workpilot.module.knowledge;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
 import com.workpilot.pojo.entity.KnowledgeDocument;
-import com.workpilot.service.AuditLogService;
-import com.workpilot.service.KnowledgeChunkService;
-import com.workpilot.service.KnowledgeDocumentService;
-import com.workpilot.service.ObjectStorageService;
+import com.workpilot.service.impl.AuditLogService;
+import com.workpilot.service.impl.KnowledgeChunkService;
+import com.workpilot.service.impl.KnowledgeDocumentService;
+import com.workpilot.service.impl.KnowledgeIndexService;
+import com.workpilot.service.impl.ObjectStorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.mock.web.MockMultipartFile;
@@ -37,6 +38,9 @@ class KnowledgeDocumentServiceTest {
 
     @Mock
     private KnowledgeChunkService knowledgeChunkService;
+
+    @Mock
+    private KnowledgeIndexService knowledgeIndexService;
 
     @InjectMocks
     private KnowledgeDocumentService service;
@@ -91,6 +95,7 @@ class KnowledgeDocumentServiceTest {
                 eq("10"),
                 eq("分片知识文档：Payment Runbook")
         );
+        verify(knowledgeIndexService).index(10L);
     }
 
     @Test

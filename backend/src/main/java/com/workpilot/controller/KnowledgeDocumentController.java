@@ -4,7 +4,7 @@ import com.workpilot.common.ApiResponse;
 import com.workpilot.common.RequireRole;
 import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
 import com.workpilot.pojo.entity.KnowledgeDocument;
-import com.workpilot.service.KnowledgeDocumentService;
+import com.workpilot.service.impl.KnowledgeDocumentService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;

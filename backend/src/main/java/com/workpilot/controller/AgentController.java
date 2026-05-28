@@ -4,7 +4,7 @@ import com.workpilot.common.ApiResponse;
 import com.workpilot.common.RequireRole;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.vo.AgentChatResponse;
-import com.workpilot.service.AgentService;
+import com.workpilot.service.impl.AgentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;

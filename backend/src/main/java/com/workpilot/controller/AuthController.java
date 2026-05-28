@@ -1,7 +1,7 @@
 package com.workpilot.controller;
 
 import com.workpilot.common.ApiResponse;
-import com.workpilot.service.AuthService;
+import com.workpilot.service.impl.AuthService;
 import com.workpilot.pojo.dto.LoginRequest;
 import com.workpilot.pojo.vo.LoginResponse;
 import jakarta.validation.Valid;

@@ -1,9 +1,11 @@
-package com.workpilot.service;
+package com.workpilot.service.impl;
 
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.service.VectorStoreService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -25,17 +27,24 @@ public class KnowledgeDocumentService {
     private final AuditLogService auditLogService;
     private final ObjectStorageService objectStorageService;
     private final KnowledgeChunkService knowledgeChunkService;
+    private final VectorStoreService vectorStoreService;
+    private final KnowledgeIndexService knowledgeIndexService;
 
     public KnowledgeDocumentService(
             KnowledgeDocumentMapper mapper,
             AuditLogService auditLogService,
             ObjectStorageService objectStorageService,
-            KnowledgeChunkService knowledgeChunkService
+            KnowledgeChunkService knowledgeChunkService,
+            VectorStoreService vectorStoreService,
+            KnowledgeIndexService knowledgeIndexService
     ) {
         this.mapper = mapper;
         this.auditLogService = auditLogService;
         this.objectStorageService = objectStorageService;
         this.knowledgeChunkService = knowledgeChunkService;
+        this.vectorStoreService = vectorStoreService;
+        this.knowledgeIndexService = knowledgeIndexService;
+
     }
 
     public List<KnowledgeDocument> findAll() {
@@ -61,6 +70,7 @@ public class KnowledgeDocumentService {
         return param.getId();
     }
 
+    @Transactional
     public Long upload(String title, String category, MultipartFile file) {
         if (title == null || title.isBlank()) {
             throw new ResponseStatusException(BAD_REQUEST, "文档标题必填");
@@ -83,6 +93,7 @@ public class KnowledgeDocumentService {
         String objectKey = buildObjectKey(originalFileName);
 
         byte[] content = readContent(file);
+        //todo 1.文档上传
         objectStorageService.upload(objectKey, content, normalizeMimeType(file.getContentType()));
 
         //插入数据库
@@ -106,7 +117,7 @@ public class KnowledgeDocumentService {
                 "上传知识文档：%s".formatted(document.getTitle())
         );
 
-        //切分知识文档并存入数据库
+        //todo 2.切分知识文档并存入数据库
         knowledgeChunkService.chunk(document);
         auditLogService.record(
                 "知识文档分片",
@@ -114,6 +125,9 @@ public class KnowledgeDocumentService {
                 String.valueOf(document.getId()),
                 "分片知识文档：%s".formatted(document.getTitle())
         );
+
+        //todo 3.索引知识文档（embding并存入向量数据库）
+        knowledgeIndexService.index(document.getId());
         return document.getId();
     }
 

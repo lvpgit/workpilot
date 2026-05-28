@@ -32,7 +32,7 @@ Agent 是系统里的 AI 助手。
 - 产品说明
 - 历史问题复盘
 
-后续知识库会支持文档上传、内容解析、文本切分、向量化、Qdrant 检索和答案引用来源展示。
+知识库当前已支持文档上传、内容解析、文本切分、向量化和写入 Qdrant。后续会接入 Agent 检索和答案引用来源展示。
 
 ### 工单
 
@@ -171,7 +171,8 @@ web -> backend /api/knowledge/documents/upload -> MinIO + MySQL knowledge_docume
 - 原始文件保存到 MinIO
 - 文档文件名、对象 key、文件大小和解析文本写入 MySQL
 - 上传后自动切分文本并写入 `knowledge_chunks`
-- 文档状态更新为 `CHUNKED`
+- 上传后自动执行 embedding 并写入 Qdrant
+- 文档状态更新为 `INDEXED`
 - 查询知识文档列表
 
 ## 数据表
@@ -214,7 +215,11 @@ infra/mysql/init/001_schema.sql
 - MinIO 文档原文件保存
 - 知识库文档基础文本解析，解析结果写入 `content_text`
 - 知识库文本切分，chunk 内容写入 `knowledge_chunks`
-- 上传后自动完成 `PARSED -> CHUNKED` 状态流转
+- 上传后自动完成 `PARSED -> CHUNKED -> INDEXED` 状态流转
+- Embedding 抽象和 mock 实现
+- 知识库索引编排，`PENDING` chunk 可标记为 `INDEXED`
+- VectorStore 抽象和 Qdrant 实现，索引流程已通过 VectorStore 返回 `vectorId`
+- 上传知识文档后自动执行切分和索引，当前索引目标为 Qdrant
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息
@@ -238,8 +243,6 @@ infra/mysql/init/001_schema.sql
 
 ### 1. RAG 能力
 
-- 向量化
-- 写入 Qdrant
 - Agent 检索知识库
 - 答案引用来源展示
 

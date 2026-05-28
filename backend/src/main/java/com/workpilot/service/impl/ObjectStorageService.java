@@ -1,4 +1,4 @@
-package com.workpilot.service;
+package com.workpilot.service.impl;
 
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;

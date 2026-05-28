@@ -4,7 +4,7 @@ import com.workpilot.common.ApiResponse;
 import com.workpilot.common.RequireRole;
 import com.workpilot.pojo.dto.CreateTicketRequest;
 import com.workpilot.pojo.vo.TicketResponse;
-import com.workpilot.service.TicketService;
+import com.workpilot.service.impl.TicketService;
 import com.workpilot.pojo.dto.UpdateTicketStatusRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;

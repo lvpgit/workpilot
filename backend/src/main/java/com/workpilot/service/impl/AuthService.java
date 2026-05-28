@@ -1,4 +1,4 @@
-package com.workpilot.service;
+package com.workpilot.service.impl;
 
 import com.workpilot.mapper.UserMapper;
 import com.workpilot.pojo.vo.AuthSession;

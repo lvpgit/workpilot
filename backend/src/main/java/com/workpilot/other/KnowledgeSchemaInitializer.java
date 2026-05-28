@@ -24,10 +24,19 @@ public class KnowledgeSchemaInitializer implements ApplicationRunner {
         ensureColumn("file_size", documentMapper::addFileSizeColumn);
         ensureColumn("content_text", documentMapper::addContentTextColumn);
         chunkMapper.ensureTable();
+        ensureChunkColumn("embedding_status", chunkMapper::addEmbeddingStatusColumn);
+        ensureChunkColumn("vector_id", chunkMapper::addVectorIdColumn);
+        ensureChunkColumn("indexed_at", chunkMapper::addIndexedAtColumn);
     }
 
     private void ensureColumn(String columnName, Runnable addColumn) {
         if (documentMapper.countColumn(columnName) == 0) {
+            addColumn.run();
+        }
+    }
+
+    private void ensureChunkColumn(String columnName, Runnable addColumn) {
+        if (chunkMapper.countColumn(columnName) == 0) {
             addColumn.run();
         }
     }

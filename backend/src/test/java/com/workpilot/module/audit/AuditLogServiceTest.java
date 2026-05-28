@@ -4,7 +4,7 @@ import com.workpilot.common.RoleInterceptor;
 import com.workpilot.mapper.AuditLogMapper;
 import com.workpilot.pojo.entity.AuditLog;
 import com.workpilot.pojo.vo.AuthSession;
-import com.workpilot.service.AuditLogService;
+import com.workpilot.service.impl.AuditLogService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.extension.ExtendWith;
