@@ -4,6 +4,7 @@ import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
 import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.service.AuditLogService;
+import com.workpilot.service.KnowledgeChunkService;
 import com.workpilot.service.KnowledgeDocumentService;
 import com.workpilot.service.ObjectStorageService;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,9 @@ class KnowledgeDocumentServiceTest {
     @Mock
     private ObjectStorageService objectStorageService;
 
+    @Mock
+    private KnowledgeChunkService knowledgeChunkService;
+
     @InjectMocks
     private KnowledgeDocumentService service;
 
@@ -49,10 +53,10 @@ class KnowledgeDocumentServiceTest {
 
         assertThat(id).isEqualTo(9L);
         verify(auditLogService).record(
-                eq("KNOWLEDGE_DOCUMENT_CREATED"),
-                eq("KNOWLEDGE_DOCUMENT"),
+                eq("知识文档创建"),
+                eq("知识文档"),
                 eq("9"),
-                eq("Created knowledge document: Payment Runbook")
+                eq("创建知识文档：Payment Runbook")
         );
     }
 
@@ -75,10 +79,17 @@ class KnowledgeDocumentServiceTest {
         assertThat(id).isEqualTo(10L);
         verify(objectStorageService).upload(any(String.class), eq("# Payment Runbook".getBytes(StandardCharsets.UTF_8)), eq("text/markdown"));
         verify(auditLogService).record(
-                eq("KNOWLEDGE_DOCUMENT_UPLOADED"),
-                eq("KNOWLEDGE_DOCUMENT"),
+                eq("知识文档上传"),
+                eq("知识文档"),
                 eq("10"),
-                eq("Uploaded knowledge document: Payment Runbook")
+                eq("上传知识文档：Payment Runbook")
+        );
+        verify(knowledgeChunkService).chunk(any(KnowledgeDocument.class));
+        verify(auditLogService).record(
+                eq("知识文档分片"),
+                eq("知识文档"),
+                eq("10"),
+                eq("分片知识文档：Payment Runbook")
         );
     }
 
@@ -93,6 +104,6 @@ class KnowledgeDocumentServiceTest {
 
         assertThatThrownBy(() -> service.upload("Payment Runbook", "SRE", file))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("Only .txt and .md documents are supported");
+                .hasMessageContaining("仅支持.txt和.md格式的文档");
     }
 }

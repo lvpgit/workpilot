@@ -48,7 +48,7 @@ class AuditLogServiceTest {
         );
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
-        auditLogService.record("TICKET_CREATED", "TICKET", "12", "Created ticket");
+        auditLogService.record("工单创建", "工单", "12", "创建工单");
 
         ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
         verify(auditLogMapper).insert(captor.capture());

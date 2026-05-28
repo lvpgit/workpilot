@@ -2,7 +2,6 @@ package com.workpilot.service;
 
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.vo.AgentChatResponse;
-import com.workpilot.pojo.vo.LoginResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -51,8 +50,8 @@ public class AgentClient {
     private AgentChatResponse fallback(AgentChatRequest request) {
         return new AgentChatResponse(
                 request.conversationId(),
-                "AI service is not available yet. The backend fallback kept the conversation alive.",
-                List.of("received user message", "ai-service call failed", "returned backend fallback"),
+                "AI 服务暂时不可用，后端已返回兜底结果以保持会话可用。",
+                List.of("接收用户消息", "调用 AI 服务失败", "返回后端兜底结果"),
                 List.of(),
                 true
         );

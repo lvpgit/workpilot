@@ -98,7 +98,7 @@ CLOSED -> 不可再流转
     "title": "支付系统排障手册",
     "category": "SRE",
     "contentType": "MARKDOWN",
-    "status": "PARSED",
+    "status": "CHUNKED",
     "objectKey": "knowledge/2026-05-28/uuid-runbook.md",
     "fileName": "runbook.md",
     "fileSize": 1024
@@ -134,7 +134,8 @@ file: .txt 或 .md 文件，最大 5MB
 原始文件 -> MinIO bucket workpilot-knowledge
 文件元数据 -> knowledge_documents
 解析文本 -> knowledge_documents.content_text
-状态 -> PARSED
+文本切分 -> knowledge_chunks
+状态 -> CHUNKED
 ```
 
 ### 审计日志
@@ -146,11 +147,12 @@ file: .txt 或 .md 文件，最大 5MB
 当前记录的动作：
 
 ```text
-AGENT_CHAT
-TICKET_CREATED
-TICKET_STATUS_UPDATED
-KNOWLEDGE_DOCUMENT_CREATED
-KNOWLEDGE_DOCUMENT_UPLOADED
+Agent 对话
+工单创建
+工单状态更新
+知识文档创建
+知识文档上传
+知识文档分片
 ```
 
 ## FastAPI ai-service

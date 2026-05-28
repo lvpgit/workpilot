@@ -68,10 +68,10 @@ class AgentServiceTest {
         assertThat(persisted.getFinalAnswer()).isEqualTo("Create a high priority ticket.");
         assertThat(persisted.getStatus()).isEqualTo("COMPLETED");
         verify(auditLogService).record(
-                eq("AGENT_CHAT"),
-                eq("AGENT_RUN"),
+                eq("Agent 对话"),
+                eq("Agent 运行记录"),
                 eq("7"),
-                eq("Agent chat completed for conversation conv-001")
+                eq("Agent 对话完成，会话 ID：conv-001")
         );
         assertThat(result).isSameAs(response);
     }

@@ -1,11 +1,7 @@
 package com.workpilot.mapper;
 
 import com.workpilot.pojo.entity.KnowledgeDocument;
-import org.apache.ibatis.annotations.Insert;
-import org.apache.ibatis.annotations.Mapper;
-import org.apache.ibatis.annotations.Options;
-import org.apache.ibatis.annotations.Select;
-import org.apache.ibatis.annotations.Update;
+import org.apache.ibatis.annotations.*;
 
 import java.util.List;
 
@@ -27,14 +23,26 @@ public interface KnowledgeDocumentMapper {
             """)
     void ensureTable();
 
-    @Update("""
-            ALTER TABLE knowledge_documents
-              ADD COLUMN  object_key VARCHAR(512) AFTER status,
-              ADD COLUMN  file_name VARCHAR(255) AFTER object_key,
-              ADD COLUMN  file_size BIGINT AFTER file_name,
-              ADD COLUMN  content_text LONGTEXT AFTER file_size
+    @Select("""
+            SELECT COUNT(*)
+            FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND table_name = 'knowledge_documents'
+              AND column_name = #{columnName}
             """)
-    void ensureUploadColumns();
+    int countColumn(@Param("columnName") String columnName);
+
+    @Update("ALTER TABLE knowledge_documents ADD COLUMN object_key VARCHAR(512) AFTER status")
+    void addObjectKeyColumn();
+
+    @Update("ALTER TABLE knowledge_documents ADD COLUMN file_name VARCHAR(255) AFTER object_key")
+    void addFileNameColumn();
+
+    @Update("ALTER TABLE knowledge_documents ADD COLUMN file_size BIGINT AFTER file_name")
+    void addFileSizeColumn();
+
+    @Update("ALTER TABLE knowledge_documents ADD COLUMN content_text LONGTEXT AFTER file_size")
+    void addContentTextColumn();
 
     @Select("""
             SELECT id, title, category, content_type, status, object_key, file_name, file_size, created_at
@@ -49,4 +57,11 @@ public interface KnowledgeDocumentMapper {
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insert(KnowledgeDocument param);
+
+    @Update("""
+          UPDATE knowledge_documents
+          SET status = #{status}
+          WHERE id = #{id}
+          """)
+    int updateStatus(@Param("id") Long id, @Param("status") String status);
 }

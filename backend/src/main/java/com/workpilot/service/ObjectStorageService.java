@@ -37,7 +37,7 @@ public class ObjectStorageService {
                     .contentType(contentType)
                     .build());
         } catch (Exception e) {
-            throw new IllegalStateException("上传Minio失败", e);
+            throw new IllegalStateException("上传 MinIO 失败", e);
         }
     }
 

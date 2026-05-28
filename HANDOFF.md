@@ -87,7 +87,8 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 前端知识库页面支持上传 `.txt` / `.md` 文件
   - 原始文件保存到 MinIO，文件名、对象 key、大小写入 `knowledge_documents`
   - `.txt` / `.md` 内容按 UTF-8 解析到 `content_text`
-  - 上传后文档状态为 `PARSED`
+  - 上传后自动切分文本并写入 `knowledge_chunks`
+  - 文档状态流转为 `CHUNKED`
 
 ## 重要入口
 
@@ -129,7 +130,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 16, Failures: 0, Errors: 0
+Tests run: 18, Failures: 0, Errors: 0
 BUILD SUCCESS
 ```
 
@@ -144,28 +145,28 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：RAG 文本切分和向量化准备。
+下一步建议做：Embedding 抽象和 Qdrant 写入。
 
 目标：
 
 ```text
-解析文本 -> 文本切分 -> 保存 chunk -> 生成 embedding -> 写入 Qdrant -> Agent 检索引用
+knowledge_chunks -> 生成 embedding -> 写入 Qdrant -> Agent 检索引用
 ```
 
 建议实现顺序：
 
-1. 新增 `knowledge_chunks` 表，关联 `knowledge_documents`。
-2. 对 `content_text` 做固定窗口切分，保存 chunk 序号和内容。
-3. 增加文档处理状态流转：`PARSED -> CHUNKED -> INDEXED`。
-4. 接入 embedding 生成入口，先保留 mock 或可配置实现。
-5. 将 chunk 向量写入 Qdrant，并让 Agent mock 检索引用来源。
+1. 定义 `EmbeddingService` 抽象，先提供 mock 实现。
+2. 为 `knowledge_chunks` 增加向量化状态或索引状态字段。
+3. 新增 `VectorStoreService`，封装 Qdrant collection 初始化和 upsert。
+4. 将 chunk 向量写入 Qdrant，并把文档状态更新为 `INDEXED`。
+5. 让 Agent mock 检索引用来源，为后续真实 RAG 做接口对齐。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 RAG 文本切分和向量化准备。
+请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做 Embedding 抽象和 Qdrant 写入。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。

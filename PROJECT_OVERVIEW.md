@@ -170,6 +170,8 @@ web -> backend /api/knowledge/documents/upload -> MinIO + MySQL knowledge_docume
 - 通过真实表单上传 `.txt` / `.md` 文档
 - 原始文件保存到 MinIO
 - 文档文件名、对象 key、文件大小和解析文本写入 MySQL
+- 上传后自动切分文本并写入 `knowledge_chunks`
+- 文档状态更新为 `CHUNKED`
 - 查询知识文档列表
 
 ## 数据表
@@ -184,6 +186,7 @@ infra/mysql/init/001_schema.sql
 
 - `users`：用户
 - `knowledge_documents`：知识库文档元数据
+- `knowledge_chunks`：知识库文档切分片段
 - `tickets`：工单
 - `agent_runs`：Agent 运行记录
 - `audit_logs`：操作审计日志
@@ -210,6 +213,8 @@ infra/mysql/init/001_schema.sql
 - 前端知识库 `.txt` / `.md` 上传表单
 - MinIO 文档原文件保存
 - 知识库文档基础文本解析，解析结果写入 `content_text`
+- 知识库文本切分，chunk 内容写入 `knowledge_chunks`
+- 上传后自动完成 `PARSED -> CHUNKED` 状态流转
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息
@@ -233,7 +238,6 @@ infra/mysql/init/001_schema.sql
 
 ### 1. RAG 能力
 
-- 文本切分
 - 向量化
 - 写入 Qdrant
 - Agent 检索知识库

@@ -38,6 +38,7 @@ public class KnowledgeDocumentController {
         return ApiResponse.ok(Map.of("id", service.create(request)));
     }
 
+    //只接受 multipart/form-data 请求。由consumers属性指定。
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequireRole({"ADMIN"})
     public ApiResponse<Map<String, Long>> upload(

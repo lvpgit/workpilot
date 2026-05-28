@@ -36,10 +36,10 @@ public class TicketService {
 
         ticketMapper.insert(param);
         auditLogService.record(
-                "TICKET_CREATED",
-                "TICKET",
+                "工单创建",
+                "工单",
                 String.valueOf(param.getId()),
-                "Created ticket: %s".formatted(request.title())
+                "创建工单：%s".formatted(request.title())
         );
         return param.getId();
     }
@@ -47,7 +47,7 @@ public class TicketService {
     public TicketResponse updateStatus(Long id, UpdateTicketStatusRequest request) {
         TicketResponse ticketResponse = ticketMapper.findById(id);
         if (ticketResponse == null) {
-            throw new ResponseStatusException(NOT_FOUND, "Ticket not found");
+            throw new ResponseStatusException(NOT_FOUND, "工单不存在");
         }
 
         TicketStatus current = parseStatus(ticketResponse.status());
@@ -60,17 +60,17 @@ public class TicketService {
         if (!current.canTransitionTo(target)) {
             throw new ResponseStatusException(
                     BAD_REQUEST,
-                    "Ticket status cannot transition from %s to %s".formatted(current, target)
+                    "工单状态不能从 %s 流转到 %s".formatted(current, target)
             );
         }
 
         ticketMapper.updateStatus(id, target.name());
         TicketResponse updatedTicketResponse = ticketMapper.findById(id);
         auditLogService.record(
-                "TICKET_STATUS_UPDATED",
-                "TICKET",
+                "工单状态更新",
+                "工单",
                 String.valueOf(id),
-                "Ticket status changed from %s to %s".formatted(current, target)
+                "工单状态从 %s 更新为 %s".formatted(current, target)
         );
         return updatedTicketResponse;
     }
@@ -79,7 +79,7 @@ public class TicketService {
         try {
             return TicketStatus.from(status);
         } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(BAD_REQUEST, "Unsupported ticket status: " + status);
+            throw new ResponseStatusException(BAD_REQUEST, "不支持的工单状态：" + status);
         }
     }
 }

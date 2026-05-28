@@ -24,15 +24,18 @@ public class KnowledgeDocumentService {
     private final KnowledgeDocumentMapper mapper;
     private final AuditLogService auditLogService;
     private final ObjectStorageService objectStorageService;
+    private final KnowledgeChunkService knowledgeChunkService;
 
     public KnowledgeDocumentService(
             KnowledgeDocumentMapper mapper,
             AuditLogService auditLogService,
-            ObjectStorageService objectStorageService
+            ObjectStorageService objectStorageService,
+            KnowledgeChunkService knowledgeChunkService
     ) {
         this.mapper = mapper;
         this.auditLogService = auditLogService;
         this.objectStorageService = objectStorageService;
+        this.knowledgeChunkService = knowledgeChunkService;
     }
 
     public List<KnowledgeDocument> findAll() {
@@ -50,10 +53,10 @@ public class KnowledgeDocumentService {
 
         mapper.insert(param);
         auditLogService.record(
-                "知识库文档创建",
-                "知识库文档",
+                "知识文档创建",
+                "知识文档",
                 String.valueOf(param.getId()),
-                "创建知识库文档: %s".formatted(request.title())
+                "创建知识文档：%s".formatted(request.title())
         );
         return param.getId();
     }
@@ -97,10 +100,19 @@ public class KnowledgeDocumentService {
         mapper.insert(document);
         //记录审计日志
         auditLogService.record(
-                "知识库文档上传",
-                "知识库文档",
+                "知识文档上传",
+                "知识文档",
                 String.valueOf(document.getId()),
-                "上传知识库文档: %s".formatted(document.getTitle())
+                "上传知识文档：%s".formatted(document.getTitle())
+        );
+
+        //切分知识文档并存入数据库
+        knowledgeChunkService.chunk(document);
+        auditLogService.record(
+                "知识文档分片",
+                "知识文档",
+                String.valueOf(document.getId()),
+                "分片知识文档：%s".formatted(document.getTitle())
         );
         return document.getId();
     }

@@ -45,10 +45,10 @@ class TicketResponseServiceTest {
         assertThat(statusCaptor.getValue()).isEqualTo("IN_PROGRESS");
         assertThat(result.status()).isEqualTo("IN_PROGRESS");
         verify(auditLogService).record(
-                eq("TICKET_STATUS_UPDATED"),
-                eq("TICKET"),
+                eq("工单状态更新"),
+                eq("工单"),
                 eq("1"),
-                eq("Ticket status changed from OPEN to IN_PROGRESS")
+                eq("工单状态从 OPEN 更新为 IN_PROGRESS")
         );
     }
 
@@ -58,7 +58,7 @@ class TicketResponseServiceTest {
 
         assertThatThrownBy(() -> ticketService.updateStatus(1L, new UpdateTicketStatusRequest("RESOLVED")))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("cannot transition");
+                .hasMessageContaining("不能从 OPEN 流转到 RESOLVED");
     }
 
     private TicketResponse ticket(String status) {

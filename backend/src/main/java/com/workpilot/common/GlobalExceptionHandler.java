@@ -17,7 +17,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ApiResponse<Void>> handleResponseStatusException(ResponseStatusException ex) {
         HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
-        String message = ex.getReason() == null || ex.getReason().isBlank() ? status.getReasonPhrase() : ex.getReason();
+        String message = ex.getReason() == null || ex.getReason().isBlank() ? "请求处理失败" : ex.getReason();
         return ResponseEntity.status(status).body(ApiResponse.fail(message));
     }
 
@@ -31,19 +31,19 @@ public class GlobalExceptionHandler {
                 .collect(Collectors.joining("; "));
 
         if (message.isBlank()) {
-            message = "Request validation failed";
+            message = "请求参数校验失败";
         }
         return ResponseEntity.badRequest().body(ApiResponse.fail(message));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadable() {
-        return ResponseEntity.badRequest().body(ApiResponse.fail("Request body is invalid"));
+        return ResponseEntity.badRequest().body(ApiResponse.fail("请求体格式不正确"));
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleException() {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.fail("Internal server error"));
+                .body(ApiResponse.fail("服务器内部错误"));
     }
 }

@@ -40,10 +40,10 @@ public class AgentService {
         agentRunMapper.insert(param);
 
         auditLogService.record(
-                "AGENT_CHAT",
-                "AGENT_RUN",
+                "Agent 对话",
+                "Agent 运行记录",
                 String.valueOf(param.getId()),
-                "Agent chat completed for conversation %s".formatted(request.conversationId())
+                "Agent 对话完成，会话 ID：%s".formatted(request.conversationId())
         );
         return response;
     }

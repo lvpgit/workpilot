@@ -71,7 +71,7 @@ public class SessionService {
         try {
             return objectMapper.writeValueAsString(session);  // 序列化AuthSession对象为JSON字符串
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Failed to serialize auth session", e);
+            throw new IllegalStateException("序列化登录会话失败", e);
         }
     }
 
@@ -83,7 +83,7 @@ public class SessionService {
         try {
             return objectMapper.readValue(value, AuthSession.class);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Failed to deserialize auth session", e);
+            throw new IllegalStateException("反序列化登录会话失败", e);
         }
     }
 }
