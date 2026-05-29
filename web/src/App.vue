@@ -50,7 +50,10 @@ type ParsedCitation = {
   raw: string
   kind: 'knowledge' | 'raw'
   documentId?: string
+  documentTitle?: string
+  fileName?: string
   chunkId?: string
+  preview?: string
   score?: string
 }
 
@@ -259,7 +262,7 @@ function buildAgentTicketDescription(result: AgentChatResponse) {
 }
 
 function parseCitation(citation: string): ParsedCitation {
-  const matched = citation.match(/^knowledge:\/\/document\/([^/]+)\/chunk\/([^\s]+)(?:\s+score=([^\s]+))?$/)
+  const matched = citation.match(/^knowledge:\/\/document\/([^/]+)\/chunk\/([^?\s]+)(?:\?([^\s]+))?(?:\s+score=([^\s]+))?$/)
   if (!matched) {
     return {
       raw: citation,
@@ -267,12 +270,16 @@ function parseCitation(citation: string): ParsedCitation {
     }
   }
 
+  const params = new URLSearchParams(matched[3] ?? '')
   return {
     raw: citation,
     kind: 'knowledge',
     documentId: matched[1],
     chunkId: matched[2],
-    score: matched[3]
+    documentTitle: params.get('title') || undefined,
+    fileName: params.get('fileName') || undefined,
+    preview: params.get('preview') || undefined,
+    score: params.get('score') || matched[4]
   }
 }
 
@@ -454,8 +461,12 @@ onUnmounted(() => {
                   <div class="citation-main">
                     <span class="citation-icon">K</span>
                     <div>
-                      <strong>知识库引用</strong>
-                      <span>文档 #{{ parseCitation(citation).documentId }} / 片段 #{{ parseCitation(citation).chunkId }}</span>
+                      <strong>{{ parseCitation(citation).documentTitle || '知识库引用' }}</strong>
+                      <span>
+                        {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
+                        / 片段 #{{ parseCitation(citation).chunkId }}
+                      </span>
+                      <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
                     </div>
                   </div>
                   <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>

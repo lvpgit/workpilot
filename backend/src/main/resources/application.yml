@@ -23,7 +23,7 @@ spring:
       timeout: 2s
 
 mybatis:
-#  type-aliases-package: com.workpilot.mapper
+  #  type-aliases-package: com.workpilot.mapper
   configuration:
     map-underscore-to-camel-case: true
 
@@ -40,6 +40,11 @@ workpilot:
     use-tls: ${QDRANT_USE_TLS:false}
     collection: ${QDRANT_COLLECTION:workpilot_knowledge_chunks}
     vector-size: ${QDRANT_VECTOR_SIZE:8}
+  embedding:
+    provider: ${EMBEDDING_PROVIDER:openai}
+    model: ${EMBEDDING_MODEL:text-embedding-3-small}
+    base-url: ${EMBEDDING_BASE_URL:https://api.openai-proxy.org/v1}
+    api-key: ${OPENAI_API_KEY:}
 
 springdoc:
   swagger-ui:

@@ -67,6 +67,8 @@ public class AgentClient {
         for (KnowledgeSearchResult result : knowledgeContext) {
             Map<String, Object> item = new HashMap<>();
             item.put("document_id", result.documentId());
+            item.put("document_title", result.documentTitle());
+            item.put("file_name", result.fileName());
             item.put("chunk_id", result.chunkId());
             item.put("chunk_index", result.chunkIndex());
             item.put("content", result.content());

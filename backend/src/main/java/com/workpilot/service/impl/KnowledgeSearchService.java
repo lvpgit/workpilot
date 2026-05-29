@@ -1,5 +1,7 @@
 package com.workpilot.service.impl;
 
+import com.workpilot.mapper.KnowledgeDocumentMapper;
+import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.pojo.vo.KnowledgeSearchResult;
 import com.workpilot.service.EmbeddingService;
 import com.workpilot.service.VectorStoreService;
@@ -7,8 +9,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static java.util.stream.Collectors.toMap;
 
 @Service
 public class KnowledgeSearchService {
@@ -17,10 +23,14 @@ public class KnowledgeSearchService {
 
     private final EmbeddingService embeddingService;
     private final VectorStoreService vectorStoreService;
+    private final KnowledgeDocumentMapper documentMapper;
 
-    public KnowledgeSearchService(EmbeddingService embeddingService, VectorStoreService vectorStoreService) {
+    public KnowledgeSearchService(EmbeddingService embeddingService,
+                                  VectorStoreService vectorStoreService,
+                                  KnowledgeDocumentMapper documentMapper) {
         this.embeddingService = embeddingService;
         this.vectorStoreService = vectorStoreService;
+        this.documentMapper = documentMapper;
     }
 
     public List<KnowledgeSearchResult> search(String query) {
@@ -33,7 +43,44 @@ public class KnowledgeSearchService {
         }
 
         List<Float> embedding = embeddingService.embed(query.trim());
-        return vectorStoreService.searchKnowledgeChunks(embedding, normalizeLimit(limit));
+        List<KnowledgeSearchResult> results = vectorStoreService.searchKnowledgeChunks(embedding, normalizeLimit(limit));
+        return enrichDocumentInfo(results);
+    }
+
+    private List<KnowledgeSearchResult> enrichDocumentInfo(List<KnowledgeSearchResult> results) {
+        if (results == null || results.isEmpty()) {
+            return List.of();
+        }
+        List<Long> documentIds = results.stream()
+                .map(KnowledgeSearchResult::documentId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (documentIds.isEmpty()) {
+            return results;
+        }
+
+        Map<Long, KnowledgeDocument> documents = documentMapper.findByIds(documentIds).stream()
+                .collect(toMap(KnowledgeDocument::getId, Function.identity()));
+        return results.stream()
+                .map(result -> enrichDocumentInfo(result, documents.get(result.documentId())))
+                .toList();
+    }
+
+    private KnowledgeSearchResult enrichDocumentInfo(KnowledgeSearchResult result, KnowledgeDocument document) {
+        if (document == null) {
+            return result;
+        }
+        return new KnowledgeSearchResult(
+                result.documentId(),
+                document.getTitle(),
+                document.getFileName(),
+                result.chunkId(),
+                result.chunkIndex(),
+                result.content(),
+                result.charCount(),
+                result.score()
+        );
     }
 
     private int normalizeLimit(int limit) {

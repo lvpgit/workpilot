@@ -1,5 +1,7 @@
 package com.workpilot.config;
 
+import com.openai.client.OpenAIClientAsync;
+import com.openai.client.okhttp.OpenAIOkHttpClientAsync;
 import io.minio.MinioClient;
 import io.qdrant.client.QdrantClient;
 import io.qdrant.client.QdrantGrpcClient;
@@ -12,7 +14,8 @@ import org.springframework.web.client.RestClient;
 @EnableConfigurationProperties({
         AiServiceProperties.class,
         MinioProperties.class,
-        QdrantProperties.class
+        QdrantProperties.class,
+        EmbeddingModelProperties.class
 })  // 启用属性配置，确保属性配置可用，并将属性注入到相应的类中
 public class ThirdPartyClientConfig {
 
@@ -37,6 +40,14 @@ public class ThirdPartyClientConfig {
     public RestClient aiServiceRestClient(AiServiceProperties properties) {
         return RestClient.builder()
                 .baseUrl(properties.aiServiceBaseUrl())
+                .build();
+    }
+
+    @Bean
+    public OpenAIClientAsync embeddingClient(EmbeddingModelProperties properties) {
+        return OpenAIOkHttpClientAsync.builder()
+                .apiKey(properties.apiKey())
+                .baseUrl(properties.baseUrl())
                 .build();
     }
 }

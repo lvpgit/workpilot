@@ -128,6 +128,21 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - `MinioClient`、`QdrantClient`、AI 服务 `RestClient` 已统一在 `config/ThirdPartyClientConfig` 中声明
   - MinIO、Qdrant、AI 服务配置已通过 `@ConfigurationProperties` 收敛
   - `ObjectStorageService`、`VectorStoreServiceImpl`、`AgentClient` 不再直接构造第三方 SDK
+- 真实 embedding 接入第一步：
+  - 新增 `EmbeddingModelProperties`
+  - 新增基于官方 `openai-java` SDK 的 `OpenAiEmbeddingService`
+  - `MockEmbeddingService` 和 `OpenAiEmbeddingService` 已通过 `workpilot.embedding.provider` 条件切换
+  - 新增 `embeddingClient` Bean
+  - `application.yml` 默认仍使用 `mock`，真实服务通过环境变量开启
+  - 真实 embedding 已启动测试通过，检索结果合理
+- `.env` 自动加载：
+  - 后端启动前会自动读取当前运行目录和上一级目录的 `.env`
+  - `.env` 不覆盖已经存在的系统环境变量或 JVM system property
+- 引用来源增强：
+  - `KnowledgeSearchResult` 已补充文档标题和文件名
+  - `KnowledgeSearchService` 会根据命中的 `documentId` 查询 `knowledge_documents` 并补齐来源信息
+  - Agent citations 已从纯 ID 字符串升级为带 `score`、`title`、`fileName`、`preview` 的知识库 URI
+  - 前端引用卡片会展示文档标题、文件名、片段 ID、相似度和片段预览
 
 ## 重要入口
 
@@ -169,7 +184,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 21, Failures: 0, Errors: 0
+Tests run: 22, Failures: 0, Errors: 0
 BUILD SUCCESS
 ```
 
@@ -184,7 +199,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：替换 mock embedding，接入真实 embedding 模型。
+下一步建议做：ai-service 接入真实 LLM 回答能力。
 
 目标：
 
@@ -194,11 +209,11 @@ npm run build
 
 建议实现顺序：
 
-1. 选择 embedding provider，例如 OpenAI、Ollama、DashScope 或 Jina。
-2. 新增真实 `EmbeddingService` 实现，并通过配置在 mock/real 之间切换。
-3. 处理向量维度变更，必要时重建 Qdrant collection。
-4. 重置 `knowledge_chunks.embedding_status` 并重新索引历史 chunk。
-5. 为引用来源补充文档标题和内容预览。
+1. ai-service 增加 LLM 配置，例如 `LLM_PROVIDER`、`LLM_MODEL`、`OPENAI_API_KEY`、`OPENAI_BASE_URL`。
+2. ai-service 使用 Python OpenAI SDK 调用真实 LLM。
+3. `workflow.py` 基于 `knowledge_context` 拼 prompt，要求模型基于知识片段回答。
+4. 保留当前 mock/fallback，LLM 调用异常时仍返回可用响应。
+5. 后续再评估将 embedding、检索、rerank、prompt 拼装逐步迁到 `ai-service`。
 
 ## 下一次会话怎么接上
 

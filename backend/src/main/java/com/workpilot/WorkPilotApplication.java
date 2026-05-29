@@ -1,5 +1,6 @@
 package com.workpilot;
 
+import com.workpilot.config.DotenvLoader;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -8,7 +9,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication
 public class WorkPilotApplication {
     public static void main(String[] args) {
+        DotenvLoader.load();
         SpringApplication.run(WorkPilotApplication.class, args);
     }
 }
-

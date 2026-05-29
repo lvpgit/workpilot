@@ -8,6 +8,8 @@ import com.workpilot.pojo.vo.KnowledgeSearchResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -86,7 +88,26 @@ public class AgentService {
 
     private String formatCitation(KnowledgeSearchResult result) {
         String score = result.score() == null ? "unknown" : "%.4f".formatted(result.score());
-        return "knowledge://document/%s/chunk/%s score=%s"
-                .formatted(result.documentId(), result.chunkId(), score);
+        return "knowledge://document/%s/chunk/%s?score=%s&title=%s&fileName=%s&preview=%s"
+                .formatted(
+                        result.documentId(),
+                        result.chunkId(),
+                        encode(score),
+                        encode(result.documentTitle()),
+                        encode(result.fileName()),
+                        encode(contentPreview(result.content()))
+                );
+    }
+
+    private String contentPreview(String content) {
+        if (content == null || content.isBlank()) {
+            return "";
+        }
+        String normalized = content.replaceAll("\\s+", " ").trim();
+        return normalized.length() > 120 ? normalized.substring(0, 120) + "..." : normalized;
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
     }
 }

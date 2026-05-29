@@ -371,7 +371,7 @@ button:disabled {
 
 .citation-main {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   gap: 10px;
 }
@@ -401,6 +401,14 @@ button:disabled {
   color: #64748b;
   font-size: 13px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.citation-preview {
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 6px 0 0;
   overflow-wrap: anywhere;
 }
 

@@ -51,6 +51,18 @@ public interface KnowledgeDocumentMapper {
             """)
     List<KnowledgeDocument> findAll();
 
+    @Select("""
+            <script>
+            SELECT id, title, category, content_type, status, object_key, file_name, file_size, created_at
+            FROM knowledge_documents
+            WHERE id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+            </foreach>
+            </script>
+            """)
+    List<KnowledgeDocument> findByIds(@Param("ids") List<Long> ids);
+
     @Insert("""
             INSERT INTO knowledge_documents(title, category, content_type, status, object_key, file_name, file_size, content_text)
             VALUES(#{title}, #{category}, #{contentType}, #{status}, #{objectKey}, #{fileName}, #{fileSize}, #{contentText})

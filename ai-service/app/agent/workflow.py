@@ -1,4 +1,5 @@
 from app.schemas import AgentChatRequest, AgentChatResponse
+from urllib.parse import urlencode
 
 
 def run_agent(request: AgentChatRequest) -> AgentChatResponse:
@@ -26,7 +27,7 @@ def run_agent(request: AgentChatRequest) -> AgentChatResponse:
             f"{preview}"
         )
         citations = [
-            f"knowledge://document/{item.document_id}/chunk/{item.chunk_id} score={format_score(item.score)}"
+            format_citation(item)
             for item in knowledge_context
         ]
     else:
@@ -49,3 +50,16 @@ def format_score(score: float | None) -> str:
     if score is None:
         return "unknown"
     return f"{score:.4f}"
+
+
+def format_citation(item) -> str:
+    preview = item.content.strip().replace("\n", " ")
+    if len(preview) > 120:
+        preview = preview[:120] + "..."
+    query = urlencode({
+        "score": format_score(item.score),
+        "title": item.document_title or "",
+        "fileName": item.file_name or "",
+        "preview": preview,
+    })
+    return f"knowledge://document/{item.document_id}/chunk/{item.chunk_id}?{query}"

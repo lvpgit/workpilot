@@ -56,6 +56,8 @@ class AgentServiceTest {
         );
         KnowledgeSearchResult searchResult = new KnowledgeSearchResult(
                 1L,
+                "支付排障手册",
+                "payment.md",
                 10L,
                 0,
                 "Payment troubleshooting",
@@ -87,6 +89,8 @@ class AgentServiceTest {
                 eq("7"),
                 eq("Agent 对话完成，会话 ID：conv-001")
         );
-        assertThat(result.citations()).containsExactly("knowledge://document/1/chunk/10 score=0.9100");
+        assertThat(result.citations().getFirst()).startsWith("knowledge://document/1/chunk/10?score=0.9100");
+        assertThat(result.citations().getFirst()).contains("title=%E6%94%AF%E4%BB%98%E6%8E%92%E9%9A%9C%E6%89%8B%E5%86%8C");
+        assertThat(result.citations().getFirst()).contains("fileName=payment.md");
     }
 }

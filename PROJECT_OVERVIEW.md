@@ -227,6 +227,9 @@ infra/mysql/init/001_schema.sql
 - Agent 调用 ai-service 时已传递 `knowledge_context`，ai-service mock workflow 会基于最相关 chunk 生成回答
 - 前端 Agent 工作台已将知识库 citations 展示为引用卡片
 - 第三方客户端配置收敛：`MinioClient`、`QdrantClient`、AI 服务 `RestClient` 已统一声明为 Spring Bean，相关配置已通过 `@ConfigurationProperties` 管理
+- Embedding provider 可配置：默认使用 mock，本地或生产可通过 `EMBEDDING_PROVIDER=openai` 切换到基于官方 `openai-java` SDK 的 embedding 服务
+- 后端支持启动时自动加载项目 `.env`
+- 引用来源增强：Agent 引用卡片已展示文档标题、文件名、片段 ID、相似度和命中片段预览
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息
@@ -250,8 +253,10 @@ infra/mysql/init/001_schema.sql
 
 ### 1. RAG 能力
 
-- 将 mock embedding 替换为真实 embedding 模型
-- 为引用来源补充文档标题和内容预览
+- ai-service 接入真实 LLM 回答能力
+- 基于 `knowledge_context` 拼装 prompt，让模型基于知识片段生成回答
+- 保留 mock/fallback，避免 LLM 异常导致 Agent 对话不可用
+- 后续评估 embedding、检索、rerank、prompt 拼装迁移到 `ai-service`
 
 ### 2. Agent 工具调用
 

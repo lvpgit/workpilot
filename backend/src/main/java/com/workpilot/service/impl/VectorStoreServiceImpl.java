@@ -146,6 +146,8 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload = point.getPayloadMap();
         return new KnowledgeSearchResult(
                 toLong(payload.get("documentId")),
+                null,
+                null,
                 toLong(payload.get("chunkId")),
                 toInteger(payload.get("chunkIndex")),
                 toText(payload.get("content")),
