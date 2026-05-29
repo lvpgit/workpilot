@@ -1,0 +1,42 @@
+package com.workpilot.config;
+
+import io.minio.MinioClient;
+import io.qdrant.client.QdrantClient;
+import io.qdrant.client.QdrantGrpcClient;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.client.RestClient;
+
+@Configuration
+@EnableConfigurationProperties({
+        AiServiceProperties.class,
+        MinioProperties.class,
+        QdrantProperties.class
+})  // 启用属性配置，确保属性配置可用，并将属性注入到相应的类中
+public class ThirdPartyClientConfig {
+
+    @Bean
+    public MinioClient minioClient(MinioProperties properties) {
+        return MinioClient.builder()
+                .endpoint(properties.endpoint())
+                .credentials(properties.accessKey(), properties.secretKey())
+                .build();
+    }
+
+    @Bean(destroyMethod = "close")
+    public QdrantClient qdrantClient(QdrantProperties properties) {
+        return new QdrantClient(QdrantGrpcClient.newBuilder(
+                properties.host(),
+                properties.grpcPort(),
+                properties.useTls()
+        ).build());
+    }
+
+    @Bean
+    public RestClient aiServiceRestClient(AiServiceProperties properties) {
+        return RestClient.builder()
+                .baseUrl(properties.aiServiceBaseUrl())
+                .build();
+    }
+}

@@ -124,6 +124,10 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - Agent 工作台会解析 `knowledge://document/{documentId}/chunk/{chunkId} score={score}`
   - 知识库引用展示为卡片，显示文档 ID、chunk ID 和相似度
   - 非知识库引用保留原始文本展示
+- 第三方客户端 Bean 配置收敛：
+  - `MinioClient`、`QdrantClient`、AI 服务 `RestClient` 已统一在 `config/ThirdPartyClientConfig` 中声明
+  - MinIO、Qdrant、AI 服务配置已通过 `@ConfigurationProperties` 收敛
+  - `ObjectStorageService`、`VectorStoreServiceImpl`、`AgentClient` 不再直接构造第三方 SDK
 
 ## 重要入口
 

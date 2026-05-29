@@ -226,6 +226,7 @@ infra/mysql/init/001_schema.sql
 - Agent 对话已接入知识检索命中结果，并返回真实 `knowledge://...` citations
 - Agent 调用 ai-service 时已传递 `knowledge_context`，ai-service mock workflow 会基于最相关 chunk 生成回答
 - 前端 Agent 工作台已将知识库 citations 展示为引用卡片
+- 第三方客户端配置收敛：`MinioClient`、`QdrantClient`、AI 服务 `RestClient` 已统一声明为 Spring Bean，相关配置已通过 `@ConfigurationProperties` 管理
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息

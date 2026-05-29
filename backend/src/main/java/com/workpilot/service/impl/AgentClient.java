@@ -3,7 +3,7 @@ package com.workpilot.service.impl;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.vo.AgentChatResponse;
 import com.workpilot.pojo.vo.KnowledgeSearchResult;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -19,8 +19,8 @@ import java.util.Map;
 public class AgentClient {
     private final RestClient restClient;  // HTTP 客户端
 
-    public AgentClient(@Value("${workpilot.ai-service-base-url}") String baseUrl) {
-        this.restClient = RestClient.builder().baseUrl(baseUrl).build();
+    public AgentClient(@Qualifier("aiServiceRestClient") RestClient restClient) {
+        this.restClient = restClient;
     }
 
     public AgentChatResponse chat(AgentChatRequest request) {

@@ -1,17 +1,15 @@
 package com.workpilot.service.impl;
 
+import com.workpilot.config.QdrantProperties;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.vo.KnowledgeSearchResult;
 import com.workpilot.service.VectorStoreService;
 import io.qdrant.client.QdrantClient;
-import io.qdrant.client.QdrantGrpcClient;
 import io.qdrant.client.grpc.Collections.Distance;
 import io.qdrant.client.grpc.Collections.VectorParams;
 import io.qdrant.client.grpc.Points.PointStruct;
 import io.qdrant.client.grpc.Points.ScoredPoint;
 import io.qdrant.client.grpc.Points.SearchPoints;
-import jakarta.annotation.PreDestroy;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -34,16 +32,10 @@ public class VectorStoreServiceImpl implements VectorStoreService {
     private final AtomicBoolean collectionReady = new AtomicBoolean(false);
     private final Object collectionLock = new Object();
 
-    public VectorStoreServiceImpl(
-            @Value("${workpilot.qdrant.host}") String host,
-            @Value("${workpilot.qdrant.grpc-port}") int grpcPort,
-            @Value("${workpilot.qdrant.use-tls}") boolean useTls,
-            @Value("${workpilot.qdrant.collection}") String collectionName,
-            @Value("${workpilot.qdrant.vector-size}") int vectorSize
-    ) {
-        this.client = new QdrantClient(QdrantGrpcClient.newBuilder(host, grpcPort, useTls).build());
-        this.collectionName = collectionName;
-        this.vectorSize = vectorSize;
+    public VectorStoreServiceImpl(QdrantClient client, QdrantProperties properties) {
+        this.client = client;
+        this.collectionName = properties.collection();
+        this.vectorSize = properties.vectorSize();
     }
 
     @Override
@@ -196,8 +188,4 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         return UUID.nameUUIDFromBytes(("knowledge-chunk:" + chunkId).getBytes(StandardCharsets.UTF_8));
     }
 
-    @PreDestroy
-    public void close() {
-        client.close();
-    }
 }
