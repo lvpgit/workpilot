@@ -1,5 +1,6 @@
 package com.workpilot.service.impl;
 
+import com.workpilot.config.RagProperties;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.vo.AgentChatResponse;
@@ -24,21 +25,25 @@ public class AgentService {
     private final AgentRunMapper agentRunMapper;
     private final AuditLogService auditLogService;
     private final KnowledgeSearchService knowledgeSearchService;
+    private final RagProperties ragProperties;
 
     // 构造器注入使依赖明确且便于单元测试。
     public AgentService(AgentClient agentClient,
                         AgentRunMapper agentRunMapper,
                         AuditLogService auditLogService,
-                        KnowledgeSearchService knowledgeSearchService) {
+                        KnowledgeSearchService knowledgeSearchService,
+                        RagProperties ragProperties) {
         this.agentClient = agentClient;
         this.agentRunMapper = agentRunMapper;
         this.auditLogService = auditLogService;
         this.knowledgeSearchService = knowledgeSearchService;
+        this.ragProperties = ragProperties;
     }
 
     public AgentChatResponse chat(AgentChatRequest request) {
         log.info("agent 请求参数: {}", request);
         List<KnowledgeSearchResult> knowledgeContext = searchKnowledge(request.message());  // 搜索知识（rag检索）
+
         AgentChatResponse response = agentClient.chat(request, knowledgeContext);  // 调用agent服务（传递用户问题 + rag检索结果）
 
         List<String> citations = buildCitations(knowledgeContext, response.citations());
@@ -69,7 +74,12 @@ public class AgentService {
     }
 
     private List<KnowledgeSearchResult> searchKnowledge(String message) {
+        if (ragProperties.searchInAiService()) {
+            log.info("RAG 检索位置：ai-service");
+            return List.of();
+        }
         try {
+            log.info("RAG 检索位置：backend");
             return knowledgeSearchService.search(message);
         } catch (RuntimeException e) {
             log.warn("知识库检索失败，本次 Agent 对话不携带知识上下文", e);

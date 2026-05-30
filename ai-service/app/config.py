@@ -14,6 +14,15 @@ class Config(BaseSettings):
     llm_model: str = "gpt-4.1-mini"
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
+    
+    embedding_provider: str = "openai"
+    embedding_model: str = "text-embedding-3-small"
+    embedding_base_url: str = "https://api.openai.com/v1"
+
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_collection: str = "workpilot_knowledge_chunks_v2"
+    rag_top_k: int = 5
+    log_level: str = "INFO"
 
 
 config = Config()

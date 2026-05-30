@@ -4,3 +4,4 @@ pydantic-settings
 python-dotenv
 langchain
 langchain-openai
+qdrant-client

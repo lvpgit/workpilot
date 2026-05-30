@@ -2,6 +2,7 @@ package com.workpilot.service.impl;
 
 import com.workpilot.config.QdrantProperties;
 import com.workpilot.pojo.entity.KnowledgeChunk;
+import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.pojo.vo.KnowledgeSearchResult;
 import com.workpilot.service.VectorStoreService;
 import io.qdrant.client.QdrantClient;
@@ -65,8 +66,8 @@ public class VectorStoreServiceImpl implements VectorStoreService {
     }
 
     @Override
-    public String upsertKnowledgeChunk(KnowledgeChunk chunk, List<Float> embedding) {
-        validate(chunk, embedding);
+    public String upsertKnowledgeChunk(KnowledgeDocument document, KnowledgeChunk chunk, List<Float> embedding) {
+        validate(document, chunk, embedding);
         UUID vectorUuid = buildVectorUuid(chunk.getId());
 
         try {
@@ -77,6 +78,8 @@ public class VectorStoreServiceImpl implements VectorStoreService {
                     .setVectors(vectors(embedding))
                     .putAllPayload(Map.of(
                             "documentId", value(chunk.getDocumentId()),
+                            "documentTitle", value(document.getTitle()),
+                            "fileName", value(document.getFileName() == null ? "" : document.getFileName()),
                             "chunkId", value(chunk.getId()),
                             "chunkIndex", value(chunk.getChunkIndex()),
                             "content", value(chunk.getContent()),
@@ -111,7 +114,13 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         }
     }
 
-    private void validate(KnowledgeChunk chunk, List<Float> embedding) {
+    private void validate(KnowledgeDocument document, KnowledgeChunk chunk, List<Float> embedding) {
+        if (document == null) {
+            throw new IllegalArgumentException("知识文档不能为空");
+        }
+        if (document.getTitle() == null || document.getTitle().isBlank()) {
+            throw new IllegalArgumentException("知识文档标题不能为空");
+        }
         if (chunk == null) {
             throw new IllegalArgumentException("知识片段不能为空");
         }

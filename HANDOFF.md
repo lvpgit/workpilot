@@ -156,6 +156,22 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - LLM 调用日志会记录 provider、model、知识片段数量、耗时和失败异常类型
   - 日志不记录 API key、完整 prompt 或完整知识片段
   - fallback 次数为进程内计数，服务重启后会清零
+  - 新增统一日志初始化，默认 `LOG_LEVEL=INFO`，业务 `logger.info(...)` 会输出到控制台
+- ai-service RAG 检索迁移第一步：
+  - 新增 `app/rag/embedding_client.py`，通过 LangChain embedding client 生成 query 向量
+  - 新增 `app/rag/vector_store.py`，通过 Qdrant Python client 查询向量数据库
+  - 新增 `app/rag/retrieval.py`，编排 query embedding 和 Qdrant search
+  - 新增 `qdrant-client` 依赖和 RAG retrieval 单元测试
+  - 已接入 `workflow.py`：backend 传入 `knowledge_context` 时优先使用，未传时由 ai-service 自行检索
+- Qdrant payload 来源信息：
+  - 后端索引写入已补充 `documentTitle`、`fileName`
+  - 新上传或重新索引的文档会携带可读来源信息
+  - 旧索引需要重新上传文档或重建索引才能补齐 payload
+- RAG 检索位置配置开关：
+  - 新增 `workpilot.rag.search-location`
+  - 环境变量：`RAG_SEARCH_LOCATION=backend|ai-service`
+  - 默认使用 `backend`，保持现有行为
+  - `ai-service` 模式下 backend 不再执行 Java 检索，只将用户问题交给 ai-service 自行检索
 
 ## 重要入口
 
@@ -212,7 +228,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：继续增强 Agent 工作流，或评估 RAG 能力迁移到 ai-service。
+下一步建议做：重建旧索引，并联调对比 backend / ai-service 两种检索模式。
 
 目标：
 
@@ -222,9 +238,9 @@ npm run build
 
 建议实现顺序：
 
-1. 决定下一阶段优先级：Agent 工具调用，或 RAG 能力迁移到 `ai-service`。
-2. 如果继续做 Agent：增加工具注册中心、工具权限和人工确认节点。
-3. 如果迁移 RAG：先将 query embedding 和 Qdrant search 移到 `ai-service`，后端只传用户问题和业务上下文。
+1. 重新上传文档或重建索引，使旧 Qdrant point 补齐 `documentTitle`、`fileName`。
+2. 分别使用 `RAG_SEARCH_LOCATION=backend` 和 `RAG_SEARCH_LOCATION=ai-service` 启动并验证。
+3. 使用同一问题对比命中文档、chunk 排序、相似度、回答和引用卡片。
 
 ## 下一次会话怎么接上
 

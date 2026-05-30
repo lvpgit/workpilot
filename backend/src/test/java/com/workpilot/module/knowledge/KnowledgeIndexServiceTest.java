@@ -3,6 +3,7 @@ package com.workpilot.module.knowledge;
 import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
+import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.service.EmbeddingService;
 import com.workpilot.service.VectorStoreService;
 import com.workpilot.service.impl.KnowledgeIndexService;
@@ -46,11 +47,17 @@ class KnowledgeIndexServiceTest {
                 .id(2L)
                 .content("登录会话排查")
                 .build();
+        KnowledgeDocument document = KnowledgeDocument.builder()
+                .id(9L)
+                .title("运维排障手册")
+                .fileName("runbook.md")
+                .build();
         when(chunkMapper.findPendingByDocumentId(9L)).thenReturn(List.of(first, second));
+        when(documentMapper.findById(9L)).thenReturn(document);
         when(embeddingService.embed("支付失败排查")).thenReturn(List.of(0.1f, 0.2f));
         when(embeddingService.embed("登录会话排查")).thenReturn(List.of(0.3f, 0.4f));
-        when(vectorStoreService.upsertKnowledgeChunk(first, List.of(0.1f, 0.2f))).thenReturn("vector-1");
-        when(vectorStoreService.upsertKnowledgeChunk(second, List.of(0.3f, 0.4f))).thenReturn("vector-2");
+        when(vectorStoreService.upsertKnowledgeChunk(document, first, List.of(0.1f, 0.2f))).thenReturn("vector-1");
+        when(vectorStoreService.upsertKnowledgeChunk(document, second, List.of(0.3f, 0.4f))).thenReturn("vector-2");
 
         service.index(9L);
 

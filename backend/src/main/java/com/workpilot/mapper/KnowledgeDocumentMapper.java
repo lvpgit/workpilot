@@ -52,6 +52,13 @@ public interface KnowledgeDocumentMapper {
     List<KnowledgeDocument> findAll();
 
     @Select("""
+            SELECT id, title, category, content_type, status, object_key, file_name, file_size, created_at
+            FROM knowledge_documents
+            WHERE id = #{id}
+            """)
+    KnowledgeDocument findById(@Param("id") Long id);
+
+    @Select("""
             <script>
             SELECT id, title, category, content_type, status, object_key, file_name, file_size, created_at
             FROM knowledge_documents

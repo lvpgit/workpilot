@@ -1,5 +1,6 @@
 package com.workpilot.module.agent;
 
+import com.workpilot.config.RagProperties;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.entity.AgentRun;
@@ -12,7 +13,6 @@ import com.workpilot.service.impl.KnowledgeSearchService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** AgentService 单元测试：用 mock 隔离外部依赖，仅验证业务行为。 */
@@ -40,11 +41,9 @@ class AgentServiceTest {
     @Mock
     private KnowledgeSearchService knowledgeSearchService;
 
-    @InjectMocks
-    private AgentService agentService; // 被测对象，自动注入上述 mock
-
     @Test
     void chatPersistsAgentRunAndReturnsResponse() {
+        AgentService agentService = buildService("backend");
         // Given: 准备请求、下游响应与 mock 行为
         AgentChatRequest request = new AgentChatRequest("conv-001", "Payment failures increased");
         AgentChatResponse response = new AgentChatResponse(
@@ -92,5 +91,40 @@ class AgentServiceTest {
         assertThat(result.citations().getFirst()).startsWith("knowledge://document/1/chunk/10?score=0.9100");
         assertThat(result.citations().getFirst()).contains("title=%E6%94%AF%E4%BB%98%E6%8E%92%E9%9A%9C%E6%89%8B%E5%86%8C");
         assertThat(result.citations().getFirst()).contains("fileName=payment.md");
+    }
+
+    @Test
+    void chatDelegatesKnowledgeSearchToAiServiceWhenConfigured() {
+        AgentService agentService = buildService("ai-service");
+        AgentChatRequest request = new AgentChatRequest("conv-002", "Payment failures increased");
+        AgentChatResponse response = new AgentChatResponse(
+                "conv-002",
+                "Check the payment gateway timeout logs.",
+                List.of("retrieve knowledge candidates"),
+                List.of("knowledge://document/1/chunk/10?score=0.9100"),
+                true
+        );
+        when(agentClient.chat(request, List.of())).thenReturn(response);
+        doAnswer(invocation -> {
+            AgentRun param = invocation.getArgument(0);
+            param.setId(8L);
+            return null;
+        }).when(agentRunMapper).insert(any(AgentRun.class));
+
+        AgentChatResponse result = agentService.chat(request);
+
+        verifyNoInteractions(knowledgeSearchService);
+        verify(agentClient).chat(request, List.of());
+        assertThat(result.citations()).containsExactly("knowledge://document/1/chunk/10?score=0.9100");
+    }
+
+    private AgentService buildService(String searchLocation) {
+        return new AgentService(
+                agentClient,
+                agentRunMapper,
+                auditLogService,
+                knowledgeSearchService,
+                new RagProperties(searchLocation)
+        );
     }
 }

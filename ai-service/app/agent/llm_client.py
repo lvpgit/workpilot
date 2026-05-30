@@ -20,6 +20,8 @@ SYSTEM_PROMPT = """你是企业内部知识库助手。
 
 @lru_cache(maxsize=1)  # 缓存LLM模型实例，避免重复初始化
 def get_llm_model():
+    """初始化并返回LLM模型实例，使用lru_cache确保只创建一次。"""
+    print("初始化LLM模型...")
     return init_chat_model(
         model_provider=config.llm_provider,
         model=config.llm_model,

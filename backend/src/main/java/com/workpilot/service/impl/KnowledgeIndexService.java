@@ -3,6 +3,7 @@ package com.workpilot.service.impl;
 import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
+import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.service.EmbeddingService;
 import com.workpilot.service.VectorStoreService;
 import org.springframework.stereotype.Service;
@@ -39,12 +40,16 @@ public class KnowledgeIndexService {
         }
 
         List<KnowledgeChunk> chunks = chunkMapper.findPendingByDocumentId(documentId);
+        KnowledgeDocument document = documentMapper.findById(documentId);
+        if (document == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档不存在");
+        }
 
         for (KnowledgeChunk chunk : chunks) {
             //todo 1. embedding每个 chunk
             List<Float> embedding = embeddingService.embed(chunk.getContent());
             // todo 2. 存储向量
-            String vectorId = vectorStoreService.upsertKnowledgeChunk(chunk, embedding);
+            String vectorId = vectorStoreService.upsertKnowledgeChunk(document, chunk, embedding);
             // todo 3. 更新 chunk 状态
             chunkMapper.markIndexed(chunk.getId(), vectorId);
         }

@@ -231,7 +231,10 @@ infra/mysql/init/001_schema.sql
 - 后端支持启动时自动加载项目 `.env`
 - 引用来源增强：Agent 引用卡片已展示文档标题、文件名、片段 ID、相似度和命中片段预览
 - ai-service 已接入真实 LLM：通过 Pydantic Settings 加载配置，LLM 客户端懒加载，workflow 基于知识片段生成回答并保留 fallback
-- ai-service 可观测性：`/health` 暴露 LLM 配置状态和进程内 fallback 计数，日志记录 LLM 调用耗时和失败异常类型
+- ai-service 可观测性：`/health` 暴露 LLM 配置状态和进程内 fallback 计数，日志记录 LLM 调用耗时和失败异常类型，支持通过 `LOG_LEVEL` 配置日志级别
+- ai-service 已新增 query embedding、Qdrant search 和 retrieval 编排模块；backend 未传知识上下文时，workflow 会自行检索
+- 后端索引写入 Qdrant 时已补充 `documentTitle`、`fileName` payload
+- backend 支持通过 `RAG_SEARCH_LOCATION=backend|ai-service` 切换检索位置，默认保持 backend 检索
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息
@@ -255,7 +258,9 @@ infra/mysql/init/001_schema.sql
 
 ### 1. RAG 能力
 
-- 后续评估 embedding、检索、rerank、prompt 拼装迁移到 `ai-service`
+- 重新上传或重建旧文档索引，补齐 Qdrant payload 元数据
+- 联调对比 backend 和 ai-service 两种检索模式
+- 后续评估索引能力、rerank、prompt 拼装进一步迁移到 `ai-service`
 
 ### 2. Agent 工具调用
 

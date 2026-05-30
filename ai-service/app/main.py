@@ -1,7 +1,11 @@
 from fastapi import FastAPI
 
+from app.logging_config import configure_logging
 from app.observability import build_health_status
 from app.schemas import AgentChatRequest, AgentChatResponse
+
+configure_logging()
+
 from app.agent.workflow import run_agent
 
 app = FastAPI(title="WorkPilot AI Service", version="0.1.0")
