@@ -143,6 +143,19 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - `KnowledgeSearchService` 会根据命中的 `documentId` 查询 `knowledge_documents` 并补齐来源信息
   - Agent citations 已从纯 ID 字符串升级为带 `score`、`title`、`fileName`、`preview` 的知识库 URI
   - 前端引用卡片会展示文档标题、文件名、片段 ID、相似度和片段预览
+- ai-service 真实 LLM 接入：
+  - 新增 `ai-service/requirements.txt`
+  - `Config` 已改为通过 Pydantic Settings 加载 `.env`
+  - LLM 客户端通过 `get_llm_model()` 懒加载并缓存
+  - 新增 `answer(message, knowledge_context)`，负责构造受约束的 RAG prompt 并调用 LLM
+  - `workflow.py` 已优先返回真实 LLM 回答，调用异常时回退到最相关知识片段
+  - 无知识命中时返回明确提示，不再返回 mock 引用
+  - 新增 ai-service workflow 单元测试
+- ai-service 可观测性：
+  - `/health` 已返回 `llmProvider`、`llmModel`、`llmConfigured`、`llmFallbackCount`
+  - LLM 调用日志会记录 provider、model、知识片段数量、耗时和失败异常类型
+  - 日志不记录 API key、完整 prompt 或完整知识片段
+  - fallback 次数为进程内计数，服务重启后会清零
 
 ## 重要入口
 
@@ -199,7 +212,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：ai-service 接入真实 LLM 回答能力。
+下一步建议做：继续增强 Agent 工作流，或评估 RAG 能力迁移到 ai-service。
 
 目标：
 
@@ -209,11 +222,9 @@ npm run build
 
 建议实现顺序：
 
-1. ai-service 增加 LLM 配置，例如 `LLM_PROVIDER`、`LLM_MODEL`、`OPENAI_API_KEY`、`OPENAI_BASE_URL`。
-2. ai-service 使用 Python OpenAI SDK 调用真实 LLM。
-3. `workflow.py` 基于 `knowledge_context` 拼 prompt，要求模型基于知识片段回答。
-4. 保留当前 mock/fallback，LLM 调用异常时仍返回可用响应。
-5. 后续再评估将 embedding、检索、rerank、prompt 拼装逐步迁到 `ai-service`。
+1. 决定下一阶段优先级：Agent 工具调用，或 RAG 能力迁移到 `ai-service`。
+2. 如果继续做 Agent：增加工具注册中心、工具权限和人工确认节点。
+3. 如果迁移 RAG：先将 query embedding 和 Qdrant search 移到 `ai-service`，后端只传用户问题和业务上下文。
 
 ## 下一次会话怎么接上
 

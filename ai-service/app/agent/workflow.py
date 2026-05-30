@@ -1,5 +1,11 @@
-from app.schemas import AgentChatRequest, AgentChatResponse
+import logging
 from urllib.parse import urlencode
+
+from app.agent.llm_client import answer
+from app.observability import record_llm_fallback
+from app.schemas import AgentChatRequest, AgentChatResponse, KnowledgeContextItem
+
+logger = logging.getLogger(__name__)
 
 
 def run_agent(request: AgentChatRequest) -> AgentChatResponse:
@@ -9,37 +15,31 @@ def run_agent(request: AgentChatRequest) -> AgentChatResponse:
     knowledge_context = request.knowledge_context
 
     steps = [
-        "classify intent",
-        "retrieve knowledge candidates",
-        "evaluate whether tool calls are needed",
+        "识别用户意图",
+        "检索企业知识库",
+        "基于知识片段生成回答",
+        "判断是否需要人工介入",
     ]
 
     if ticket_suggested:
-        steps.append("suggest ticket escalation")
+        steps.append("建议转人工处理")
 
     if knowledge_context:
-        top_context = knowledge_context[0]
-        preview = top_context.content.strip().replace("\n", " ")
-        if len(preview) > 180:
-            preview = preview[:180] + "..."
-        answer = (
-            "我已经检索到相关知识片段，并基于当前最相关内容给出初步判断："
-            f"{preview}"
-        )
+        generated_answer = generate_answer(request.message, knowledge_context)
         citations = [
             format_citation(item)
             for item in knowledge_context
         ]
     else:
-        answer = (
-            "我已经收到问题。当前 MVP 版本先返回可解释的执行轨迹；"
-            "下一步会接入真实 RAG 检索、工具调用和 LangGraph 状态机。"
+        generated_answer = (
+            "当前知识库中没有检索到足够相关的内容，"
+            "暂时无法基于企业内部知识给出可靠答案。"
         )
-        citations = ["mock://knowledge/payment-troubleshooting"]
+        citations = []
 
     return AgentChatResponse(
         conversation_id=request.conversation_id,
-        answer=answer,
+        answer=generated_answer,
         steps=steps,
         citations=citations,
         ticket_suggested=ticket_suggested,
@@ -50,6 +50,22 @@ def format_score(score: float | None) -> str:
     if score is None:
         return "unknown"
     return f"{score:.4f}"
+
+
+def generate_answer(message: str, knowledge_context: list[KnowledgeContextItem]) -> str:
+    try:
+        return answer(message, knowledge_context)
+    except Exception as error:
+        record_llm_fallback()
+        logger.exception("LLM 调用失败，使用知识片段回退回答，异常类型=%s", type(error).__name__)
+        top_context = knowledge_context[0]
+        preview = top_context.content.strip().replace("\n", " ")
+        if len(preview) > 180:
+            preview = preview[:180] + "..."
+        return (
+            "LLM 服务暂时不可用。我已经检索到相关知识片段，"
+            f"当前最相关内容为：{preview}"
+        )
 
 
 def format_citation(item) -> str:
