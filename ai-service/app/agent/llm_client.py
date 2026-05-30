@@ -4,24 +4,25 @@ from time import perf_counter
 
 from langchain.chat_models import init_chat_model
 
+from app.agent.tool_executor import execute_tool_calls, list_tools
 from app.config import config
 from app.schemas import KnowledgeContextItem
 
 logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """你是企业内部知识库助手。
-请优先根据提供的知识片段回答用户问题，并遵循以下规则：
-1. 只使用知识片段中明确存在的信息，不要编造原因、步骤或结论。
-2. 如果知识片段不足以回答问题，明确说明当前知识库信息不足。
-3. 回答应简洁、清晰，并优先给出可执行的处理建议。
-4. 不要生成引用链接或引用编号，引用来源由系统单独处理。
+请优先根据提供的知识片段或工具结果回答用户问题，并遵循以下规则：
+1. 如果问题需要实时信息，并且存在适用工具，优先调用工具获取结果。
+2. 只使用知识片段或工具结果中明确存在的信息，不要编造原因、步骤或结论。
+3. 如果知识片段和工具结果都不足以回答问题，明确说明当前信息不足。
+4. 回答应简洁、清晰，并优先给出可执行的处理建议。
+5. 不要生成引用链接或引用编号，引用来源由系统单独处理。
 """
 
 
 @lru_cache(maxsize=1)  # 缓存LLM模型实例，避免重复初始化
 def get_llm_model():
     """初始化并返回LLM模型实例，使用lru_cache确保只创建一次。"""
-    print("初始化LLM模型...")
     return init_chat_model(
         model_provider=config.llm_provider,
         model=config.llm_model,
@@ -37,13 +38,19 @@ def answer(message: str, knowledge_context: list[KnowledgeContextItem]) -> str:
 
     started_at = perf_counter()
     try:
-        response = get_llm_model().invoke([
+        messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
                 "role": "user",
                 "content": build_user_prompt(normalized_message, knowledge_context),
             },
-        ])
+        ]
+        llm_with_tools = get_llm_model().bind_tools(list_tools())
+        response = llm_with_tools.invoke(messages)
+        if response.tool_calls:
+            logger.info("LLM 调用成功，执行工具调用")
+            tool_messages = execute_tool_calls(response.tool_calls)
+            response = llm_with_tools.invoke([*messages, response, *tool_messages])
     except Exception as error:
         elapsed_ms = round((perf_counter() - started_at) * 1000)
         logger.warning(
@@ -79,7 +86,7 @@ def build_user_prompt(message: str, knowledge_context: list[KnowledgeContextItem
 知识片段：
 {context_text}
 
-请基于以上知识片段回答用户问题。"""
+请基于以上知识片段回答用户问题。需要实时信息时，可以调用可用工具。"""
 
 
 def build_context_text(knowledge_context: list[KnowledgeContextItem]) -> str:
@@ -103,5 +110,5 @@ def format_context_item(index: int, item: KnowledgeContextItem) -> str:
 
 
 if __name__ == "__main__":
-    res = get_llm_model().invoke([{"role": "user", "content": "你是谁?"}])
+    res = answer("现在北京是几点钟？", [])
     print(res)

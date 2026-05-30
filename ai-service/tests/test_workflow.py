@@ -54,13 +54,27 @@ class WorkflowTest(TestCase):
         self.assertIn("检查支付网关超时日志。", response.answer)
         self.assertEqual(fallback_count_before + 1, get_llm_fallback_count())
 
+    @patch("app.agent.workflow.answer", return_value="当前知识库中没有足够信息。")
     @patch("app.agent.workflow.retrieve_knowledge", return_value=[])
-    def test_run_agent_returns_message_when_no_knowledge_exists(self, _):
+    def test_run_agent_still_invokes_llm_when_no_knowledge_exists(self, _, answer):
         response = run_agent(AgentChatRequest(
             conversation_id="conv-2",
             message="你好",
             knowledge_context=[],
         ))
 
-        self.assertTrue(response.answer.startswith("当前知识库中没有检索到足够相关的内容"))
+        answer.assert_called_once_with("你好", [])
+        self.assertEqual("当前知识库中没有足够信息。", response.answer)
+        self.assertEqual([], response.citations)
+
+    @patch("app.agent.workflow.answer", side_effect=RuntimeError("模拟异常"))
+    @patch("app.agent.workflow.retrieve_knowledge", return_value=[])
+    def test_run_agent_falls_back_safely_when_llm_fails_without_knowledge(self, _, __):
+        response = run_agent(AgentChatRequest(
+            conversation_id="conv-3",
+            message="现在北京几点？",
+            knowledge_context=[],
+        ))
+
+        self.assertEqual("LLM 服务暂时不可用，且当前没有检索到可用的知识片段。", response.answer)
         self.assertEqual([], response.citations)

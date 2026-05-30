@@ -25,4 +25,7 @@ def build_health_status() -> dict[str, str | bool | int]:
         "llmModel": config.llm_model,
         "llmConfigured": bool(config.openai_api_key.strip()),
         "llmFallbackCount": get_llm_fallback_count(),
+        "qdrantUrl": config.qdrant_url,
+        "qdrantCollection": config.qdrant_collection,
+        "ragTopK": config.rag_top_k,
     }

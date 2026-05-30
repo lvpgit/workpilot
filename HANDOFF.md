@@ -170,8 +170,20 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - RAG 检索位置配置开关：
   - 新增 `workpilot.rag.search-location`
   - 环境变量：`RAG_SEARCH_LOCATION=backend|ai-service`
-  - 默认使用 `backend`，保持现有行为
+  - 已完成两种模式联调，结果一致
+  - 默认已切换为 `ai-service`
   - `ai-service` 模式下 backend 不再执行 Java 检索，只将用户问题交给 ai-service 自行检索
+- ai-service RAG 健康状态：
+  - `/health` 已补充 `qdrantUrl`、`qdrantCollection`、`ragTopK`
+- Agent 工具调用基础设施：
+  - 新增 LangChain `@tool` 工具 `get_current_time`
+  - 新增工具白名单执行器 `app/agent/tool_executor.py`
+  - LLM 已通过 `bind_tools(...)` 获取工具定义
+  - LLM 返回 `tool_calls` 时会执行工具，并将 `ToolMessage` 回传给 LLM 生成最终回答
+  - 当前最多执行一轮工具调用，避免循环失控
+  - 工具调用不再依赖知识库命中：无知识片段时仍会调用 LLM，让模型有机会选择工具
+  - 已使用“现在北京几点？”完成真实联调，`get_current_time` 可以正常触发
+  - 新增 `docs/langchain-tool-calling.md`，记录手写工具调用循环的底层原理和 `create_agent` 的区别
 
 ## 重要入口
 
@@ -193,6 +205,12 @@ http://localhost:8080/api/swagger-ui/index.html
 
 ```text
 docs/api-contract.md
+```
+
+### LangChain 工具调用原理
+
+```text
+docs/langchain-tool-calling.md
 ```
 
 ### 数据库初始化脚本
@@ -228,7 +246,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：重建旧索引，并联调对比 backend / ai-service 两种检索模式。
+下一步建议做：使用 LangGraph 重构 Agent 工作流编排。
 
 目标：
 
@@ -238,9 +256,11 @@ npm run build
 
 建议实现顺序：
 
-1. 重新上传文档或重建索引，使旧 Qdrant point 补齐 `documentTitle`、`fileName`。
-2. 分别使用 `RAG_SEARCH_LOCATION=backend` 和 `RAG_SEARCH_LOCATION=ai-service` 启动并验证。
-3. 使用同一问题对比命中文档、chunk 排序、相似度、回答和引用卡片。
+1. 将当前 workflow 拆分为检索、LLM 调用、工具执行、响应组装节点。
+2. 使用条件边处理“是否需要工具调用”。
+3. 保留当前最多一轮工具调用限制，避免工作流循环失控。
+4. 后续根据业务需要新增联网搜索、工单查询等工具。
+5. 写操作工具再增加权限、审计和人工确认策略。
 
 ## 下一次会话怎么接上
 

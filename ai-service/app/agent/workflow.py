@@ -18,25 +18,18 @@ def run_agent(request: AgentChatRequest) -> AgentChatResponse:
     steps = [
         "识别用户意图",
         "检索企业知识库",
-        "基于知识片段生成回答",
+        "基于知识片段或工具结果生成回答",
         "判断是否需要人工介入",
     ]
 
     if ticket_suggested:
         steps.append("建议转人工处理")
 
-    if knowledge_context:
-        generated_answer = generate_answer(request.message, knowledge_context)
-        citations = [
-            format_citation(item)
-            for item in knowledge_context
-        ]
-    else:
-        generated_answer = (
-            "当前知识库中没有检索到足够相关的内容，"
-            "暂时无法基于企业内部知识给出可靠答案。"
-        )
-        citations = []
+    generated_answer = generate_answer(request.message, knowledge_context)
+    citations = [
+        format_citation(item)
+        for item in knowledge_context
+    ]
 
     return AgentChatResponse(
         conversation_id=request.conversation_id,
@@ -71,7 +64,10 @@ def generate_answer(message: str, knowledge_context: list[KnowledgeContextItem])
         return answer(message, knowledge_context)
     except Exception as error:
         record_llm_fallback()
-        logger.exception("LLM 调用失败，使用知识片段回退回答，异常类型=%s", type(error).__name__)
+        logger.exception("LLM 调用失败，使用回退回答，异常类型=%s", type(error).__name__)
+        if not knowledge_context:
+            return "LLM 服务暂时不可用，且当前没有检索到可用的知识片段。"
+
         top_context = knowledge_context[0]
         preview = top_context.content.strip().replace("\n", " ")
         if len(preview) > 180:

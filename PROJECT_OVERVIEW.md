@@ -234,7 +234,10 @@ infra/mysql/init/001_schema.sql
 - ai-service 可观测性：`/health` 暴露 LLM 配置状态和进程内 fallback 计数，日志记录 LLM 调用耗时和失败异常类型，支持通过 `LOG_LEVEL` 配置日志级别
 - ai-service 已新增 query embedding、Qdrant search 和 retrieval 编排模块；backend 未传知识上下文时，workflow 会自行检索
 - 后端索引写入 Qdrant 时已补充 `documentTitle`、`fileName` payload
-- backend 支持通过 `RAG_SEARCH_LOCATION=backend|ai-service` 切换检索位置，默认保持 backend 检索
+- backend 支持通过 `RAG_SEARCH_LOCATION=backend|ai-service` 切换检索位置，两种模式已联调一致，默认使用 ai-service 检索
+- ai-service `/health` 已暴露 Qdrant URL、collection 和 RAG topK
+- Agent 已支持 LangChain 原生工具调用：当前提供 `get_current_time`，并通过白名单执行器限制可调用工具；无知识命中时仍会进入 LLM 工具选择；时间工具已完成真实联调
+- 新增 `docs/langchain-tool-calling.md`，记录当前手写工具调用循环的底层原理和后续演进方向
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息
@@ -258,14 +261,13 @@ infra/mysql/init/001_schema.sql
 
 ### 1. RAG 能力
 
-- 重新上传或重建旧文档索引，补齐 Qdrant payload 元数据
-- 联调对比 backend 和 ai-service 两种检索模式
-- 后续评估索引能力、rerank、prompt 拼装进一步迁移到 `ai-service`
+- 评估索引能力、rerank、prompt 拼装进一步迁移到 `ai-service`
 
 ### 2. Agent 工具调用
 
-- 工具注册中心
-- 工具权限控制
+- 使用 LangGraph 重构 Agent 工作流节点和条件边
+- 根据业务需要增加联网搜索、工单查询等工具
+- 为写操作工具增加权限、审计和人工确认
 - LangGraph 多节点工作流
 - 人工确认节点
 - Agent 执行轨迹落库
