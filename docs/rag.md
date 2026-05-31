@@ -41,6 +41,7 @@ AI 服务负责问答阶段的 RAG 检索、检索路由、结果过滤、rerank
 ```text
 用户问题
 -> 判断是否需要检索知识库
+-> 根据最近对话历史改写独立检索问题
 -> query embedding
 -> Qdrant TopK 向量召回
 -> 向量阈值过滤
@@ -82,7 +83,7 @@ charCount
 LangGraph 首先执行 `decide_retrieval_node`：
 
 ```text
-用户问题
+最近精简对话历史 + 当前用户问题
 -> 是否已经携带 knowledge_context
 -> 否：调用结构化 LLM 判断是否需要检索企业知识库
 ```
@@ -99,6 +100,17 @@ LangGraph 首先执行 `decide_retrieval_node`：
 
 如果 backend 已携带 `knowledge_context`，AI 服务会直接复用，跳过 Qdrant 检索。
 
+需要检索时，LangGraph 会继续执行 `rewrite_retrieval_query_node`：
+
+```text
+历史：临时权限怎么申请？
+追问：最长可以申请几天？
+改写：临时权限最长可以申请几天？
+```
+
+改写后的 `retrieval_query` 会用于 embedding、Qdrant 和 rerank。关闭 rewrite、没有历史或改写失败时，
+会降级为本轮用户原始问题。
+
 ### 3.3 向量召回
 
 AI 服务通过：
@@ -112,7 +124,7 @@ app/rag/retrieval.py
 执行：
 
 ```text
-用户问题文本
+retrieval_query
 -> embedding 向量
 -> Qdrant query_points
 -> Cosine 相似度排序
@@ -184,6 +196,8 @@ RAG_SCORE_THRESHOLD=0.65
 RAG_RERANK_ENABLED=true
 RAG_RERANK_TOP_N=3
 RAG_RERANK_SCORE_THRESHOLD=0.5
+RAG_QUERY_REWRITE_ENABLED=true
+RAG_QUERY_REWRITE_HISTORY_LIMIT=5
 ```
 
 含义：
@@ -195,6 +209,8 @@ RAG_RERANK_SCORE_THRESHOLD=0.5
 | `RAG_RERANK_ENABLED` | 是否开启 LLM rerank |
 | `RAG_RERANK_TOP_N` | rerank 后最多提供给回答 LLM 的片段数量 |
 | `RAG_RERANK_SCORE_THRESHOLD` | rerank 最低相关度分数 |
+| `RAG_QUERY_REWRITE_ENABLED` | 是否为多轮追问生成独立检索问题 |
+| `RAG_QUERY_REWRITE_HISTORY_LIMIT` | query rewrite 最多读取的最近对话轮数 |
 
 ## 5. 向量 score 与 rerankScore
 
@@ -226,12 +242,14 @@ cd ai-service
 python -m evaluation.evaluate_rag
 ```
 
-当前评估集包含 20 条问题：
+当前评估集包含 25 条问题：
 
 ```text
 15 条明确目标文档问题
 1 条知识库无答案问题
 4 条无需检索的问题
+4 条多轮 query rewrite 问题
+1 条多轮话题切换问题
 ```
 
 报告会记录三层结果：
@@ -240,6 +258,7 @@ python -m evaluation.evaluate_rag
 rawHits             Qdrant 原始 TopK
 vectorFilteredHits  向量阈值过滤结果
 finalHits           rerank 后最终结果
+retrievalQuery      query rewrite 后用于检索的问题
 ```
 
 主要指标：
@@ -252,16 +271,18 @@ finalHits           rerank 后最终结果
 | `finalExpectedDocumentHitRate` | 目标文档是否进入最终 rerank 结果 |
 | `filteredOutAllResultCases` | Qdrant 有候选，但全部被向量阈值过滤 |
 | `rerankedButNoResultCases` | rerank 后没有任何片段 |
+| `queryRewriteAccuracy` | 多轮改写结果是否包含用例声明的关键语义词 |
 
 ## 7. 当前评估结论
 
-接入 rerank 后的评估结果：
+接入 query rewrite 后的评估结果：
 
 ```text
 routeAccuracy                    100%
 rawExpectedDocumentHitRate       100%
-filteredExpectedDocumentHitRate   80%
-finalExpectedDocumentHitRate     93.33%
+filteredExpectedDocumentHitRate   78.95%
+finalExpectedDocumentHitRate      94.74%
+queryRewriteAccuracy             100%
 falseRetrievalCases               0
 rerankedButNoResultCases          1
 ```
@@ -271,7 +292,8 @@ rerankedButNoResultCases          1
 1. 当前 Qdrant TopK 已经能够召回所有目标文档，召回不是主要瓶颈。
 2. 固定向量阈值会误删部分有效片段。
 3. LLM rerank 能够恢复低向量分但真正相关的文档，并纠正部分错排。
-4. 无答案问题“公司的会议室预订规则是什么？”经过 rerank 后返回空结果，符合预期。
+4. 4 条多轮追问都成功保留必要上下文，并命中目标文档。
+5. 无答案问题“公司的会议室预订规则是什么？”经过 rerank 后返回空结果，符合预期。
 
 唯一未命中项：
 
@@ -318,8 +340,6 @@ rerankedButNoResultCases          1
 
 ### 长期
 
-1. 增加 query rewrite，改善多轮追问和口语化问题。
-2. 增加权限感知检索，避免返回用户无权查看的知识片段。
-3. 建立线上检索反馈闭环，记录用户采纳、工单创建和人工纠正结果。
-4. 将评估集纳入 CI，监控检索质量回归。
-
+1. 增加权限感知检索，避免返回用户无权查看的知识片段。
+2. 建立线上检索反馈闭环，记录用户采纳、工单创建和人工纠正结果。
+3. 将评估集纳入 CI，监控检索质量回归。

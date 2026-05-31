@@ -32,4 +32,6 @@ def build_health_status() -> dict[str, str | bool | int]:
         "ragRerankEnabled": config.rag_rerank_enabled,
         "ragRerankTopN": config.rag_rerank_top_n,
         "ragRerankScoreThreshold": config.rag_rerank_score_threshold,
+        "ragQueryRewriteEnabled": config.rag_query_rewrite_enabled,
+        "ragQueryRewriteHistoryLimit": config.rag_query_rewrite_history_limit,
     }

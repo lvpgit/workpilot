@@ -10,12 +10,16 @@ from app.agent.nodes import (
     execute_tools_node,
     fallback_node,
     prepare_prompt_node,
+    record_conversation_node,
     reset_turn_node,
     retrieve_knowledge_node,
+    rewrite_retrieval_query_node,
     route_after_llm,
     route_after_retrieval_decision,
     route_after_tools,
 )
+from app.agent.state import add_conversation_turns
+from app.config import config
 from app.observability import get_llm_fallback_count
 from app.schemas import AgentChatRequest, KnowledgeContextItem
 
@@ -32,9 +36,26 @@ class NodesTest(TestCase):
 
         self.assertEqual(0, result["tool_rounds"])
         self.assertEqual([], result["knowledge_context"])
+        self.assertEqual("", result["retrieval_query"])
         self.assertIsNone(result["retrieval_error"])
         self.assertIsNone(result["error"])
         self.assertNotIn("messages", result)
+        self.assertNotIn("conversation_history", result)
+
+    def test_add_conversation_turns_only_keeps_recent_history(self):
+        history = [
+            {"user_message": f"问题 {index}", "assistant_answer": f"回答 {index}"}
+            for index in range(1, 6)
+        ]
+
+        result = add_conversation_turns(
+            history,
+            [{"user_message": "问题 6", "assistant_answer": "回答 6"}],
+        )
+
+        self.assertEqual(5, len(result))
+        self.assertEqual("问题 2", result[0]["user_message"])
+        self.assertEqual("问题 6", result[-1]["user_message"])
 
     @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_uses_structured_output(self, get_llm_model):
@@ -58,6 +79,32 @@ class NodesTest(TestCase):
         self.assertEqual("实时问题应使用工具", result["retrieval_reason"])
 
     @patch("app.agent.nodes.get_llm_model")
+    def test_decide_retrieval_node_passes_history_to_router(self, get_llm_model):
+        router_llm = Mock()
+        router_llm.invoke.return_value = Mock(
+            should_retrieve=True,
+            reason="追问涉及企业制度",
+        )
+        get_llm_model.return_value.with_structured_output.return_value = router_llm
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-0",
+                message="最长可以申请几天？",
+                knowledge_context=[],
+            ),
+            "conversation_history": [{
+                "user_message": "临时权限怎么申请？",
+                "assistant_answer": "请在权限平台提交申请。",
+            }],
+        }
+
+        decide_retrieval_node(state)
+
+        router_prompt = router_llm.invoke.call_args.args[0][1]["content"]
+        self.assertIn("临时权限怎么申请？", router_prompt)
+        self.assertIn("最长可以申请几天？", router_prompt)
+
+    @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_reuses_request_context_without_llm(self, get_llm_model):
         state = {
             "request": AgentChatRequest(
@@ -79,6 +126,12 @@ class NodesTest(TestCase):
             route_after_retrieval_decision({"should_retrieve": False}),
         )
 
+    def test_route_after_retrieval_decision_rewrites_before_search(self):
+        self.assertEqual(
+            "rewrite_retrieval_query",
+            route_after_retrieval_decision({"should_retrieve": True}),
+        )
+
     def test_retrieve_knowledge_node_reuses_request_context(self):
         context = KnowledgeContextItem(content="已有知识片段")
         state = {
@@ -92,6 +145,82 @@ class NodesTest(TestCase):
         result = retrieve_knowledge_node(state)
 
         self.assertEqual([context], result["knowledge_context"])
+
+    def test_rewrite_retrieval_query_node_uses_original_message_without_history(self):
+        result = rewrite_retrieval_query_node({
+            "request": AgentChatRequest(
+                conversation_id="conv-1",
+                message=" 临时权限怎么申请？ ",
+                knowledge_context=[],
+            ),
+        })
+
+        self.assertEqual("临时权限怎么申请？", result["retrieval_query"])
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_rewrite_retrieval_query_node_uses_history(self, get_llm_model):
+        rewrite_llm = Mock()
+        rewrite_llm.invoke.return_value = Mock(
+            query="临时权限最长可以申请几天？",
+            reason="补充省略的临时权限主题",
+        )
+        get_llm_model.return_value.with_structured_output.return_value = rewrite_llm
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-1",
+                message="最长可以申请几天？",
+                knowledge_context=[],
+            ),
+            "conversation_history": [{
+                "user_message": "临时权限怎么申请？",
+                "assistant_answer": "请在权限平台提交申请。",
+            }],
+        }
+
+        result = rewrite_retrieval_query_node(state)
+
+        self.assertEqual("临时权限最长可以申请几天？", result["retrieval_query"])
+        rewrite_prompt = rewrite_llm.invoke.call_args.args[0][1]["content"]
+        self.assertIn("临时权限怎么申请？", rewrite_prompt)
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_rewrite_retrieval_query_node_falls_back_to_original_message(self, get_llm_model):
+        rewrite_llm = Mock()
+        rewrite_llm.invoke.side_effect = RuntimeError("模拟异常")
+        get_llm_model.return_value.with_structured_output.return_value = rewrite_llm
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-1",
+                message="最长可以申请几天？",
+                knowledge_context=[],
+            ),
+            "conversation_history": [{
+                "user_message": "临时权限怎么申请？",
+                "assistant_answer": "请在权限平台提交申请。",
+            }],
+        }
+
+        result = rewrite_retrieval_query_node(state)
+
+        self.assertEqual("最长可以申请几天？", result["retrieval_query"])
+
+    @patch("app.agent.nodes.config.rag_query_rewrite_enabled", False)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_rewrite_retrieval_query_node_uses_original_message_when_disabled(self, get_llm_model):
+        result = rewrite_retrieval_query_node({
+            "request": AgentChatRequest(
+                conversation_id="conv-1",
+                message="最长可以申请几天？",
+                knowledge_context=[],
+            ),
+            "conversation_history": [{
+                "user_message": "临时权限怎么申请？",
+                "assistant_answer": "请在权限平台提交申请。",
+            }],
+        })
+
+        self.assertEqual("最长可以申请几天？", result["retrieval_query"])
+        get_llm_model.assert_not_called()
 
     @patch("app.agent.nodes.retrieve_knowledge")
     def test_retrieve_knowledge_node_searches_when_context_is_missing(self, retrieve_knowledge):
@@ -109,6 +238,25 @@ class NodesTest(TestCase):
 
         self.assertEqual([context], result["knowledge_context"])
         retrieve_knowledge.assert_called_once()
+
+    @patch("app.agent.nodes.retrieve_knowledge")
+    def test_retrieve_knowledge_node_uses_rewritten_query(self, retrieve_knowledge):
+        retrieve_knowledge.return_value = []
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-2",
+                message="最长可以申请几天？",
+                knowledge_context=[],
+            ),
+            "retrieval_query": "临时权限最长可以申请几天？",
+        }
+
+        retrieve_knowledge_node(state)
+
+        retrieve_knowledge.assert_called_once_with(
+            "临时权限最长可以申请几天？",
+            config.rag_top_k,
+        )
 
     def test_prepare_prompt_node_builds_messages(self):
         state = {
@@ -217,6 +365,24 @@ class NodesTest(TestCase):
 
         self.assertEqual("LLM 服务暂时不可用，且当前没有检索到可用的知识片段。", result["answer"])
         self.assertEqual(fallback_count_before + 1, get_llm_fallback_count())
+
+    def test_record_conversation_node_returns_incremental_history(self):
+        result = record_conversation_node({
+            "request": AgentChatRequest(
+                conversation_id="conv-5",
+                message=" 最长可以申请几天？ ",
+            ),
+            "answer": "最长可以申请 30 天。",
+            "conversation_history": [{
+                "user_message": "临时权限怎么申请？",
+                "assistant_answer": "请在权限平台提交申请。",
+            }],
+        })
+
+        self.assertEqual([{
+            "user_message": "最长可以申请几天？",
+            "assistant_answer": "最长可以申请 30 天。",
+        }], result["conversation_history"])
 
     def test_route_after_llm_routes_tool_call_to_executor(self):
         state = {

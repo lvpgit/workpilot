@@ -4,6 +4,12 @@
 
 本文档记录 WorkPilot 当前 LangGraph 工作流、核心概念、状态更新机制、节点和边的职责，以及后续扩展方向。
 
+关于 LangGraph 短期记忆、checkpointer、多轮会话治理和长期记忆扩展的通用说明，参见：
+
+```text
+docs/langgraph-memory.md
+```
+
 LangGraph 用于将 Agent 的执行过程建模为状态图。它不是新的大模型，而是一个 Agent Runtime 编排框架：每个节点负责完成一个局部任务，节点之间通过边连接，整个图围绕共享状态逐步执行。
 
 ## 2. 当前入口
@@ -35,16 +41,16 @@ POST /agent/chat
 START
   -> reset_turn
   -> decide_retrieval
-      -> 需要检索 -> retrieve_knowledge
+      -> 需要检索 -> rewrite_retrieval_query -> retrieve_knowledge
       -> 无需检索 -> prepare_prompt
   -> prepare_prompt
   -> call_llm
-      -> 普通文本回答 -> build_response -> END
+      -> 普通文本回答 -> build_response -> record_conversation -> END
       -> tool_calls -> execute_tools
-      -> 调用异常或空回答 -> fallback -> END
+      -> 调用异常或空回答 -> fallback -> record_conversation -> END
   -> execute_tools
       -> 执行成功 -> call_llm
-      -> 执行失败 -> fallback -> END
+      -> 执行失败 -> fallback -> record_conversation -> END
 ```
 
 后端已经携带 `knowledge_context` 时：
@@ -98,7 +104,9 @@ ai-service/app/agent/state.py
 | `request` | 初始聊天请求，包含 `conversation_id`、问题和可选知识片段 |
 | `should_retrieve` | 是否需要执行知识库检索 |
 | `retrieval_reason` | 检索路由的判断原因 |
+| `retrieval_query` | query rewrite 生成的独立检索问题 |
 | `knowledge_context` | 提供给回答 LLM 的知识片段 |
+| `conversation_history` | 最近若干轮精简问答历史，供检索路由和 query rewrite 使用 |
 | `messages` | LLM 对话消息列表 |
 | `tool_rounds` | 已执行工具轮数 |
 | `retrieval_error` | 可容忍的知识库检索异常 |
@@ -108,8 +116,9 @@ ai-service/app/agent/state.py
 | `ticket_suggested` | 是否建议人工介入 |
 | `steps` | 前端展示的执行步骤 |
 
-其中 `messages` 会跨请求保留，作为同一会话的短期对话记忆。其余单轮状态会在每次请求开始时由
-`reset_turn_node` 重置，避免上一轮的知识片段、引用、错误或工具轮数污染下一轮。
+其中 `messages` 和 `conversation_history` 会跨请求保留。`messages` 用于回答 LLM 的短期对话记忆；
+`conversation_history` 默认只保存最近 5 轮精简问答，用于检索路由和 query rewrite。其余单轮状态会在
+每次请求开始时由 `reset_turn_node` 重置，避免上一轮的知识片段、引用、错误或工具轮数污染下一轮。
 
 `AgentState` 使用：
 
@@ -209,12 +218,14 @@ return {
 
 ```text
 messages
+conversation_history
 ```
 
 会被重置的单轮状态包括：
 
 ```text
 knowledge_context
+retrieval_query
 tool_rounds
 retrieval_error
 error
@@ -235,7 +246,7 @@ steps
 实现要点：
 
 - backend 已携带知识片段时，直接写入 `knowledge_context` 并跳过检索。
-- 其他情况使用结构化 LLM 输出：
+- 其他情况将最近精简对话历史和当前问题一起交给结构化 LLM 输出：
 
 ```python
 class RetrievalDecision(BaseModel):
@@ -245,7 +256,31 @@ class RetrievalDecision(BaseModel):
 
 - 路由模型异常时，保守降级为执行检索，避免漏掉企业内部知识问题。
 
-### 8.3 retrieve_knowledge_node
+### 8.3 rewrite_retrieval_query_node
+
+职责：
+
+```text
+将多轮追问改写为可以独立用于知识库检索的完整问题
+```
+
+例如：
+
+```text
+历史：临时权限怎么申请？
+追问：最长可以申请几天？
+改写：临时权限最长可以申请几天？
+```
+
+节点已经接入检索链路：
+
+```text
+decide_retrieval -> rewrite_retrieval_query -> retrieve_knowledge
+```
+
+关闭 `RAG_QUERY_REWRITE_ENABLED`、没有历史对话或 rewrite 异常时，会降级为使用当前用户原始问题。
+
+### 8.4 retrieve_knowledge_node
 
 职责：
 
@@ -256,7 +291,8 @@ class RetrievalDecision(BaseModel):
 检索链路：
 
 ```text
-query embedding
+retrieval_query
+-> query embedding
 -> Qdrant TopK
 -> 向量阈值过滤
 -> LLM rerank
@@ -274,7 +310,7 @@ query embedding
 
 检索失败不会立即终止 Agent。模型仍然可以在无知识片段情况下回答，或者调用工具。
 
-### 8.4 prepare_prompt_node
+### 8.5 prepare_prompt_node
 
 职责：
 
@@ -285,7 +321,7 @@ query embedding
 它将用户问题和 `knowledge_context` 组合成当前轮次的 user prompt。会话首轮额外写入 system
 prompt，后续轮次只追加新的 user prompt。
 
-### 8.5 call_llm_node
+### 8.6 call_llm_node
 
 职责：
 
@@ -313,7 +349,7 @@ return {"messages": [response], "error": None}
 
 由条件边进入 fallback。
 
-### 8.6 execute_tools_node
+### 8.7 execute_tools_node
 
 职责：
 
@@ -335,7 +371,7 @@ execute_tools -> call_llm
 
 第二次 LLM 调用会读取工具结果并生成最终文本回答。
 
-### 8.7 build_response_node
+### 8.8 build_response_node
 
 职责：
 
@@ -352,7 +388,7 @@ ticket_suggested
 steps
 ```
 
-### 8.8 fallback_node
+### 8.9 fallback_node
 
 职责：
 
@@ -361,6 +397,17 @@ steps
 ```
 
 如果存在知识片段，回退响应会包含最相关片段预览。如果没有知识片段，则明确说明 LLM 服务不可用且没有可用知识片段。
+
+### 8.10 record_conversation_node
+
+职责：
+
+```text
+在响应或 fallback 完成后记录当前轮精简问答历史
+```
+
+精简历史通过 reducer 追加，并根据 `RAG_QUERY_REWRITE_HISTORY_LIMIT` 限制保留轮数，避免
+checkpointer 状态无限增长。
 
 ## 9. 边与条件边
 
@@ -399,9 +446,10 @@ def route_after_llm(state: AgentState) -> str:
 `START` 和 `END` 是 LangGraph 的特殊节点：
 
 ```python
-agent_builder.add_edge(START, "decide_retrieval")
-agent_builder.add_edge("build_response", END)
-agent_builder.add_edge("fallback", END)
+agent_builder.add_edge(START, "reset_turn")
+agent_builder.add_edge("build_response", "record_conversation")
+agent_builder.add_edge("fallback", "record_conversation")
+agent_builder.add_edge("record_conversation", END)
 ```
 
 `START` 表示图的入口，`END` 表示一次执行完成。
@@ -462,7 +510,7 @@ call_llm -> execute_tools -> call_llm
 ## 13. 当前限制
 
 1. 当前使用 `InMemorySaver`，只支持单进程内短期记忆；ai-service 重启后会话状态会丢失。
-2. 当前 RAG 检索仍直接使用本轮用户原始问题，多轮指代追问尚未接入 query rewrite。
+2. query rewrite 当前使用通用 LLM，后续可根据延迟和成本切换为更轻量的模型。
 3. 工具最多执行一轮。
 4. 写操作工具尚未接入权限、审计和人工确认。
 5. 工作流步骤目前是固定文本，还没有记录真实节点轨迹。
@@ -472,9 +520,8 @@ call_llm -> execute_tools -> call_llm
 ### 短期
 
 1. 为状态图补充真实节点执行轨迹。
-2. 为多轮 RAG 追问增加 query rewrite。
-3. 将 `InMemorySaver` 替换为 Redis checkpointer，并增加会话 TTL。
-4. 根据需要新增联网搜索等只读工具。
+2. 将 `InMemorySaver` 替换为 Redis checkpointer，并增加会话 TTL。
+3. 根据需要新增联网搜索等只读工具。
 
 ### 中期
 

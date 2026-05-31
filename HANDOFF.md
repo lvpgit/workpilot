@@ -201,8 +201,8 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - RAG 离线评估：
   - 新增 `ai-service/evaluation/rag_cases.json`
   - 新增 `ai-service/evaluation/evaluate_rag.py`
-  - 当前评估集包含 20 条问题
-  - 接入 rerank 后：路由准确率 `100%`，原始召回命中率 `100%`，向量阈值过滤后命中率 `80%`，最终命中率 `93.33%`
+  - 当前评估集包含 25 条问题
+  - 接入 query rewrite 后：路由准确率 `100%`，原始召回命中率 `100%`，向量阈值过滤后命中率 `78.95%`，最终命中率 `94.74%`
   - 新增 `docs/rag.md` 和 `docs/langgraph.md`
 - 进程内多轮对话记忆 MVP：
   - LangGraph 已接入 `InMemorySaver`
@@ -213,6 +213,24 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - Agent 工作台新增“新建会话”，用于清空当前上下文并切换到新 ID
   - 当前记忆仅保存在 ai-service 进程内，服务重启后会丢失
   - 新增多轮消息复用、引用隔离和不同会话隔离测试
+- 多轮 RAG query rewrite：
+  - `AgentState` 已新增 `conversation_history` 和 `retrieval_query`
+  - 精简历史使用带上限 reducer，默认只保留最近 5 轮问答
+  - 新增 `record_conversation` 节点，响应和 fallback 都会记录当前轮问答
+  - 检索路由已读取最近对话历史，可以识别依赖上下文的追问
+  - 新增 `rewrite_retrieval_query_node`，支持将省略和指代追问改写为独立检索问题
+  - rewrite 失败时会降级为当前用户原始问题
+  - rewrite 节点已接入 LangGraph 检索边，embedding、Qdrant 和 rerank 使用改写后的 `retrieval_query`
+  - 新增 `RAG_QUERY_REWRITE_ENABLED` 和 `RAG_QUERY_REWRITE_HISTORY_LIMIT`
+  - `/health` 已暴露 query rewrite 开关和历史轮数
+  - 离线评估已扩充到 25 条，包含 4 条多轮 rewrite 和 1 条多轮话题切换
+  - 当前评估：路由准确率 `100%`，最终文档命中率 `94.74%`，query rewrite 准确率 `100%`
+  - 已完成真实两轮联调：“临时权限怎么申请？” -> “最长可以申请几天？”
+  - 第二轮检索问题成功改写为“临时权限最长可以申请几天？”，回答“不超过三十天”并返回知识库引用
+  - AI 服务测试当前为 `57` 项通过
+- 已知环境提示：
+  - 本地 `qdrant-client==1.17.1` 与 Qdrant 服务端 `1.12.4` 版本跨度过大
+  - 当前检索仍可运行，后续应升级 Qdrant 服务端或将 Python client 对齐到兼容版本
 
 ## 重要入口
 
@@ -252,6 +270,12 @@ docs/rag.md
 
 ```text
 docs/langgraph.md
+```
+
+### LangGraph 记忆机制
+
+```text
+docs/langgraph-memory.md
 ```
 
 ### 数据库初始化脚本
@@ -297,8 +321,8 @@ npm run build
 
 建议实现顺序：
 
-1. 为多轮 RAG 追问增加 query rewrite，改善指代和省略问题的检索效果。
-2. 将 `InMemorySaver` 替换为 Redis checkpointer，并增加会话 TTL。
+1. 将 `InMemorySaver` 替换为 Redis checkpointer，并增加会话 TTL。
+2. 为长对话增加消息数量或 Token 上限，并评估会话摘要策略。
 3. 扩充 RAG 评估集，并将通用 LLM rerank 替换为专用 rerank 模型。
 4. 后续根据业务需要新增联网搜索、工单查询等工具。
 5. 写操作工具再增加权限、审计和人工确认策略。

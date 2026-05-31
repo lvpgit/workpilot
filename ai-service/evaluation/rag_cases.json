@@ -98,5 +98,68 @@
     "query": "公司的会议室预订规则是什么？",
     "shouldRetrieve": true,
     "expectedDocuments": []
+  },
+  {
+    "history": [
+      {
+        "userMessage": "临时权限怎么申请？",
+        "assistantAnswer": "请在权限平台提交申请，并说明使用范围和期限。"
+      }
+    ],
+    "query": "最长可以申请几天？",
+    "expectedRewrittenQuery": "临时权限最长可以申请多少天？",
+    "expectedRewriteTerms": ["临时权限", "最长", "申请", "天"],
+    "shouldRetrieve": true,
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+  },
+  {
+    "history": [
+      {
+        "userMessage": "员工连续输错五次密码会怎样？",
+        "assistantAnswer": "账号会被锁定。"
+      }
+    ],
+    "query": "那多久恢复？",
+    "expectedRewrittenQuery": "员工连续输错五次密码后，账号会锁定多久？",
+    "expectedRewriteTerms": ["员工", "连续输错五次密码", "账号", "锁定", "恢复"],
+    "shouldRetrieve": true,
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+  },
+  {
+    "history": [
+      {
+        "userMessage": "单笔退款金额超过两万元怎么处理？",
+        "assistantAnswer": "需要进入额外复核流程。"
+      }
+    ],
+    "query": "需要谁复核？",
+    "expectedRewrittenQuery": "单笔退款金额超过两万元，需要谁复核？",
+    "expectedRewriteTerms": ["单笔退款金额超过两万元", "复核"],
+    "shouldRetrieve": true,
+    "expectedDocuments": ["订单退款与售后处理规范.md"]
+  },
+  {
+    "history": [
+      {
+        "userMessage": "一级生产故障多久同步一次进度？",
+        "assistantAnswer": "需要按照故障等级定期同步处理进展。"
+      }
+    ],
+    "query": "二级故障呢？",
+    "expectedRewrittenQuery": "二级故障多久同步一次处理进度？",
+    "expectedRewriteTerms": ["二级", "故障", "同步", "进度"],
+    "shouldRetrieve": true,
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"]
+  },
+  {
+    "history": [
+      {
+        "userMessage": "临时权限怎么申请？",
+        "assistantAnswer": "请在权限平台提交申请。"
+      }
+    ],
+    "query": "现在北京几点？",
+    "shouldRetrieve": false,
+    "expectedDocuments": []
   }
 ]

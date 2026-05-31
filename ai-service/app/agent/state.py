@@ -3,7 +3,23 @@ from typing import Annotated, Required, TypedDict
 from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 
+from app.config import config
 from app.schemas import AgentChatRequest, KnowledgeContextItem
+
+
+class ConversationTurn(TypedDict):
+    """用于检索路由和 query rewrite 的精简对话历史。"""
+
+    user_message: str
+    assistant_answer: str
+
+
+def add_conversation_turns(
+    current: list[ConversationTurn],
+    updates: list[ConversationTurn],
+) -> list[ConversationTurn]:
+    """追加精简对话历史，并限制 checkpointer 中保存的轮数。"""
+    return [*current, *updates][-config.rag_query_rewrite_history_limit:]
 
 
 class AgentState(TypedDict, total=False):
@@ -12,7 +28,9 @@ class AgentState(TypedDict, total=False):
     request: Required[AgentChatRequest]
     should_retrieve: bool
     retrieval_reason: str
+    retrieval_query: str
     knowledge_context: list[KnowledgeContextItem]
+    conversation_history: Annotated[list[ConversationTurn], add_conversation_turns]
     messages: Annotated[list[AnyMessage], add_messages]
     citations: list[str]
     answer: str

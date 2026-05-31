@@ -1,32 +1,41 @@
 {
   "summary": {
-    "totalCases": 20,
-    "routeCorrectCases": 20,
+    "totalCases": 25,
+    "routeCorrectCases": 25,
     "routeAccuracy": 1.0,
-    "expectedDocumentCases": 15,
-    "rawExpectedDocumentHitCases": 15,
+    "expectedDocumentCases": 19,
+    "rawExpectedDocumentHitCases": 19,
     "rawExpectedDocumentHitRate": 1.0,
-    "filteredExpectedDocumentHitCases": 12,
-    "filteredExpectedDocumentHitRate": 0.8,
-    "finalExpectedDocumentHitCases": 14,
-    "finalExpectedDocumentHitRate": 0.9333,
+    "filteredExpectedDocumentHitCases": 15,
+    "filteredExpectedDocumentHitRate": 0.7895,
+    "finalExpectedDocumentHitCases": 18,
+    "finalExpectedDocumentHitRate": 0.9474,
     "falseRetrievalCases": 0,
-    "retrievedButNoResultCases": 3,
+    "retrievedButNoResultCases": 4,
     "retrievedButNoRawResultCases": 0,
-    "filteredOutAllResultCases": 3,
+    "filteredOutAllResultCases": 4,
     "rerankedButNoResultCases": 1,
     "ragTopK": 5,
     "ragScoreThreshold": 0.5,
     "ragRerankEnabled": true,
     "ragRerankTopN": 3,
-    "ragRerankScoreThreshold": 0.5
+    "ragRerankScoreThreshold": 0.5,
+    "ragQueryRewriteEnabled": true,
+    "ragQueryRewriteHistoryLimit": 5,
+    "queryRewriteCases": 4,
+    "queryRewriteCorrectCases": 4,
+    "queryRewriteAccuracy": 1.0
   },
   "results": [
     {
       "query": "员工连续输错五次密码后，账号会锁定多久？",
+      "retrievalQuery": "员工连续输错五次密码后，账号会锁定多久？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "账号锁定时间属于企业内部的安全策略，需查询企业制度或操作手册获取准确信息。",
+      "retrieval_reason": "该问题涉及企业内部的账号安全政策，需要参考企业内部制度或操作手册才能准确回答。",
       "expected_documents": [
         "企业账号登录与权限申请指南.md"
       ],
@@ -98,9 +107,13 @@
     },
     {
       "query": "临时权限最长可以申请多少天？",
+      "retrievalQuery": "临时权限最长可以申请多少天？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "临时权限申请的最长天数属于企业内部权限管理制度，需要查阅企业内部相关规定或操作手册才能准确回答。",
+      "retrieval_reason": "该问题涉及企业内部权限申请的具体规则，需要查询企业的内部制度或流程文档来准确回答。",
       "expected_documents": [
         "企业账号登录与权限申请指南.md"
       ],
@@ -110,7 +123,7 @@
           "fileName": "企业账号登录与权限申请指南.md",
           "chunkId": 15,
           "chunkIndex": 1,
-          "score": 0.42995727,
+          "score": 0.42995,
           "rerankScore": null
         },
         {
@@ -118,7 +131,7 @@
           "fileName": "企业账号登录与权限申请指南.md",
           "chunkId": 14,
           "chunkIndex": 0,
-          "score": 0.36718953,
+          "score": 0.36717615,
           "rerankScore": null
         },
         {
@@ -126,7 +139,7 @@
           "fileName": "生产系统故障分级与值班响应制度.md",
           "chunkId": 17,
           "chunkIndex": 1,
-          "score": 0.2524552,
+          "score": 0.25246015,
           "rerankScore": null
         },
         {
@@ -134,7 +147,7 @@
           "fileName": "sample-knowledge-login-issues.txt",
           "chunkId": 8,
           "chunkIndex": 0,
-          "score": 0.2462307,
+          "score": 0.24626131,
           "rerankScore": null
         },
         {
@@ -142,7 +155,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 13,
           "chunkIndex": 1,
-          "score": 0.21302833,
+          "score": 0.21292925,
           "rerankScore": null
         }
       ],
@@ -153,7 +166,7 @@
           "fileName": "企业账号登录与权限申请指南.md",
           "chunkId": 15,
           "chunkIndex": 1,
-          "score": 0.42995727,
+          "score": 0.42995,
           "rerankScore": 1.0
         },
         {
@@ -161,7 +174,7 @@
           "fileName": "企业账号登录与权限申请指南.md",
           "chunkId": 14,
           "chunkIndex": 0,
-          "score": 0.36718953,
+          "score": 0.36717615,
           "rerankScore": 0.9
         }
       ],
@@ -171,9 +184,13 @@
     },
     {
       "query": "在公司网络外访问工作台需要先做什么？",
+      "retrievalQuery": "在公司网络外访问工作台需要先做什么？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "访问工作台涉及公司内部网络安全和访问流程，需要查阅公司内部制度和流程文档以提供准确指导。",
+      "retrieval_reason": "用户问题涉及公司网络外访问工作台的具体操作流程，需要参考公司内部的制度或操作手册。",
       "expected_documents": [
         "企业账号登录与权限申请指南.md"
       ],
@@ -245,9 +262,13 @@
     },
     {
       "query": "用户已经扣款，但是订单状态仍然是未支付，应该怎么排查？",
+      "retrievalQuery": "用户已经扣款，但是订单状态仍然是未支付，应该怎么排查？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "排查订单状态和支付状态不一致的问题，需要根据企业内部的订单处理流程和支付系统操作手册来判断原因。",
+      "retrieval_reason": "用户的问题涉及订单支付状态的排查，属于企业内部业务流程和故障排查内容，需要检索内部知识库以获得准确的处理步骤和解决方案。",
       "expected_documents": [
         "支付失败排查与应急处理手册.md"
       ],
@@ -334,7 +355,7 @@
           "chunkId": 19,
           "chunkIndex": 1,
           "score": 0.5543115,
-          "rerankScore": 0.8
+          "rerankScore": 0.9
         }
       ],
       "rawExpectedDocumentHit": true,
@@ -343,9 +364,13 @@
     },
     {
       "query": "五分钟内支付失败率超过百分之十，需要升级故障吗？",
+      "retrievalQuery": "五分钟内支付失败率超过百分之十，需要升级故障吗？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业业务规则和故障升级的内部判断标准，需要查询企业内部制度或操作手册以确定是否需要升级故障。",
+      "retrieval_reason": "支付失败率的故障升级标准属于企业内部的运维流程和业务规则，需要检索相关内部制度或操作手册以准确判断是否需要升级故障。",
       "expected_documents": [
         "支付失败排查与应急处理手册.md"
       ],
@@ -433,9 +458,13 @@
     },
     {
       "query": "发现批量重复扣款后，第一步应该怎么处理？",
+      "retrievalQuery": "发现批量重复扣款后，第一步应该怎么处理？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业内部的操作流程和处理步骤，需查阅企业内部制度或操作手册才能准确回答。",
+      "retrieval_reason": "用户询问关于批量重复扣款处理的具体步骤，涉及企业内部操作流程，需参考企业内部制度或流程文档。",
       "expected_documents": [
         "支付失败排查与应急处理手册.md"
       ],
@@ -445,7 +474,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 13,
           "chunkIndex": 1,
-          "score": 0.5546476,
+          "score": 0.55463415,
           "rerankScore": null
         },
         {
@@ -453,7 +482,7 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 19,
           "chunkIndex": 1,
-          "score": 0.51903903,
+          "score": 0.5189836,
           "rerankScore": null
         },
         {
@@ -461,7 +490,7 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 18,
           "chunkIndex": 0,
-          "score": 0.49446017,
+          "score": 0.49443915,
           "rerankScore": null
         },
         {
@@ -469,7 +498,7 @@
           "fileName": "订单退款与售后处理规范.md",
           "chunkId": 11,
           "chunkIndex": 1,
-          "score": 0.46597704,
+          "score": 0.46598834,
           "rerankScore": null
         },
         {
@@ -477,7 +506,7 @@
           "fileName": "订单退款与售后处理规范.md",
           "chunkId": 10,
           "chunkIndex": 0,
-          "score": 0.443293,
+          "score": 0.4433587,
           "rerankScore": null
         }
       ],
@@ -487,7 +516,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 13,
           "chunkIndex": 1,
-          "score": 0.5546476,
+          "score": 0.55463415,
           "rerankScore": null
         },
         {
@@ -495,7 +524,7 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 19,
           "chunkIndex": 1,
-          "score": 0.51903903,
+          "score": 0.5189836,
           "rerankScore": null
         }
       ],
@@ -505,16 +534,16 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 19,
           "chunkIndex": 1,
-          "score": 0.51903903,
-          "rerankScore": 0.95
+          "score": 0.5189836,
+          "rerankScore": 1.0
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 18,
           "chunkIndex": 0,
-          "score": 0.49446017,
-          "rerankScore": 0.95
+          "score": 0.49443915,
+          "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
@@ -523,9 +552,13 @@
     },
     {
       "query": "退款已经超过二十四小时还是处理中，应该怎么办？",
+      "retrievalQuery": "退款已经超过二十四小时还是处理中，应该怎么办？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "退款处理流程通常属于企业内部流程，需要参考企业内部制度或操作手册来给出准确的指导。",
+      "retrieval_reason": "用户咨询的是退款流程和处理时限，这属于企业的内部业务规则或操作流程，需要检索企业内部知识库以获取准确的处理方式。",
       "expected_documents": [
         "订单退款与售后处理规范.md"
       ],
@@ -604,7 +637,7 @@
           "chunkId": 11,
           "chunkIndex": 1,
           "score": 0.5024226,
-          "rerankScore": 0.8
+          "rerankScore": 0.7
         }
       ],
       "rawExpectedDocumentHit": true,
@@ -613,9 +646,13 @@
     },
     {
       "query": "单笔退款金额超过两万元，需要谁复核？",
+      "retrievalQuery": "单笔退款金额超过两万元，需要谁复核？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业内部的退款复核流程，需要参考内部制度或业务规则文档才能准确回答。",
+      "retrieval_reason": "该问题涉及企业内部的退款审批流程，需要查询企业内部制度文件来确定具体的复核人员。",
       "expected_documents": [
         "订单退款与售后处理规范.md"
       ],
@@ -703,9 +740,13 @@
     },
     {
       "query": "部分退款时优惠券和满减金额由客服手工计算吗？",
+      "retrievalQuery": "部分退款时优惠券和满减金额由客服手工计算吗？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "部分退款时涉及优惠券和满减金额的具体计算方法通常基于企业内部操作流程和业务规则，需要查询企业内部知识库以确保准确性。",
+      "retrieval_reason": "涉及内部退款流程和优惠券、满减金额的具体计算规则，需要检索企业内部制度或操作手册来准确回答。",
       "expected_documents": [
         "订单退款与售后处理规范.md"
       ],
@@ -777,9 +818,13 @@
     },
     {
       "query": "一级生产故障要求值班人员在几分钟内响应？",
+      "retrievalQuery": "一级生产故障要求值班人员在几分钟内响应？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业内部关于生产故障响应的具体制度或流程，需要检索企业内部知识库中的相关规定以提供准确答案。",
+      "retrieval_reason": "该问题涉及企业内部的生产故障响应制度，需检索企业内部知识库中相关流程或制度以准确回答。",
       "expected_documents": [
         "生产系统故障分级与值班响应制度.md"
       ],
@@ -789,7 +834,7 @@
           "fileName": "生产系统故障分级与值班响应制度.md",
           "chunkId": 16,
           "chunkIndex": 0,
-          "score": 0.66651607,
+          "score": 0.6665334,
           "rerankScore": null
         },
         {
@@ -797,7 +842,7 @@
           "fileName": "生产系统故障分级与值班响应制度.md",
           "chunkId": 17,
           "chunkIndex": 1,
-          "score": 0.609028,
+          "score": 0.60906273,
           "rerankScore": null
         },
         {
@@ -805,7 +850,7 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 19,
           "chunkIndex": 1,
-          "score": 0.49245554,
+          "score": 0.4924838,
           "rerankScore": null
         },
         {
@@ -813,7 +858,7 @@
           "fileName": "企业账号登录与权限申请指南.md",
           "chunkId": 15,
           "chunkIndex": 1,
-          "score": 0.40180787,
+          "score": 0.40179142,
           "rerankScore": null
         },
         {
@@ -821,7 +866,7 @@
           "fileName": "sample-knowledge-ticket-flow.md",
           "chunkId": 9,
           "chunkIndex": 0,
-          "score": 0.34516072,
+          "score": 0.34517065,
           "rerankScore": null
         }
       ],
@@ -831,7 +876,7 @@
           "fileName": "生产系统故障分级与值班响应制度.md",
           "chunkId": 16,
           "chunkIndex": 0,
-          "score": 0.66651607,
+          "score": 0.6665334,
           "rerankScore": null
         },
         {
@@ -839,7 +884,7 @@
           "fileName": "生产系统故障分级与值班响应制度.md",
           "chunkId": 17,
           "chunkIndex": 1,
-          "score": 0.609028,
+          "score": 0.60906273,
           "rerankScore": null
         }
       ],
@@ -849,7 +894,7 @@
           "fileName": "生产系统故障分级与值班响应制度.md",
           "chunkId": 16,
           "chunkIndex": 0,
-          "score": 0.66651607,
+          "score": 0.6665334,
           "rerankScore": 1.0
         }
       ],
@@ -859,9 +904,13 @@
     },
     {
       "query": "二级故障多久同步一次处理进度？",
+      "retrievalQuery": "二级故障多久同步一次处理进度？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "二级故障处理进度的同步频率通常属于企业内部故障处理流程，需要查阅企业内部制度或操作手册才能准确回答。",
+      "retrieval_reason": "问题涉及企业内部故障处理流程和处理进度同步的具体时间安排，需要查阅企业内部制度或操作流程文档以给出准确答案。",
       "expected_documents": [
         "生产系统故障分级与值班响应制度.md"
       ],
@@ -957,9 +1006,13 @@
     },
     {
       "query": "生产故障恢复以后是不是就可以直接关闭工单？",
+      "retrievalQuery": "生产故障恢复以后是不是就可以直接关闭工单？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "涉及企业内部工单处理流程，需要查阅内部制度或操作流程才能准确回答。",
+      "retrieval_reason": "该问题涉及企业内部的生产故障处理流程及工单管理规则，需要检索企业内部制度和流程文档以确保回答准确。",
       "expected_documents": [
         "生产系统故障分级与值班响应制度.md"
       ],
@@ -1031,9 +1084,13 @@
     },
     {
       "query": "电子普通发票一般多久可以发送到申请邮箱？",
+      "retrievalQuery": "电子普通发票一般多久可以发送到申请邮箱？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "用户询问的电子普通发票发送时间属于企业内部业务流程信息，需要检索企业内部知识库获取准确答复。",
+      "retrieval_reason": "发送电子普通发票的具体时间安排可能是企业内部流程或制度规定，需要检索企业内部知识库以获得准确答案。",
       "expected_documents": [
         "发票申请与财务报销操作说明.md"
       ],
@@ -1043,7 +1100,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 12,
           "chunkIndex": 0,
-          "score": 0.4647855,
+          "score": 0.46472445,
           "rerankScore": null
         },
         {
@@ -1051,7 +1108,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 13,
           "chunkIndex": 1,
-          "score": 0.43548197,
+          "score": 0.43540475,
           "rerankScore": null
         },
         {
@@ -1059,7 +1116,7 @@
           "fileName": "订单退款与售后处理规范.md",
           "chunkId": 10,
           "chunkIndex": 0,
-          "score": 0.34004512,
+          "score": 0.33995998,
           "rerankScore": null
         },
         {
@@ -1067,7 +1124,7 @@
           "fileName": "企业账号登录与权限申请指南.md",
           "chunkId": 15,
           "chunkIndex": 1,
-          "score": 0.28828156,
+          "score": 0.28825456,
           "rerankScore": null
         },
         {
@@ -1075,7 +1132,7 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 18,
           "chunkIndex": 0,
-          "score": 0.28429386,
+          "score": 0.28417587,
           "rerankScore": null
         }
       ],
@@ -1086,7 +1143,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 12,
           "chunkIndex": 0,
-          "score": 0.4647855,
+          "score": 0.46472445,
           "rerankScore": 1.0
         }
       ],
@@ -1096,9 +1153,13 @@
     },
     {
       "query": "员工报销需要在费用发生后多少天内提交？",
+      "retrievalQuery": "员工报销需要在费用发生后多少天内提交？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "报销时间要求通常属于企业内部制度或流程，需要检索企业内部制度文档以给出准确回答。",
+      "retrieval_reason": "员工报销的提交期限通常属于企业内部制度或流程，需要查询企业内部知识库中的相关规定来准确回答。",
       "expected_documents": [
         "发票申请与财务报销操作说明.md"
       ],
@@ -1108,7 +1169,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 12,
           "chunkIndex": 0,
-          "score": 0.5200078,
+          "score": 0.51997805,
           "rerankScore": null
         },
         {
@@ -1116,7 +1177,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 13,
           "chunkIndex": 1,
-          "score": 0.49740022,
+          "score": 0.49737638,
           "rerankScore": null
         },
         {
@@ -1124,7 +1185,7 @@
           "fileName": "企业账号登录与权限申请指南.md",
           "chunkId": 15,
           "chunkIndex": 1,
-          "score": 0.3907094,
+          "score": 0.3906616,
           "rerankScore": null
         },
         {
@@ -1132,7 +1193,7 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 19,
           "chunkIndex": 1,
-          "score": 0.38274205,
+          "score": 0.38268822,
           "rerankScore": null
         },
         {
@@ -1140,7 +1201,7 @@
           "fileName": "订单退款与售后处理规范.md",
           "chunkId": 11,
           "chunkIndex": 1,
-          "score": 0.36517078,
+          "score": 0.36513942,
           "rerankScore": null
         }
       ],
@@ -1150,7 +1211,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 12,
           "chunkIndex": 0,
-          "score": 0.5200078,
+          "score": 0.51997805,
           "rerankScore": null
         }
       ],
@@ -1160,7 +1221,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 12,
           "chunkIndex": 0,
-          "score": 0.5200078,
+          "score": 0.51997805,
           "rerankScore": 1.0
         }
       ],
@@ -1170,9 +1231,13 @@
     },
     {
       "query": "已经开具的发票信息填写错误，应该如何处理？",
+      "retrievalQuery": "已经开具的发票信息填写错误，应该如何处理？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "涉及企业内部关于发票信息更正的具体流程和操作规范，需要查阅企业内部制度或操作手册才能准确回答。",
+      "retrieval_reason": "发票信息填写错误的处理流程属于企业内部制度或操作流程，需要检索企业内部知识库以提供准确的指导。",
       "expected_documents": [
         "发票申请与财务报销操作说明.md"
       ],
@@ -1182,7 +1247,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 13,
           "chunkIndex": 1,
-          "score": 0.54397917,
+          "score": 0.54395795,
           "rerankScore": null
         },
         {
@@ -1190,7 +1255,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 12,
           "chunkIndex": 0,
-          "score": 0.49013996,
+          "score": 0.4900973,
           "rerankScore": null
         },
         {
@@ -1198,7 +1263,7 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 18,
           "chunkIndex": 0,
-          "score": 0.45674264,
+          "score": 0.4567011,
           "rerankScore": null
         },
         {
@@ -1206,7 +1271,7 @@
           "fileName": "支付失败排查与应急处理手册.md",
           "chunkId": 19,
           "chunkIndex": 1,
-          "score": 0.44693878,
+          "score": 0.44691163,
           "rerankScore": null
         },
         {
@@ -1214,7 +1279,7 @@
           "fileName": "订单退款与售后处理规范.md",
           "chunkId": 11,
           "chunkIndex": 1,
-          "score": 0.43689084,
+          "score": 0.43689603,
           "rerankScore": null
         }
       ],
@@ -1224,7 +1289,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 13,
           "chunkIndex": 1,
-          "score": 0.54397917,
+          "score": 0.54395795,
           "rerankScore": null
         }
       ],
@@ -1234,7 +1299,7 @@
           "fileName": "发票申请与财务报销操作说明.md",
           "chunkId": 12,
           "chunkIndex": 0,
-          "score": 0.49013996,
+          "score": 0.4900973,
           "rerankScore": 1.0
         }
       ],
@@ -1244,9 +1309,13 @@
     },
     {
       "query": "你好，请介绍一下你自己。",
+      "retrievalQuery": "你好，请介绍一下你自己。",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "用户问候和个人介绍，不涉及企业内部知识库内容",
+      "retrieval_reason": "用户是在进行自我介绍请求，不涉及企业内部知识库内容。",
       "expected_documents": [],
       "rawHits": [],
       "vectorFilteredHits": [],
@@ -1257,9 +1326,13 @@
     },
     {
       "query": "现在北京几点？",
+      "retrievalQuery": "现在北京几点？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "当前问题属于实时信息查询，应通过专用工具获取，与企业内部知识无关。",
+      "retrieval_reason": "当前问题是关于实时时间信息，不涉及企业内部知识库内容。",
       "expected_documents": [],
       "rawHits": [],
       "vectorFilteredHits": [],
@@ -1270,9 +1343,13 @@
     },
     {
       "query": "今天上海天气怎么样？",
+      "retrievalQuery": "今天上海天气怎么样？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "上海天气属于实时信息，应通过专用工具获取，不需要检索企业内部知识库。",
+      "retrieval_reason": "天气信息属于实时数据，应通过专用工具获取，与企业内部知识无关。",
       "expected_documents": [],
       "rawHits": [],
       "vectorFilteredHits": [],
@@ -1283,9 +1360,13 @@
     },
     {
       "query": "请解释一下 Python 装饰器是什么。",
+      "retrievalQuery": "请解释一下 Python 装饰器是什么。",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "Python 装饰器是通用编程知识，不属于企业内部知识库内容，且无需企业文档即可准确回答。",
+      "retrieval_reason": "Python 装饰器属于通用编程知识，不需要检索企业内部知识库。",
       "expected_documents": [],
       "rawHits": [],
       "vectorFilteredHits": [],
@@ -1296,9 +1377,13 @@
     },
     {
       "query": "公司的会议室预订规则是什么？",
+      "retrievalQuery": "公司的会议室预订规则是什么？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "会议室预订规则属于企业内部制度流程信息，需要检索企业内部知识库以获取准确内容。",
+      "retrieval_reason": "会议室预订规则属于企业内部制度，需要检索企业内部知识库以获得准确的信息。",
       "expected_documents": [],
       "rawHits": [
         {
@@ -1342,6 +1427,385 @@
           "rerankScore": null
         }
       ],
+      "vectorFilteredHits": [],
+      "finalHits": [],
+      "rawExpectedDocumentHit": null,
+      "vectorFilteredExpectedDocumentHit": null,
+      "finalExpectedDocumentHit": null
+    },
+    {
+      "query": "最长可以申请几天？",
+      "retrievalQuery": "临时权限最长可以申请几天？",
+      "expectedRewrittenQuery": "临时权限最长可以申请多少天？",
+      "expectedRewriteTerms": [
+        "临时权限",
+        "最长",
+        "申请",
+        "天"
+      ],
+      "rewrittenQueryMatchesExpected": true,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "申请临时权限的最长天数属于企业内部权限管理规定，需要查询企业内部文档或制度。",
+      "expected_documents": [
+        "企业账号登录与权限申请指南.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.43561465,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.36461544,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.26059166,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "sample-knowledge-login-issues",
+          "fileName": "sample-knowledge-login-issues.txt",
+          "chunkId": 8,
+          "chunkIndex": 0,
+          "score": 0.24924156,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.23442888,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [],
+      "finalHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.43561465,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.36461544,
+          "rerankScore": 0.8
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": false,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "那多久恢复？",
+      "retrievalQuery": "员工连续输错五次密码后账号被锁定，会在多久后自动恢复？",
+      "expectedRewrittenQuery": "员工连续输错五次密码后，账号会锁定多久？",
+      "expectedRewriteTerms": [
+        "员工",
+        "连续输错五次密码",
+        "账号",
+        "锁定",
+        "恢复"
+      ],
+      "rewrittenQueryMatchesExpected": true,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "账号恢复时间通常依赖于企业内部的安全政策和密码管理流程，需查阅企业内部规定来准确回答。",
+      "expected_documents": [
+        "企业账号登录与权限申请指南.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.5751313,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "sample-knowledge-login-issues",
+          "fileName": "sample-knowledge-login-issues.txt",
+          "chunkId": 8,
+          "chunkIndex": 0,
+          "score": 0.4538347,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.4456805,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.38724214,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.38492835,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.5751313,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.4456805,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "需要谁复核？",
+      "retrievalQuery": "单笔退款金额超过两万元需要谁复核？",
+      "expectedRewrittenQuery": "单笔退款金额超过两万元，需要谁复核？",
+      "expectedRewriteTerms": [
+        "单笔退款金额超过两万元",
+        "复核"
+      ],
+      "rewrittenQueryMatchesExpected": true,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "涉及企业内部退款复核流程的具体人员，需要检索企业制度或流程文档以准确回答。",
+      "expected_documents": [
+        "订单退款与售后处理规范.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.55199933,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.5056891,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.49713603,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.4907694,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.47606784,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.55199933,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.5056891,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.5056891,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "二级故障呢？",
+      "retrievalQuery": "二级故障多久同步一次处理进度？",
+      "expectedRewrittenQuery": "二级故障多久同步一次处理进度？",
+      "expectedRewriteTerms": [
+        "二级",
+        "故障",
+        "同步",
+        "进度"
+      ],
+      "rewrittenQueryMatchesExpected": true,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "故障处理同步进度的时间间隔通常属于企业内部故障处理流程或规定，需要查询企业内部制度或操作手册才能准确回答。",
+      "expected_documents": [
+        "生产系统故障分级与值班响应制度.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.63419783,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.5386683,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.51239526,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.3743547,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.36592883,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.63419783,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.5386683,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.51239526,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.63419783,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.5386683,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "现在北京几点？",
+      "retrievalQuery": "现在北京几点？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
+      "expected_should_retrieve": false,
+      "actual_should_retrieve": false,
+      "retrieval_reason": "当前问题关于北京的时间，是实时信息，不需要通过企业内部知识库检索。",
+      "expected_documents": [],
+      "rawHits": [],
       "vectorFilteredHits": [],
       "finalHits": [],
       "rawExpectedDocumentHit": null,

@@ -10,7 +10,7 @@ from app.agent.response_builder import (
     build_steps,
     should_suggest_ticket,
 )
-from app.agent.state import AgentState
+from app.agent.state import AgentState, ConversationTurn
 from app.agent.tool_executor import execute_tool_calls, list_tools
 from app.config import config
 from app.observability import record_llm_fallback
@@ -28,11 +28,19 @@ class RetrievalDecision(BaseModel):
     reason: str = Field(description="简短说明判断原因")
 
 
+class QueryRewriteResult(BaseModel):
+    """多轮追问改写结果。"""
+
+    query: str = Field(description="可以独立用于知识库检索的完整问题")
+    reason: str = Field(description="简短说明是否以及如何进行了改写")
+
+
 def reset_turn_node(_: AgentState) -> dict:
     """清理仅属于单轮请求的状态，同时保留 messages 作为会话记忆。"""
     return {
         "should_retrieve": False,
         "retrieval_reason": "",
+        "retrieval_query": "",
         "knowledge_context": [],
         "citations": [],
         "answer": "",
@@ -80,7 +88,10 @@ def decide_retrieval_node(state: AgentState) -> dict:
             },
             {
                 "role": "user",
-                "content": normalized_message,
+                "content": _build_history_aware_prompt(
+                    state.get("conversation_history", []),
+                    normalized_message,
+                ),
             },
         ])
         logger.info(
@@ -103,16 +114,73 @@ def decide_retrieval_node(state: AgentState) -> dict:
         }
 
 
+def rewrite_retrieval_query_node(state: AgentState) -> dict:
+    """将多轮追问改写为可独立用于知识检索的问题。"""
+    normalized_message = state["request"].message.strip()
+    if not normalized_message:
+        raise ValueError("用户问题不能为空")
+
+    conversation_history = state.get("conversation_history", [])
+    if not config.rag_query_rewrite_enabled or not conversation_history:
+        return {
+            "retrieval_query": normalized_message,
+        }
+
+    try:
+        rewrite_llm = get_llm_model().with_structured_output(QueryRewriteResult)
+        result = rewrite_llm.invoke([
+            {
+                "role": "system",
+                "content": """你负责将多轮对话中的当前用户问题改写为可以独立用于企业知识库检索的完整问题。
+
+规则：
+- 只补充历史中已经明确出现的上下文。
+- 处理指代、省略和口语化追问。
+- 不要回答问题。
+- 不要添加历史中不存在的信息。
+- 如果当前问题已经完整，原样返回。""",
+            },
+            {
+                "role": "user",
+                "content": _build_history_aware_prompt(
+                    conversation_history,
+                    normalized_message,
+                ),
+            },
+        ])
+        rewritten_query = result.query.strip()
+        if not rewritten_query:
+            raise ValueError("query rewrite 返回内容为空")
+
+        logger.info(
+            "LangGraph 检索问题改写完成，query=%s，reason=%s",
+            rewritten_query,
+            result.reason,
+        )
+        return {
+            "retrieval_query": rewritten_query,
+        }
+    except Exception as error:
+        logger.exception(
+            "LangGraph 检索问题改写失败，降级为原始问题，异常类型=%s",
+            type(error).__name__,
+        )
+        return {
+            "retrieval_query": normalized_message,
+        }
+
+
 def retrieve_knowledge_node(state: AgentState) -> dict:
     """知识检索节点"""
     request = state["request"]
     if request.knowledge_context:  # 后端携带优先使用后端的知识上下文
         return {"knowledge_context": request.knowledge_context}  # 局部更新
 
+    retrieval_query = state.get("retrieval_query", "").strip() or request.message.strip()
     try:
-        logger.info("LangGraph 节点自动检索知识上下文")
+        logger.info("LangGraph 节点自动检索知识上下文，query=%s", retrieval_query)
         return {
-            "knowledge_context": retrieve_knowledge(request.message, config.rag_top_k)
+            "knowledge_context": retrieve_knowledge(retrieval_query, config.rag_top_k)
         }
     except Exception as error:
         logger.exception(
@@ -213,6 +281,22 @@ def fallback_node(state: AgentState) -> dict:
     }
 
 
+def record_conversation_node(state: AgentState) -> dict:
+    """记录当前轮次的精简问答历史，供后续检索路由和 query rewrite 使用。"""
+    request = state["request"]
+    normalized_message = request.message.strip()
+    answer = state.get("answer", "").strip()
+    if not normalized_message or not answer:
+        raise ValueError("无法记录空的对话历史")
+
+    return {
+        "conversation_history": [{
+            "user_message": normalized_message,
+            "assistant_answer": answer,
+        }],
+    }
+
+
 def route_after_llm(state: AgentState) -> str:
     """根据 LLM 输出决定执行工具、构建响应或进入降级节点。"""
     if state.get("error"):
@@ -238,7 +322,7 @@ def route_after_llm(state: AgentState) -> str:
 def route_after_retrieval_decision(state: AgentState) -> str:
     """根据检索决策选择是否查询知识库。"""
     if state.get("should_retrieve", False):
-        return "retrieve_knowledge"
+        return "rewrite_retrieval_query"
     return "prepare_prompt"
 
 
@@ -265,3 +349,29 @@ def _get_message_text(message: AIMessage) -> str:
     if not isinstance(content, str):
         return ""
     return content.strip()
+
+
+def _build_history_aware_prompt(
+    conversation_history: list[ConversationTurn],
+    normalized_message: str,
+) -> str:
+    history_text = _format_conversation_history(conversation_history)
+    return f"""最近对话历史：
+{history_text}
+
+当前用户问题：
+{normalized_message}"""
+
+
+def _format_conversation_history(conversation_history: list[ConversationTurn]) -> str:
+    if not conversation_history:
+        return "无"
+
+    return "\n\n".join(
+        "\n".join([
+            f"[第 {index} 轮]",
+            f"用户：{turn['user_message']}",
+            f"助手：{turn['assistant_answer']}",
+        ])
+        for index, turn in enumerate(conversation_history, start=1)
+    )

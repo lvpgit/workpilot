@@ -1,12 +1,13 @@
 import argparse
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agent.nodes import decide_retrieval_node
+from app.agent.nodes import decide_retrieval_node, rewrite_retrieval_query_node
 from app.config import config
 from app.rag.retrieval import RagRetrievalResult, retrieve_knowledge_details
 from app.schemas import AgentChatRequest, KnowledgeContextItem
@@ -23,6 +24,18 @@ class RagEvaluationCase(BaseModel):
     query: str = Field(min_length=1)
     should_retrieve: bool = Field(alias="shouldRetrieve")
     expected_documents: list[str] = Field(default_factory=list, alias="expectedDocuments")
+    history: list["RagEvaluationConversationTurn"] = Field(default_factory=list)
+    expected_rewritten_query: str | None = Field(default=None, alias="expectedRewrittenQuery")
+    expected_rewrite_terms: list[str] = Field(default_factory=list, alias="expectedRewriteTerms")
+
+
+class RagEvaluationConversationTurn(BaseModel):
+    """功能描述：定义 query rewrite 使用的一轮精简历史。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    user_message: str = Field(min_length=1, alias="userMessage")
+    assistant_answer: str = Field(min_length=1, alias="assistantAnswer")
 
 
 class RagEvaluationResult(BaseModel):
@@ -31,6 +44,12 @@ class RagEvaluationResult(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     query: str
+    retrieval_query: str = Field(serialization_alias="retrievalQuery")
+    expected_rewritten_query: str | None = Field(serialization_alias="expectedRewrittenQuery")
+    expected_rewrite_terms: list[str] = Field(serialization_alias="expectedRewriteTerms")
+    rewritten_query_matches_expected: bool | None = Field(
+        serialization_alias="rewrittenQueryMatchesExpected",
+    )
     expected_should_retrieve: bool
     actual_should_retrieve: bool
     retrieval_reason: str
@@ -60,7 +79,10 @@ def load_cases(case_file: Path) -> list[RagEvaluationCase]:
     return [RagEvaluationCase.model_validate(item) for item in raw_cases]
 
 
-def decide_should_retrieve(query: str) -> tuple[bool, str]:
+def decide_should_retrieve(
+    query: str,
+    history: list[RagEvaluationConversationTurn] | None = None,
+) -> tuple[bool, str]:
     """
     功能描述：调用 LangGraph 检索路由节点判断问题是否需要查询知识库。
     参数描述：query 为用户问题。
@@ -72,6 +94,7 @@ def decide_should_retrieve(query: str) -> tuple[bool, str]:
             conversation_id="rag-evaluation",
             message=query,
         ),
+        "conversation_history": build_conversation_history(history),
     })
     return (
         state_update["should_retrieve"],
@@ -79,9 +102,48 @@ def decide_should_retrieve(query: str) -> tuple[bool, str]:
     )
 
 
+def rewrite_query(
+    query: str,
+    history: list[RagEvaluationConversationTurn] | None = None,
+) -> str:
+    """
+    功能描述：调用正式 query rewrite 节点生成独立检索问题。
+    参数描述：query 为当前用户问题，history 为最近精简对话历史。
+    返回值描述：返回用于 embedding、Qdrant 和 rerank 的检索问题。
+    """
+    state_update = rewrite_retrieval_query_node({
+        "request": AgentChatRequest(
+            conversation_id="rag-evaluation",
+            message=query,
+        ),
+        "conversation_history": build_conversation_history(history),
+    })
+    return state_update["retrieval_query"]
+
+
+def build_conversation_history(
+    history: list[RagEvaluationConversationTurn] | None,
+) -> list[dict[str, str]]:
+    """将评估用例历史转换为 AgentState 使用的精简历史格式。"""
+    return [
+        {
+            "user_message": turn.user_message,
+            "assistant_answer": turn.assistant_answer,
+        }
+        for turn in history or []
+    ]
+
+
 def evaluate_case(
     case: RagEvaluationCase,
-    route_decider: Callable[[str], tuple[bool, str]] = decide_should_retrieve,
+    route_decider: Callable[
+        [str, list[RagEvaluationConversationTurn]],
+        tuple[bool, str],
+    ] = decide_should_retrieve,
+    query_rewriter: Callable[
+        [str, list[RagEvaluationConversationTurn]],
+        str,
+    ] = rewrite_query,
     retriever: Callable[[str], RagRetrievalResult] = retrieve_knowledge_details,
 ) -> RagEvaluationResult:
     """
@@ -89,11 +151,16 @@ def evaluate_case(
     参数描述：case 为评估用例，route_decider 为检索路由函数，retriever 为知识检索函数。
     返回值描述：返回单条用例的路由判断、检索命中和文档匹配结果。
     """
-    should_retrieve, reason = route_decider(case.query)
+    should_retrieve, reason = route_decider(case.query, case.history)
+    retrieval_query = (
+        query_rewriter(case.query, case.history)
+        if should_retrieve
+        else case.query
+    )
 
     # 仅在检索路由允许时执行向量查询，避免无关问题消耗 embedding 和 Qdrant 资源。
     retrieval_result = (
-        retriever(case.query)
+        retriever(retrieval_query)
         if should_retrieve
         else RagRetrievalResult(
             raw_results=[],
@@ -131,9 +198,20 @@ def evaluate_case(
             retrieval_result.final_results,
             case.expected_documents,
         )
+    rewritten_query_matches_expected = None
+    if case.expected_rewritten_query is not None or case.expected_rewrite_terms:
+        rewritten_query_matches_expected = matches_expected_rewrite(
+            retrieval_query,
+            case.expected_rewritten_query,
+            case.expected_rewrite_terms,
+        )
 
     return RagEvaluationResult(
         query=case.query,
+        retrieval_query=retrieval_query,
+        expected_rewritten_query=case.expected_rewritten_query,
+        expected_rewrite_terms=case.expected_rewrite_terms,
+        rewritten_query_matches_expected=rewritten_query_matches_expected,
         expected_should_retrieve=case.should_retrieve,
         actual_should_retrieve=should_retrieve,
         retrieval_reason=reason,
@@ -145,6 +223,26 @@ def evaluate_case(
         filtered_expected_document_hit=filtered_expected_document_hit,
         final_expected_document_hit=final_expected_document_hit,
     )
+
+
+def normalize_query(query: str) -> str:
+    """规范化 query，避免标点和空白差异影响 rewrite 评估。"""
+    return re.sub(r"[\W_]+", "", query, flags=re.UNICODE).lower()
+
+
+def matches_expected_rewrite(
+    retrieval_query: str,
+    expected_rewritten_query: str | None,
+    expected_rewrite_terms: list[str],
+) -> bool:
+    """使用关键语义词优先判断 rewrite 是否保留必要上下文。"""
+    normalized_query = normalize_query(retrieval_query)
+    if expected_rewrite_terms:
+        return all(
+            normalize_query(term) in normalized_query
+            for term in expected_rewrite_terms
+        )
+    return normalized_query == normalize_query(expected_rewritten_query or "")
 
 
 def build_hit_detail(context: KnowledgeContextItem) -> dict[str, Any]:
@@ -238,6 +336,15 @@ def summarize_results(results: list[RagEvaluationResult]) -> dict[str, Any]:
         result.actual_should_retrieve and not result.final_hits
         for result in results
     )
+    query_rewrite_cases = [
+        result
+        for result in results
+        if result.expected_rewritten_query is not None or result.expected_rewrite_terms
+    ]
+    query_rewrite_correct_cases = sum(
+        result.rewritten_query_matches_expected is True
+        for result in query_rewrite_cases
+    )
 
     # 比例统一保留四位小数，便于多次调参后直接比较结果。
     return {
@@ -261,6 +368,14 @@ def summarize_results(results: list[RagEvaluationResult]) -> dict[str, Any]:
         "ragRerankEnabled": config.rag_rerank_enabled,
         "ragRerankTopN": config.rag_rerank_top_n,
         "ragRerankScoreThreshold": config.rag_rerank_score_threshold,
+        "ragQueryRewriteEnabled": config.rag_query_rewrite_enabled,
+        "ragQueryRewriteHistoryLimit": config.rag_query_rewrite_history_limit,
+        "queryRewriteCases": len(query_rewrite_cases),
+        "queryRewriteCorrectCases": query_rewrite_correct_cases,
+        "queryRewriteAccuracy": calculate_rate(
+            query_rewrite_correct_cases,
+            len(query_rewrite_cases),
+        ),
     }
 
 
@@ -277,7 +392,14 @@ def calculate_rate(numerator: int, denominator: int) -> float:
 
 def evaluate_cases(
     cases: list[RagEvaluationCase],
-    route_decider: Callable[[str], tuple[bool, str]] = decide_should_retrieve,
+    route_decider: Callable[
+        [str, list[RagEvaluationConversationTurn]],
+        tuple[bool, str],
+    ] = decide_should_retrieve,
+    query_rewriter: Callable[
+        [str, list[RagEvaluationConversationTurn]],
+        str,
+    ] = rewrite_query,
     retriever: Callable[[str], RagRetrievalResult] = retrieve_knowledge_details,
 ) -> tuple[dict[str, Any], list[RagEvaluationResult]]:
     """
@@ -287,7 +409,7 @@ def evaluate_cases(
     """
     # 按评估集顺序逐条执行，便于日志与结果文件逐项对照。
     results = [
-        evaluate_case(case, route_decider, retriever)
+        evaluate_case(case, route_decider, query_rewriter, retriever)
         for case in cases
     ]
     return summarize_results(results), results

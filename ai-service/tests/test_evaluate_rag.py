@@ -4,6 +4,7 @@ from evaluation.evaluate_rag import (
     RagEvaluationCase,
     calculate_rate,
     evaluate_cases,
+    matches_expected_rewrite,
     matches_expected_document,
 )
 from app.rag.retrieval import RagRetrievalResult
@@ -35,7 +36,8 @@ class EvaluateRagTest(TestCase):
 
         summary, results = evaluate_cases(
             cases,
-            route_decider=lambda query: (not query.startswith("现在"), "测试路由"),
+            route_decider=lambda query, _: (not query.startswith("现在"), "测试路由"),
+            query_rewriter=lambda query, _: query,
             retriever=lambda _: RagRetrievalResult(
                 raw_results=contexts,
                 filtered_results=contexts,
@@ -70,7 +72,8 @@ class EvaluateRagTest(TestCase):
 
         summary, results = evaluate_cases(
             cases,
-            route_decider=lambda _: (True, "测试路由"),
+            route_decider=lambda *_: (True, "测试路由"),
+            query_rewriter=lambda query, _: query,
             retriever=lambda _: RagRetrievalResult(
                 raw_results=raw_contexts,
                 filtered_results=[],
@@ -84,6 +87,36 @@ class EvaluateRagTest(TestCase):
         self.assertEqual(1.0, summary["finalExpectedDocumentHitRate"])
         self.assertEqual([], results[0].filtered_hits)
 
+    def test_evaluate_cases_uses_rewritten_query_for_retrieval(self):
+        requested_queries = []
+        cases = [
+            RagEvaluationCase(
+                query="最长可以申请几天？",
+                history=[{
+                    "userMessage": "临时权限怎么申请？",
+                    "assistantAnswer": "请在权限平台提交申请。",
+                }],
+                shouldRetrieve=True,
+                expectedRewrittenQuery="临时权限最长可以申请几天？",
+            ),
+        ]
+
+        summary, results = evaluate_cases(
+            cases,
+            route_decider=lambda *_: (True, "测试路由"),
+            query_rewriter=lambda *_: "临时权限最长可以申请几天？",
+            retriever=lambda query: requested_queries.append(query) or RagRetrievalResult(
+                raw_results=[],
+                filtered_results=[],
+                final_results=[],
+            ),
+        )
+
+        self.assertEqual(["临时权限最长可以申请几天？"], requested_queries)
+        self.assertEqual("临时权限最长可以申请几天？", results[0].retrieval_query)
+        self.assertTrue(results[0].rewritten_query_matches_expected)
+        self.assertEqual(1.0, summary["queryRewriteAccuracy"])
+
     def test_matches_expected_document_supports_document_title(self):
         contexts = [
             KnowledgeContextItem(
@@ -95,6 +128,13 @@ class EvaluateRagTest(TestCase):
         self.assertTrue(matches_expected_document(
             contexts,
             ["订单退款与售后处理规范.md"],
+        ))
+
+    def test_matches_expected_rewrite_uses_semantic_terms(self):
+        self.assertTrue(matches_expected_rewrite(
+            "临时权限最长可以申请几天？",
+            "临时权限最长可以申请多少天？",
+            ["临时权限", "最长", "申请", "天"],
         ))
 
     def test_calculate_rate_returns_zero_when_denominator_is_zero(self):

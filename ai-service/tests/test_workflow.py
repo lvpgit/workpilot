@@ -48,6 +48,7 @@ class WorkflowTest(TestCase):
 
         self.assertEqual("请先检查支付网关超时日志。", response.answer)
         self.assertTrue(response.citations[0].startswith("knowledge://document/1/chunk/2?"))
+        model.with_structured_output.assert_not_called()
 
     @patch("app.agent.nodes.retrieve_knowledge")
     @patch("app.agent.nodes.get_llm_model")
@@ -155,6 +156,53 @@ class WorkflowTest(TestCase):
         execute_tool_calls.assert_called_once_with(tool_calls)
         self.assertEqual(2, bound_model.invoke.call_count)
         self.assertEqual("当前北京时间为 16:00。", response.answer)
+        self.assertEqual(1, model.with_structured_output.call_count)
+
+    @patch("app.agent.nodes.retrieve_knowledge")
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_rewrites_follow_up_before_retrieval(
+        self,
+        get_llm_model,
+        retrieve_knowledge,
+    ):
+        router_llm = Mock()
+        router_llm.invoke.return_value = Mock(
+            should_retrieve=True,
+            reason="追问涉及企业制度",
+        )
+        rewrite_llm = Mock()
+        rewrite_llm.invoke.return_value = Mock(
+            query="临时权限最长可以申请多少天？",
+            reason="补充省略的临时权限主题",
+        )
+        bound_model = Mock()
+        bound_model.invoke.side_effect = [
+            AIMessage(content="请在权限平台提交申请。"),
+            AIMessage(content="最长可以申请 30 天。"),
+        ]
+        model = Mock()
+        model.with_structured_output.side_effect = [router_llm, rewrite_llm]
+        model.bind_tools.return_value = bound_model
+        get_llm_model.return_value = model
+        retrieve_knowledge.return_value = []
+        conversation_id = "conv-query-rewrite"
+
+        run_agent(AgentChatRequest(
+            conversation_id=conversation_id,
+            message="临时权限怎么申请？",
+            knowledge_context=[KnowledgeContextItem(content="权限申请说明")],
+        ))
+        response = run_agent(AgentChatRequest(
+            conversation_id=conversation_id,
+            message="最长可以申请几天？",
+            knowledge_context=[],
+        ))
+
+        retrieve_knowledge.assert_called_once_with(
+            "临时权限最长可以申请多少天？",
+            config.rag_top_k,
+        )
+        self.assertEqual("最长可以申请 30 天。", response.answer)
 
     @patch("app.agent.nodes.get_llm_model")
     def test_run_agent_reuses_messages_without_leaking_previous_citations(self, get_llm_model):
@@ -178,8 +226,12 @@ class WorkflowTest(TestCase):
         ))
 
         second_messages = bound_model.invoke.call_args_list[1].args[0]
+        router_llm = model.with_structured_output.return_value
+        router_prompt = router_llm.invoke.call_args.args[0][1]["content"]
         self.assertEqual(1, sum(message.type == "system" for message in second_messages))
         self.assertTrue(any(message.content == "第一轮回答" for message in second_messages))
+        self.assertIn("支付失败怎么处理？", router_prompt)
+        self.assertIn("再解释一下", router_prompt)
         self.assertTrue(first_response.citations)
         self.assertEqual([], second_response.citations)
 

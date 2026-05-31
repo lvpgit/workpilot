@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Config(BaseSettings):
@@ -27,6 +28,8 @@ class Config(BaseSettings):
     rag_rerank_enabled: bool = True
     rag_rerank_top_n: int = 3
     rag_rerank_score_threshold: float = 0.5
+    rag_query_rewrite_enabled: bool = True
+    rag_query_rewrite_history_limit: int = Field(default=5, ge=1)
     log_level: str = "INFO"
 
 
