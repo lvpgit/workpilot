@@ -16,6 +16,7 @@ class HealthTest(TestCase):
         self.assertIn("qdrantUrl", result)
         self.assertIn("qdrantCollection", result)
         self.assertIn("ragTopK", result)
+        self.assertIn("ragScoreThreshold", result)
         self.assertIsInstance(result["llmConfigured"], bool)
         self.assertIsInstance(result["llmFallbackCount"], int)
         self.assertIsInstance(result["ragTopK"], int)

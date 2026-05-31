@@ -21,7 +21,9 @@ class Config(BaseSettings):
 
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "workpilot_knowledge_chunks_v2"
+    
     rag_top_k: int = 5
+    rag_score_threshold: float = 0.65
     log_level: str = "INFO"
 
 

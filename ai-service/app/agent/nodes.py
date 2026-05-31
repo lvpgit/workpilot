@@ -37,8 +37,9 @@ def decide_retrieval_node(state: AgentState) -> dict:
 
     if request.knowledge_context:
         return {
-            "should_retrieve": True,
-            "retrieval_reason": "请求已携带知识上下文",
+            "should_retrieve": False,
+            "retrieval_reason": "请求已携带知识上下文，无需再次检索",
+            "knowledge_context": request.knowledge_context,
         }
 
     try:

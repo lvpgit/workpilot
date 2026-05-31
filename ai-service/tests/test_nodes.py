@@ -53,7 +53,8 @@ class NodesTest(TestCase):
 
         result = decide_retrieval_node(state)
 
-        self.assertTrue(result["should_retrieve"])
+        self.assertFalse(result["should_retrieve"])
+        self.assertEqual(state["request"].knowledge_context, result["knowledge_context"])
         get_llm_model.assert_not_called()
 
     def test_route_after_retrieval_decision_skips_search(self):
