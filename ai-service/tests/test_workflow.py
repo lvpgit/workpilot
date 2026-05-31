@@ -155,3 +155,53 @@ class WorkflowTest(TestCase):
         execute_tool_calls.assert_called_once_with(tool_calls)
         self.assertEqual(2, bound_model.invoke.call_count)
         self.assertEqual("当前北京时间为 16:00。", response.answer)
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_reuses_messages_without_leaking_previous_citations(self, get_llm_model):
+        model, bound_model = self.create_model(
+            AIMessage(content="第一轮回答"),
+            AIMessage(content="第二轮回答"),
+            should_retrieve=False,
+        )
+        get_llm_model.return_value = model
+        conversation_id = "conv-memory"
+
+        first_response = run_agent(AgentChatRequest(
+            conversation_id=conversation_id,
+            message="支付失败怎么处理？",
+            knowledge_context=[self.context],
+        ))
+        second_response = run_agent(AgentChatRequest(
+            conversation_id=conversation_id,
+            message="再解释一下",
+            knowledge_context=[],
+        ))
+
+        second_messages = bound_model.invoke.call_args_list[1].args[0]
+        self.assertEqual(1, sum(message.type == "system" for message in second_messages))
+        self.assertTrue(any(message.content == "第一轮回答" for message in second_messages))
+        self.assertTrue(first_response.citations)
+        self.assertEqual([], second_response.citations)
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_keeps_different_conversations_isolated(self, get_llm_model):
+        model, bound_model = self.create_model(
+            AIMessage(content="会话 A 回答"),
+            AIMessage(content="会话 B 回答"),
+            should_retrieve=False,
+        )
+        get_llm_model.return_value = model
+
+        run_agent(AgentChatRequest(
+            conversation_id="conv-isolated-a",
+            message="会话 A 问题",
+            knowledge_context=[],
+        ))
+        run_agent(AgentChatRequest(
+            conversation_id="conv-isolated-b",
+            message="会话 B 问题",
+            knowledge_context=[],
+        ))
+
+        second_messages = bound_model.invoke.call_args_list[1].args[0]
+        self.assertFalse(any(message.content == "会话 A 回答" for message in second_messages))

@@ -28,6 +28,22 @@ class RetrievalDecision(BaseModel):
     reason: str = Field(description="简短说明判断原因")
 
 
+def reset_turn_node(_: AgentState) -> dict:
+    """清理仅属于单轮请求的状态，同时保留 messages 作为会话记忆。"""
+    return {
+        "should_retrieve": False,
+        "retrieval_reason": "",
+        "knowledge_context": [],
+        "citations": [],
+        "answer": "",
+        "ticket_suggested": False,
+        "steps": [],
+        "tool_rounds": 0,
+        "retrieval_error": None,
+        "error": None,
+    }
+
+
 def decide_retrieval_node(state: AgentState) -> dict:
     """判断当前问题是否需要检索企业内部知识库。"""
     request = state["request"]
@@ -110,21 +126,21 @@ def retrieve_knowledge_node(state: AgentState) -> dict:
 
 
 def prepare_prompt_node(state: AgentState) -> dict:
-    """准备 prompt 节点"""
+    """为当前轮次追加 prompt，并在会话首轮加入 system prompt。"""
     normalized_message = state["request"].message.strip()
     if not normalized_message:
         raise ValueError("用户问题不能为空")
 
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": build_user_prompt(
-                normalized_message,
-                state.get("knowledge_context", []),
-            ),
-        },
-    ]
+    messages = []
+    if not state.get("messages"):
+        messages.append({"role": "system", "content": SYSTEM_PROMPT})
+    messages.append({
+        "role": "user",
+        "content": build_user_prompt(
+            normalized_message,
+            state.get("knowledge_context", []),
+        ),
+    })
     return {"messages": messages}
 
 

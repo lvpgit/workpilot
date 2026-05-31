@@ -82,11 +82,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return payload.data as T
 }
 
-export function chatWithAgent(message: string): Promise<AgentChatResponse> {
+export function chatWithAgent(conversationId: string, message: string): Promise<AgentChatResponse> {
   return request('/agent/chat', {
     method: 'POST',
     body: JSON.stringify({
-      conversationId: 'demo-conversation',
+      conversationId,
       message
     })
   })

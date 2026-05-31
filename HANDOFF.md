@@ -204,6 +204,15 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 当前评估集包含 20 条问题
   - 接入 rerank 后：路由准确率 `100%`，原始召回命中率 `100%`，向量阈值过滤后命中率 `80%`，最终命中率 `93.33%`
   - 新增 `docs/rag.md` 和 `docs/langgraph.md`
+- 进程内多轮对话记忆 MVP：
+  - LangGraph 已接入 `InMemorySaver`
+  - `conversation_id` 已映射为 LangGraph `thread_id`
+  - 新增 `reset_turn` 节点，每轮重置知识片段、引用、错误和工具轮数等单轮状态
+  - `messages` 会跨请求保留，后续轮次只追加当前 user prompt，不重复写入 system prompt
+  - 前端不再使用固定会话 ID，改为本地生成 UUID 并保存到 `localStorage`
+  - Agent 工作台新增“新建会话”，用于清空当前上下文并切换到新 ID
+  - 当前记忆仅保存在 ai-service 进程内，服务重启后会丢失
+  - 新增多轮消息复用、引用隔离和不同会话隔离测试
 
 ## 重要入口
 
@@ -288,8 +297,8 @@ npm run build
 
 建议实现顺序：
 
-1. 使用 `conversation_id` 管理多轮消息。
-2. 评估 LangGraph checkpointer，保存会话状态。
+1. 为多轮 RAG 追问增加 query rewrite，改善指代和省略问题的检索效果。
+2. 将 `InMemorySaver` 替换为 Redis checkpointer，并增加会话 TTL。
 3. 扩充 RAG 评估集，并将通用 LLM rerank 替换为专用 rerank 模型。
 4. 后续根据业务需要新增联网搜索、工单查询等工具。
 5. 写操作工具再增加权限、审计和人工确认策略。

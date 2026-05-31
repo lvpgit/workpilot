@@ -10,6 +10,7 @@ from app.agent.nodes import (
     execute_tools_node,
     fallback_node,
     prepare_prompt_node,
+    reset_turn_node,
     retrieve_knowledge_node,
     route_after_llm,
     route_after_retrieval_decision,
@@ -20,6 +21,21 @@ from app.schemas import AgentChatRequest, KnowledgeContextItem
 
 
 class NodesTest(TestCase):
+    def test_reset_turn_node_clears_transient_state(self):
+        result = reset_turn_node({
+            "tool_rounds": 1,
+            "retrieval_error": "RuntimeError",
+            "error": "RuntimeError",
+            "knowledge_context": [KnowledgeContextItem(content="旧知识片段")],
+            "messages": [AIMessage(content="保留的历史消息")],
+        })
+
+        self.assertEqual(0, result["tool_rounds"])
+        self.assertEqual([], result["knowledge_context"])
+        self.assertIsNone(result["retrieval_error"])
+        self.assertIsNone(result["error"])
+        self.assertNotIn("messages", result)
+
     @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_uses_structured_output(self, get_llm_model):
         router_llm = Mock()
@@ -108,6 +124,23 @@ class NodesTest(TestCase):
 
         self.assertEqual("system", result["messages"][0]["role"])
         self.assertIn("现在几点？", result["messages"][1]["content"])
+
+    def test_prepare_prompt_node_only_appends_user_message_after_first_turn(self):
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-3",
+                message=" 继续说 ",
+                knowledge_context=[],
+            ),
+            "knowledge_context": [],
+            "messages": [AIMessage(content="上一轮回答")],
+        }
+
+        result = prepare_prompt_node(state)
+
+        self.assertEqual(1, len(result["messages"]))
+        self.assertEqual("user", result["messages"][0]["role"])
+        self.assertIn("继续说", result["messages"][0]["content"])
 
     @patch("app.agent.nodes.get_llm_model")
     def test_call_llm_node_binds_tools_and_returns_incremental_response(self, get_llm_model):

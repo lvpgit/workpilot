@@ -38,7 +38,7 @@ def execute_tool_call(tool_call: dict[str, Any]) -> ToolMessage:
         raise ValueError(f"不允许调用工具：{tool_name}")
 
     logger.info("执行 Agent 工具，tool=%s", tool_name)
-    result = selected_tool.invoke(arguments)
+    result = selected_tool.invoke(arguments)  #@tool装饰器，因此直接调用 invoke 方法执行工具逻辑
     return ToolMessage(
         content=json.dumps(result, ensure_ascii=False),
         tool_call_id=tool_call_id,

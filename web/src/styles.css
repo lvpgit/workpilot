@@ -435,6 +435,13 @@ button:disabled {
   margin: 0;
 }
 
+.conversation-id {
+  display: block;
+  color: #64748b;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

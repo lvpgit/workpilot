@@ -19,9 +19,11 @@ import {
 } from './api'
 
 const CURRENT_USER_STORAGE_KEY = 'workpilot.currentUser'
+const CONVERSATION_ID_STORAGE_KEY = 'workpilot.conversationId'
 
 const activeView = ref<'workspace' | 'knowledge' | 'tickets' | 'audit'>('workspace')
 const currentUser = ref<CurrentUser | null>(null)
+const conversationId = ref(readOrCreateConversationId())
 const loginForm = ref({
   username: 'admin',
   password: 'admin123'
@@ -82,6 +84,26 @@ function clearStoredCurrentUser() {
   localStorage.removeItem(CURRENT_USER_STORAGE_KEY)
 }
 
+function createConversationId() {
+  return `conversation-${crypto.randomUUID()}`
+}
+
+function readOrCreateConversationId() {
+  const storedConversationId = localStorage.getItem(CONVERSATION_ID_STORAGE_KEY)
+  if (storedConversationId) return storedConversationId
+
+  const createdConversationId = createConversationId()
+  localStorage.setItem(CONVERSATION_ID_STORAGE_KEY, createdConversationId)
+  return createdConversationId
+}
+
+function startNewConversation() {
+  conversationId.value = createConversationId()
+  localStorage.setItem(CONVERSATION_ID_STORAGE_KEY, conversationId.value)
+  agentResult.value = null
+  createdAgentTicketId.value = null
+}
+
 async function safeRun(task: () => Promise<void>) {
   loading.value = true
   error.value = ''
@@ -117,9 +139,8 @@ function submitLogin() {
 function logout() {
   clearCurrentSession()
   clearStoredCurrentUser()
+  startNewConversation()
   currentUser.value = null
-  agentResult.value = null
-  createdAgentTicketId.value = null
   tickets.value = []
   documents.value = []
   auditLogs.value = []
@@ -159,7 +180,7 @@ function runAgent() {
   if (!canRunAgent()) return
   safeRun(async () => {
     createdAgentTicketId.value = null
-    agentResult.value = await chatWithAgent(message.value)
+    agentResult.value = await chatWithAgent(conversationId.value, message.value)
     auditLogs.value = await listAuditLogs()
   })
 }
@@ -421,7 +442,13 @@ onUnmounted(() => {
 
       <section v-if="activeView === 'workspace'" class="workspace-grid">
         <div class="panel agent-panel">
-          <label for="agent-message">用户问题</label>
+          <div class="section-title">
+            <div>
+              <label for="agent-message">用户问题</label>
+              <small class="conversation-id">会话 ID：{{ conversationId }}</small>
+            </div>
+            <button class="secondary" :disabled="loading" type="button" @click="startNewConversation">新建会话</button>
+          </div>
           <textarea id="agent-message" v-model="message" rows="7" />
           <button class="primary" :disabled="loading || !canRunAgent()" @click="runAgent">运行 Agent</button>
           <p v-if="!canRunAgent()" class="permission-note">当前角色只能查看数据，不能运行 Agent。</p>

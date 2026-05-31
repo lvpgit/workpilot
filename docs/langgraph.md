@@ -22,7 +22,10 @@ FastAPI 接口调用：
 ```text
 POST /agent/chat
 -> run_agent(request)
--> agent.invoke({"request": request})
+-> agent.invoke(
+     {"request": request},
+     config={"configurable": {"thread_id": request.conversation_id}},
+   )
 -> AgentChatResponse
 ```
 
@@ -30,6 +33,7 @@ POST /agent/chat
 
 ```text
 START
+  -> reset_turn
   -> decide_retrieval
       -> 需要检索 -> retrieve_knowledge
       -> 无需检索 -> prepare_prompt
@@ -64,16 +68,20 @@ agent_builder = StateGraph(AgentState)
 创建。随后注册节点、边和条件边，最后执行：
 
 ```python
-agent = agent_builder.compile()
+    agent = agent_builder.compile(checkpointer=checkpoint_saver)
 ```
 
 Graph 结构在模块加载时编译一次。每次请求只需要调用：
 
 ```python
-response = agent.invoke({"request": request})
+response = agent.invoke(
+    {"request": request},
+    config={"configurable": {"thread_id": request.conversation_id}},
+)
 ```
 
-避免每个请求重复构建和编译图。
+避免每个请求重复构建和编译图。当前使用 `InMemorySaver` 保存会话状态，并将
+`conversation_id` 映射为 LangGraph 的 `thread_id`。
 
 ## 5. AgentState
 
@@ -99,6 +107,9 @@ ai-service/app/agent/state.py
 | `citations` | 知识库引用 URI |
 | `ticket_suggested` | 是否建议人工介入 |
 | `steps` | 前端展示的执行步骤 |
+
+其中 `messages` 会跨请求保留，作为同一会话的短期对话记忆。其余单轮状态会在每次请求开始时由
+`reset_turn_node` 重置，避免上一轮的知识片段、引用、错误或工具轮数污染下一轮。
 
 `AgentState` 使用：
 
@@ -171,7 +182,7 @@ return {"messages": [*messages, response]}
 
 否则历史消息会被 reducer 再次追加，导致重复。
 
-初始 prompt 节点可以返回完整初始消息：
+会话首轮的 prompt 节点返回 system prompt 和当前 user prompt：
 
 ```python
 return {
@@ -182,11 +193,38 @@ return {
 }
 ```
 
-因为它只执行一次，用于初始化消息历史。
+后续轮次只追加新的 user prompt，不重复添加 system prompt。
 
 ## 8. 节点职责
 
-### 8.1 decide_retrieval_node
+### 8.1 reset_turn_node
+
+职责：
+
+```text
+在每轮请求开始时重置单轮状态
+```
+
+会被保留的会话状态：
+
+```text
+messages
+```
+
+会被重置的单轮状态包括：
+
+```text
+knowledge_context
+tool_rounds
+retrieval_error
+error
+answer
+citations
+ticket_suggested
+steps
+```
+
+### 8.2 decide_retrieval_node
 
 职责：
 
@@ -207,7 +245,7 @@ class RetrievalDecision(BaseModel):
 
 - 路由模型异常时，保守降级为执行检索，避免漏掉企业内部知识问题。
 
-### 8.2 retrieve_knowledge_node
+### 8.3 retrieve_knowledge_node
 
 职责：
 
@@ -236,7 +274,7 @@ query embedding
 
 检索失败不会立即终止 Agent。模型仍然可以在无知识片段情况下回答，或者调用工具。
 
-### 8.3 prepare_prompt_node
+### 8.4 prepare_prompt_node
 
 职责：
 
@@ -244,9 +282,10 @@ query embedding
 构造 system prompt 和 user prompt
 ```
 
-它将用户问题和 `knowledge_context` 组合成消息列表，为第一次 LLM 调用提供输入。
+它将用户问题和 `knowledge_context` 组合成当前轮次的 user prompt。会话首轮额外写入 system
+prompt，后续轮次只追加新的 user prompt。
 
-### 8.4 call_llm_node
+### 8.5 call_llm_node
 
 职责：
 
@@ -274,7 +313,7 @@ return {"messages": [response], "error": None}
 
 由条件边进入 fallback。
 
-### 8.5 execute_tools_node
+### 8.6 execute_tools_node
 
 职责：
 
@@ -296,7 +335,7 @@ execute_tools -> call_llm
 
 第二次 LLM 调用会读取工具结果并生成最终文本回答。
 
-### 8.6 build_response_node
+### 8.7 build_response_node
 
 职责：
 
@@ -313,7 +352,7 @@ ticket_suggested
 steps
 ```
 
-### 8.7 fallback_node
+### 8.8 fallback_node
 
 职责：
 
@@ -372,7 +411,10 @@ agent_builder.add_edge("fallback", END)
 调用：
 
 ```python
-response = agent.invoke({"request": request})
+response = agent.invoke(
+    {"request": request},
+    config={"configurable": {"thread_id": request.conversation_id}},
+)
 ```
 
 返回的是执行结束后的完整 `AgentState`，例如：
@@ -419,9 +461,9 @@ call_llm -> execute_tools -> call_llm
 
 ## 13. 当前限制
 
-1. 每个请求仍然是独立对话，没有基于 `conversation_id` 恢复多轮消息。
-2. 工具最多执行一轮。
-3. 没有 LangGraph checkpointer，工作流状态不会跨请求持久化。
+1. 当前使用 `InMemorySaver`，只支持单进程内短期记忆；ai-service 重启后会话状态会丢失。
+2. 当前 RAG 检索仍直接使用本轮用户原始问题，多轮指代追问尚未接入 query rewrite。
+3. 工具最多执行一轮。
 4. 写操作工具尚未接入权限、审计和人工确认。
 5. 工作流步骤目前是固定文本，还没有记录真实节点轨迹。
 
@@ -430,8 +472,8 @@ call_llm -> execute_tools -> call_llm
 ### 短期
 
 1. 为状态图补充真实节点执行轨迹。
-2. 使用 `conversation_id` 接入多轮对话记忆。
-3. 增加 LangGraph checkpointer，保存会话状态。
+2. 为多轮 RAG 追问增加 query rewrite。
+3. 将 `InMemorySaver` 替换为 Redis checkpointer，并增加会话 TTL。
 4. 根据需要新增联网搜索等只读工具。
 
 ### 中期
@@ -447,4 +489,3 @@ call_llm -> execute_tools -> call_llm
 2. 增加权限感知工具调用。
 3. 增加工作流版本管理。
 4. 对复杂任务增加子图和并行节点。
-
