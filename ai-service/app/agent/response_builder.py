@@ -1,0 +1,58 @@
+from urllib.parse import urlencode
+
+from app.schemas import KnowledgeContextItem
+
+_TICKET_KEYWORDS = ["失败", "故障", "error", "failed", "异常"]
+
+
+def should_suggest_ticket(message: str) -> bool:
+    lowered = message.lower()
+    return any(keyword in lowered for keyword in _TICKET_KEYWORDS)
+
+
+def build_steps(ticket_suggested: bool) -> list[str]:
+    steps = [
+        "识别用户意图",
+        "检索企业知识库",
+        "基于知识片段或工具结果生成回答",
+        "判断是否需要人工介入",
+    ]
+    if ticket_suggested:
+        steps.append("建议转人工处理")
+    return steps
+
+
+def build_fallback_answer(knowledge_context: list[KnowledgeContextItem]) -> str:
+    if not knowledge_context:
+        return "LLM 服务暂时不可用，且当前没有检索到可用的知识片段。"
+
+    preview = knowledge_context[0].content.strip().replace("\n", " ")
+    if len(preview) > 180:
+        preview = preview[:180] + "..."
+    return (
+        "LLM 服务暂时不可用。我已经检索到相关知识片段，"
+        f"当前最相关内容为：{preview}"
+    )
+
+
+def build_citations(knowledge_context: list[KnowledgeContextItem]) -> list[str]:
+    return [format_citation(item) for item in knowledge_context]
+
+
+def format_citation(item: KnowledgeContextItem) -> str:
+    preview = item.content.strip().replace("\n", " ")
+    if len(preview) > 120:
+        preview = preview[:120] + "..."
+    query = urlencode({
+        "score": format_score(item.score),
+        "title": item.document_title or "",
+        "fileName": item.file_name or "",
+        "preview": preview,
+    })
+    return f"knowledge://document/{item.document_id}/chunk/{item.chunk_id}?{query}"
+
+
+def format_score(score: float | None) -> str:
+    if score is None:
+        return "unknown"
+    return f"{score:.4f}"

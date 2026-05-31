@@ -1,91 +1,65 @@
-import logging
-from urllib.parse import urlencode
+from langgraph.graph import END, START, StateGraph
 
-from app.agent.llm_client import answer
-from app.observability import record_llm_fallback
-from app.rag.retrieval import retrieve_knowledge
-from app.schemas import AgentChatRequest, AgentChatResponse, KnowledgeContextItem
+from app.agent.nodes import (
+    build_response_node,
+    call_llm_node,
+    decide_retrieval_node,
+    execute_tools_node,
+    fallback_node,
+    prepare_prompt_node,
+    retrieve_knowledge_node,
+    route_after_llm,
+    route_after_retrieval_decision,
+    route_after_tools,
+)
+from app.agent.state import AgentState
+from app.schemas import AgentChatRequest, AgentChatResponse
 
-logger = logging.getLogger(__name__)
+
+def build_agent():
+    """构建并编译 LangGraph Agent 工作流。"""
+    agent_builder = StateGraph(AgentState)
+    agent_builder.add_node("decide_retrieval", decide_retrieval_node)
+    agent_builder.add_node("retrieve_knowledge", retrieve_knowledge_node)
+    agent_builder.add_node("prepare_prompt", prepare_prompt_node)
+    agent_builder.add_node("call_llm", call_llm_node)
+    agent_builder.add_node("execute_tools", execute_tools_node)
+    agent_builder.add_node("build_response", build_response_node)
+    agent_builder.add_node("fallback", fallback_node)
+
+    agent_builder.add_edge(START, "decide_retrieval")
+    agent_builder.add_conditional_edges(
+        "decide_retrieval",
+        route_after_retrieval_decision,
+        ["retrieve_knowledge", "prepare_prompt"],
+    )
+    agent_builder.add_edge("retrieve_knowledge", "prepare_prompt")
+    agent_builder.add_edge("prepare_prompt", "call_llm")
+    agent_builder.add_conditional_edges(
+        "call_llm",
+        route_after_llm,
+        ["execute_tools", "build_response", "fallback"],
+    )
+    agent_builder.add_conditional_edges(
+        "execute_tools",
+        route_after_tools,
+        ["call_llm", "fallback"],
+    )
+    agent_builder.add_edge("fallback", END)
+    agent_builder.add_edge("build_response", END)
+    return agent_builder.compile()
+
+
+agent = build_agent()
 
 
 def run_agent(request: AgentChatRequest) -> AgentChatResponse:
-    """Temporary deterministic workflow before real LangGraph nodes are wired."""
-    lowered = request.message.lower()
-    ticket_suggested = any(keyword in lowered for keyword in ["失败", "故障", "error", "failed", "异常"])
-    knowledge_context = get_knowledge_context(request)
-
-    steps = [
-        "识别用户意图",
-        "检索企业知识库",
-        "基于知识片段或工具结果生成回答",
-        "判断是否需要人工介入",
-    ]
-
-    if ticket_suggested:
-        steps.append("建议转人工处理")
-
-    generated_answer = generate_answer(request.message, knowledge_context)
-    citations = [
-        format_citation(item)
-        for item in knowledge_context
-    ]
-
+    """执行 LangGraph Agent 工作流。"""
+    response = agent.invoke({"request": request})  # 返回的是自定义的state
     return AgentChatResponse(
         conversation_id=request.conversation_id,
-        answer=generated_answer,
-        steps=steps,
-        citations=citations,
-        ticket_suggested=ticket_suggested,
+        answer=response["answer"],
+        steps=response["steps"],
+        citations=response["citations"],
+        ticket_suggested=response["ticket_suggested"],
     )
-
-
-def format_score(score: float | None) -> str:
-    if score is None:
-        return "unknown"
-    return f"{score:.4f}"
-
-
-def get_knowledge_context(request: AgentChatRequest) -> list[KnowledgeContextItem]:
-    # 后端携带优先使用后端的知识上下文
-    if request.knowledge_context:
-        return request.knowledge_context
-    # 没有携带时自己检索
-    try:
-        logger.info("ai-service 自动检索知识上下文")
-        return retrieve_knowledge(request.message)
-    except Exception as error:
-        logger.exception("ai-service 知识库检索失败，本次对话不携带知识上下文，异常类型=%s", type(error).__name__)
-        return []
-
-
-def generate_answer(message: str, knowledge_context: list[KnowledgeContextItem]) -> str:
-    try:
-        return answer(message, knowledge_context)
-    except Exception as error:
-        record_llm_fallback()
-        logger.exception("LLM 调用失败，使用回退回答，异常类型=%s", type(error).__name__)
-        if not knowledge_context:
-            return "LLM 服务暂时不可用，且当前没有检索到可用的知识片段。"
-
-        top_context = knowledge_context[0]
-        preview = top_context.content.strip().replace("\n", " ")
-        if len(preview) > 180:
-            preview = preview[:180] + "..."
-        return (
-            "LLM 服务暂时不可用。我已经检索到相关知识片段，"
-            f"当前最相关内容为：{preview}"
-        )
-
-
-def format_citation(item) -> str:
-    preview = item.content.strip().replace("\n", " ")
-    if len(preview) > 120:
-        preview = preview[:120] + "..."
-    query = urlencode({
-        "score": format_score(item.score),
-        "title": item.document_title or "",
-        "fileName": item.file_name or "",
-        "preview": preview,
-    })
-    return f"knowledge://document/{item.document_id}/chunk/{item.chunk_id}?{query}"

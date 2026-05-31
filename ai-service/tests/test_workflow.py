@@ -1,7 +1,10 @@
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+from langchain_core.messages import AIMessage, ToolMessage
 
 from app.agent.workflow import run_agent
+from app.config import config
 from app.observability import get_llm_fallback_count
 from app.schemas import AgentChatRequest, KnowledgeContextItem
 
@@ -23,16 +26,38 @@ class WorkflowTest(TestCase):
             knowledge_context=[self.context],
         )
 
-    @patch("app.agent.workflow.answer", return_value="请先检查支付网关超时日志。")
-    def test_run_agent_uses_llm_answer_when_knowledge_exists(self, _):
+    def create_model(self, *responses, should_retrieve=True):
+        model = Mock()
+        router_llm = Mock()
+        router_llm.invoke.return_value = Mock(
+            should_retrieve=should_retrieve,
+            reason="测试路由结果",
+        )
+        bound_model = Mock()
+        bound_model.invoke.side_effect = responses
+        model.with_structured_output.return_value = router_llm
+        model.bind_tools.return_value = bound_model
+        return model, bound_model
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_uses_llm_answer_when_knowledge_exists(self, get_llm_model):
+        model, _ = self.create_model(AIMessage(content="请先检查支付网关超时日志。"))
+        get_llm_model.return_value = model
+
         response = run_agent(self.request)
 
         self.assertEqual("请先检查支付网关超时日志。", response.answer)
         self.assertTrue(response.citations[0].startswith("knowledge://document/1/chunk/2?"))
 
-    @patch("app.agent.workflow.answer", return_value="请先检查支付网关超时日志。")
-    @patch("app.agent.workflow.retrieve_knowledge")
-    def test_run_agent_retrieves_knowledge_when_context_is_not_provided(self, retrieve_knowledge, _):
+    @patch("app.agent.nodes.retrieve_knowledge")
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_retrieves_knowledge_when_context_is_not_provided(
+        self,
+        get_llm_model,
+        retrieve_knowledge,
+    ):
+        model, _ = self.create_model(AIMessage(content="请先检查支付网关超时日志。"))
+        get_llm_model.return_value = model
         retrieve_knowledge.return_value = [self.context]
 
         response = run_agent(AgentChatRequest(
@@ -41,12 +66,14 @@ class WorkflowTest(TestCase):
             knowledge_context=[],
         ))
 
-        retrieve_knowledge.assert_called_once_with("支付失败怎么处理？")
+        retrieve_knowledge.assert_called_once_with("支付失败怎么处理？", config.rag_top_k)
         self.assertEqual("请先检查支付网关超时日志。", response.answer)
 
-    @patch("app.agent.workflow.answer", side_effect=RuntimeError("模拟异常"))
-    def test_run_agent_falls_back_when_llm_fails(self, _):
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_falls_back_when_llm_fails(self, get_llm_model):
         fallback_count_before = get_llm_fallback_count()
+        model, _ = self.create_model(RuntimeError("模拟异常"))
+        get_llm_model.return_value = model
 
         response = run_agent(self.request)
 
@@ -54,27 +81,77 @@ class WorkflowTest(TestCase):
         self.assertIn("检查支付网关超时日志。", response.answer)
         self.assertEqual(fallback_count_before + 1, get_llm_fallback_count())
 
-    @patch("app.agent.workflow.answer", return_value="当前知识库中没有足够信息。")
-    @patch("app.agent.workflow.retrieve_knowledge", return_value=[])
-    def test_run_agent_still_invokes_llm_when_no_knowledge_exists(self, _, answer):
+    @patch("app.agent.nodes.retrieve_knowledge", return_value=[])
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_still_invokes_llm_when_no_knowledge_exists(
+        self,
+        get_llm_model,
+        _,
+    ):
+        model, bound_model = self.create_model(AIMessage(content="当前知识库中没有足够信息。"))
+        get_llm_model.return_value = model
+
         response = run_agent(AgentChatRequest(
-            conversation_id="conv-2",
+            conversation_id="conv-3",
             message="你好",
             knowledge_context=[],
         ))
 
-        answer.assert_called_once_with("你好", [])
+        bound_model.invoke.assert_called_once()
         self.assertEqual("当前知识库中没有足够信息。", response.answer)
         self.assertEqual([], response.citations)
 
-    @patch("app.agent.workflow.answer", side_effect=RuntimeError("模拟异常"))
-    @patch("app.agent.workflow.retrieve_knowledge", return_value=[])
-    def test_run_agent_falls_back_safely_when_llm_fails_without_knowledge(self, _, __):
+    @patch("app.agent.nodes.retrieve_knowledge", side_effect=RuntimeError("模拟检索异常"))
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_continues_when_retrieval_fails(
+        self,
+        get_llm_model,
+        _,
+    ):
+        model, _ = self.create_model(AIMessage(content="当前无法检索知识库。"))
+        get_llm_model.return_value = model
+
         response = run_agent(AgentChatRequest(
-            conversation_id="conv-3",
+            conversation_id="conv-4",
+            message="你好",
+            knowledge_context=[],
+        ))
+
+        self.assertEqual("当前无法检索知识库。", response.answer)
+        self.assertEqual([], response.citations)
+
+    @patch("app.agent.nodes.execute_tool_calls")
+    @patch("app.agent.nodes.retrieve_knowledge", return_value=[])
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_executes_tool_and_calls_llm_again(
+        self,
+        get_llm_model,
+        _,
+        execute_tool_calls,
+    ):
+        tool_calls = [{
+            "name": "get_current_time",
+            "args": {"timezone": "Asia/Shanghai"},
+            "id": "call-1",
+            "type": "tool_call",
+        }]
+        model, bound_model = self.create_model(
+            AIMessage(content="", tool_calls=tool_calls),
+            AIMessage(content="当前北京时间为 16:00。"),
+            should_retrieve=False,
+        )
+        get_llm_model.return_value = model
+        execute_tool_calls.return_value = [
+            ToolMessage(content='"2026-05-31T16:00:00+08:00"', tool_call_id="call-1"),
+        ]
+
+        response = run_agent(AgentChatRequest(
+            conversation_id="conv-5",
             message="现在北京几点？",
             knowledge_context=[],
         ))
 
-        self.assertEqual("LLM 服务暂时不可用，且当前没有检索到可用的知识片段。", response.answer)
-        self.assertEqual([], response.citations)
+        self.assertEqual(0, _.call_count)
+        execute_tool_calls.assert_called_once_with(tool_calls)
+        self.assertEqual(2, bound_model.invoke.call_count)
+        self.assertEqual("当前北京时间为 16:00。", response.answer)
