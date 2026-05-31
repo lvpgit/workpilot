@@ -24,6 +24,9 @@ class Config(BaseSettings):
     
     rag_top_k: int = 5
     rag_score_threshold: float = 0.65
+    rag_rerank_enabled: bool = True
+    rag_rerank_top_n: int = 3
+    rag_rerank_score_threshold: float = 0.5
     log_level: str = "INFO"
 
 

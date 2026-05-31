@@ -1,0 +1,102 @@
+[
+  {
+    "query": "员工连续输错五次密码后，账号会锁定多久？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+  },
+  {
+    "query": "临时权限最长可以申请多少天？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+  },
+  {
+    "query": "在公司网络外访问工作台需要先做什么？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+  },
+  {
+    "query": "用户已经扣款，但是订单状态仍然是未支付，应该怎么排查？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["支付失败排查与应急处理手册.md"]
+  },
+  {
+    "query": "五分钟内支付失败率超过百分之十，需要升级故障吗？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["支付失败排查与应急处理手册.md"]
+  },
+  {
+    "query": "发现批量重复扣款后，第一步应该怎么处理？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["支付失败排查与应急处理手册.md"]
+  },
+  {
+    "query": "退款已经超过二十四小时还是处理中，应该怎么办？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["订单退款与售后处理规范.md"]
+  },
+  {
+    "query": "单笔退款金额超过两万元，需要谁复核？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["订单退款与售后处理规范.md"]
+  },
+  {
+    "query": "部分退款时优惠券和满减金额由客服手工计算吗？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["订单退款与售后处理规范.md"]
+  },
+  {
+    "query": "一级生产故障要求值班人员在几分钟内响应？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"]
+  },
+  {
+    "query": "二级故障多久同步一次处理进度？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"]
+  },
+  {
+    "query": "生产故障恢复以后是不是就可以直接关闭工单？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"]
+  },
+  {
+    "query": "电子普通发票一般多久可以发送到申请邮箱？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["发票申请与财务报销操作说明.md"]
+  },
+  {
+    "query": "员工报销需要在费用发生后多少天内提交？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["发票申请与财务报销操作说明.md"]
+  },
+  {
+    "query": "已经开具的发票信息填写错误，应该如何处理？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["发票申请与财务报销操作说明.md"]
+  },
+  {
+    "query": "你好，请介绍一下你自己。",
+    "shouldRetrieve": false,
+    "expectedDocuments": []
+  },
+  {
+    "query": "现在北京几点？",
+    "shouldRetrieve": false,
+    "expectedDocuments": []
+  },
+  {
+    "query": "今天上海天气怎么样？",
+    "shouldRetrieve": false,
+    "expectedDocuments": []
+  },
+  {
+    "query": "请解释一下 Python 装饰器是什么。",
+    "shouldRetrieve": false,
+    "expectedDocuments": []
+  },
+  {
+    "query": "公司的会议室预订规则是什么？",
+    "shouldRetrieve": true,
+    "expectedDocuments": []
+  }
+]

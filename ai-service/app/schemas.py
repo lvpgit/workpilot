@@ -10,6 +10,7 @@ class KnowledgeContextItem(BaseModel):
     content: str
     char_count: int | None = None
     score: float | None = None
+    rerank_score: float | None = None
 
 
 class AgentChatRequest(BaseModel):

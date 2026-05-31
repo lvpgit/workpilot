@@ -1,0 +1,1352 @@
+{
+  "summary": {
+    "totalCases": 20,
+    "routeCorrectCases": 20,
+    "routeAccuracy": 1.0,
+    "expectedDocumentCases": 15,
+    "rawExpectedDocumentHitCases": 15,
+    "rawExpectedDocumentHitRate": 1.0,
+    "filteredExpectedDocumentHitCases": 12,
+    "filteredExpectedDocumentHitRate": 0.8,
+    "finalExpectedDocumentHitCases": 14,
+    "finalExpectedDocumentHitRate": 0.9333,
+    "falseRetrievalCases": 0,
+    "retrievedButNoResultCases": 3,
+    "retrievedButNoRawResultCases": 0,
+    "filteredOutAllResultCases": 3,
+    "rerankedButNoResultCases": 1,
+    "ragTopK": 5,
+    "ragScoreThreshold": 0.5,
+    "ragRerankEnabled": true,
+    "ragRerankTopN": 3,
+    "ragRerankScoreThreshold": 0.5
+  },
+  "results": [
+    {
+      "query": "员工连续输错五次密码后，账号会锁定多久？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "账号锁定时间属于企业内部的安全策略，需查询企业制度或操作手册获取准确信息。",
+      "expected_documents": [
+        "企业账号登录与权限申请指南.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.5367172,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.43198144,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "sample-knowledge-login-issues",
+          "fileName": "sample-knowledge-login-issues.txt",
+          "chunkId": 8,
+          "chunkIndex": 0,
+          "score": 0.42464173,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.35450155,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.35268024,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.5367172,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.43198144,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "临时权限最长可以申请多少天？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "临时权限申请的最长天数属于企业内部权限管理制度，需要查阅企业内部相关规定或操作手册才能准确回答。",
+      "expected_documents": [
+        "企业账号登录与权限申请指南.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.42995727,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.36718953,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.2524552,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "sample-knowledge-login-issues",
+          "fileName": "sample-knowledge-login-issues.txt",
+          "chunkId": 8,
+          "chunkIndex": 0,
+          "score": 0.2462307,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.21302833,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [],
+      "finalHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.42995727,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.36718953,
+          "rerankScore": 0.9
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": false,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "在公司网络外访问工作台需要先做什么？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "访问工作台涉及公司内部网络安全和访问流程，需要查阅公司内部制度和流程文档以提供准确指导。",
+      "expected_documents": [
+        "企业账号登录与权限申请指南.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.5268485,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.47273824,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "sample-knowledge-login-issues",
+          "fileName": "sample-knowledge-login-issues.txt",
+          "chunkId": 8,
+          "chunkIndex": 0,
+          "score": 0.3839857,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.3218239,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.28345045,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.5268485,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.5268485,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "用户已经扣款，但是订单状态仍然是未支付，应该怎么排查？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "排查订单状态和支付状态不一致的问题，需要根据企业内部的订单处理流程和支付系统操作手册来判断原因。",
+      "expected_documents": [
+        "支付失败排查与应急处理手册.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.6206762,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.5543115,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.5272628,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.49748647,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.4158498,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.6206762,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.5543115,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.5272628,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.6206762,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.5543115,
+          "rerankScore": 0.8
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "五分钟内支付失败率超过百分之十，需要升级故障吗？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "该问题涉及企业业务规则和故障升级的内部判断标准，需要查询企业内部制度或操作手册以确定是否需要升级故障。",
+      "expected_documents": [
+        "支付失败排查与应急处理手册.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.6265277,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.5237884,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.4918645,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.4608763,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.45891485,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.6265277,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.5237884,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.6265277,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.5237884,
+          "rerankScore": 0.9
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "发现批量重复扣款后，第一步应该怎么处理？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "该问题涉及企业内部的操作流程和处理步骤，需查阅企业内部制度或操作手册才能准确回答。",
+      "expected_documents": [
+        "支付失败排查与应急处理手册.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.5546476,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.51903903,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.49446017,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.46597704,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.443293,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.5546476,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.51903903,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.51903903,
+          "rerankScore": 0.95
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.49446017,
+          "rerankScore": 0.95
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "退款已经超过二十四小时还是处理中，应该怎么办？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "退款处理流程通常属于企业内部流程，需要参考企业内部制度或操作手册来给出准确的指导。",
+      "expected_documents": [
+        "订单退款与售后处理规范.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.5404433,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.5024226,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.49874026,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.45495164,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.4031641,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.5404433,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.5024226,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.5404433,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.5024226,
+          "rerankScore": 0.8
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "单笔退款金额超过两万元，需要谁复核？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "该问题涉及企业内部的退款复核流程，需要参考内部制度或业务规则文档才能准确回答。",
+      "expected_documents": [
+        "订单退款与售后处理规范.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.546188,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.50871193,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.5014298,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.49435276,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.4860661,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.546188,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.50871193,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.5014298,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.50871193,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "部分退款时优惠券和满减金额由客服手工计算吗？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "部分退款时涉及优惠券和满减金额的具体计算方法通常基于企业内部操作流程和业务规则，需要查询企业内部知识库以确保准确性。",
+      "expected_documents": [
+        "订单退款与售后处理规范.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.5424706,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.47698432,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.45672667,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.43935934,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.36285263,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.5424706,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.5424706,
+          "rerankScore": 0.9
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "一级生产故障要求值班人员在几分钟内响应？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "该问题涉及企业内部关于生产故障响应的具体制度或流程，需要检索企业内部知识库中的相关规定以提供准确答案。",
+      "expected_documents": [
+        "生产系统故障分级与值班响应制度.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.66651607,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.609028,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.49245554,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.40180787,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "工单文档",
+          "fileName": "sample-knowledge-ticket-flow.md",
+          "chunkId": 9,
+          "chunkIndex": 0,
+          "score": 0.34516072,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.66651607,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.609028,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.66651607,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "二级故障多久同步一次处理进度？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "二级故障处理进度的同步频率通常属于企业内部故障处理流程，需要查阅企业内部制度或操作手册才能准确回答。",
+      "expected_documents": [
+        "生产系统故障分级与值班响应制度.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.63419783,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.5386683,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.51239526,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.3743547,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.36592883,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.63419783,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.5386683,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.51239526,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.63419783,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.5386683,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "生产故障恢复以后是不是就可以直接关闭工单？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "涉及企业内部工单处理流程，需要查阅内部制度或操作流程才能准确回答。",
+      "expected_documents": [
+        "生产系统故障分级与值班响应制度.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "工单文档",
+          "fileName": "sample-knowledge-ticket-flow.md",
+          "chunkId": 9,
+          "chunkIndex": 0,
+          "score": 0.503296,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 17,
+          "chunkIndex": 1,
+          "score": 0.48429036,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 16,
+          "chunkIndex": 0,
+          "score": 0.48220146,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.4085424,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.37674335,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "工单文档",
+          "fileName": "sample-knowledge-ticket-flow.md",
+          "chunkId": 9,
+          "chunkIndex": 0,
+          "score": 0.503296,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "工单文档",
+          "fileName": "sample-knowledge-ticket-flow.md",
+          "chunkId": 9,
+          "chunkIndex": 0,
+          "score": 0.503296,
+          "rerankScore": 0.95
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": false,
+      "finalExpectedDocumentHit": false
+    },
+    {
+      "query": "电子普通发票一般多久可以发送到申请邮箱？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "用户询问的电子普通发票发送时间属于企业内部业务流程信息，需要检索企业内部知识库获取准确答复。",
+      "expected_documents": [
+        "发票申请与财务报销操作说明.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.4647855,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.43548197,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.34004512,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.28828156,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.28429386,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [],
+      "finalHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.4647855,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": false,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "员工报销需要在费用发生后多少天内提交？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "报销时间要求通常属于企业内部制度或流程，需要检索企业内部制度文档以给出准确回答。",
+      "expected_documents": [
+        "发票申请与财务报销操作说明.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.5200078,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.49740022,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.3907094,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.38274205,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.36517078,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.5200078,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.5200078,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "已经开具的发票信息填写错误，应该如何处理？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "涉及企业内部关于发票信息更正的具体流程和操作规范，需要查阅企业内部制度或操作手册才能准确回答。",
+      "expected_documents": [
+        "发票申请与财务报销操作说明.md"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.54397917,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.49013996,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 18,
+          "chunkIndex": 0,
+          "score": 0.45674264,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 19,
+          "chunkIndex": 1,
+          "score": 0.44693878,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 11,
+          "chunkIndex": 1,
+          "score": 0.43689084,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.54397917,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.49013996,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true
+    },
+    {
+      "query": "你好，请介绍一下你自己。",
+      "expected_should_retrieve": false,
+      "actual_should_retrieve": false,
+      "retrieval_reason": "用户问候和个人介绍，不涉及企业内部知识库内容",
+      "expected_documents": [],
+      "rawHits": [],
+      "vectorFilteredHits": [],
+      "finalHits": [],
+      "rawExpectedDocumentHit": null,
+      "vectorFilteredExpectedDocumentHit": null,
+      "finalExpectedDocumentHit": null
+    },
+    {
+      "query": "现在北京几点？",
+      "expected_should_retrieve": false,
+      "actual_should_retrieve": false,
+      "retrieval_reason": "当前问题属于实时信息查询，应通过专用工具获取，与企业内部知识无关。",
+      "expected_documents": [],
+      "rawHits": [],
+      "vectorFilteredHits": [],
+      "finalHits": [],
+      "rawExpectedDocumentHit": null,
+      "vectorFilteredExpectedDocumentHit": null,
+      "finalExpectedDocumentHit": null
+    },
+    {
+      "query": "今天上海天气怎么样？",
+      "expected_should_retrieve": false,
+      "actual_should_retrieve": false,
+      "retrieval_reason": "上海天气属于实时信息，应通过专用工具获取，不需要检索企业内部知识库。",
+      "expected_documents": [],
+      "rawHits": [],
+      "vectorFilteredHits": [],
+      "finalHits": [],
+      "rawExpectedDocumentHit": null,
+      "vectorFilteredExpectedDocumentHit": null,
+      "finalExpectedDocumentHit": null
+    },
+    {
+      "query": "请解释一下 Python 装饰器是什么。",
+      "expected_should_retrieve": false,
+      "actual_should_retrieve": false,
+      "retrieval_reason": "Python 装饰器是通用编程知识，不属于企业内部知识库内容，且无需企业文档即可准确回答。",
+      "expected_documents": [],
+      "rawHits": [],
+      "vectorFilteredHits": [],
+      "finalHits": [],
+      "rawExpectedDocumentHit": null,
+      "vectorFilteredExpectedDocumentHit": null,
+      "finalExpectedDocumentHit": null
+    },
+    {
+      "query": "公司的会议室预订规则是什么？",
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "会议室预订规则属于企业内部制度流程信息，需要检索企业内部知识库以获取准确内容。",
+      "expected_documents": [],
+      "rawHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 13,
+          "chunkIndex": 1,
+          "score": 0.33451435,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 12,
+          "chunkIndex": 0,
+          "score": 0.3241129,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 10,
+          "chunkIndex": 0,
+          "score": 0.3159078,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 14,
+          "chunkIndex": 0,
+          "score": 0.3143283,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 15,
+          "chunkIndex": 1,
+          "score": 0.29469475,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [],
+      "finalHits": [],
+      "rawExpectedDocumentHit": null,
+      "vectorFilteredExpectedDocumentHit": null,
+      "finalExpectedDocumentHit": null
+    }
+  ]
+}

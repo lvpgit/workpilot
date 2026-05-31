@@ -20,7 +20,7 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前阶段 Agent 还是 MVP mock 版本，主要用于跑通调用链路。后续会接入 LangGraph、RAG、工具调用和人工确认节点。
+当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用和 rerank。后续重点是多轮对话记忆、状态持久化和受控写操作工具。
 
 ### 知识库
 
@@ -238,6 +238,11 @@ infra/mysql/init/001_schema.sql
 - ai-service `/health` 已暴露 Qdrant URL、collection 和 RAG topK
 - Agent 已支持 LangChain 原生工具调用：当前提供 `get_current_time`，并通过白名单执行器限制可调用工具；无知识命中时仍会进入 LLM 工具选择；时间工具已完成真实联调
 - 新增 `docs/langchain-tool-calling.md`，记录当前手写工具调用循环的底层原理和后续演进方向
+- Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
+- AI 服务已增加结构化 LLM 检索路由，无关问题会跳过 Qdrant
+- AI 服务已增加向量相似度阈值过滤和基于现有 LLM 的结构化 rerank
+- 新增 RAG 离线评估集和评估脚本，接入 rerank 后最终目标文档命中率为 `93.33%`
+- 新增 `docs/rag.md` 和 `docs/langgraph.md`
 - 后端统一异常响应
 - 参数校验错误格式化
 - 前端展示后端错误信息
@@ -261,11 +266,14 @@ infra/mysql/init/001_schema.sql
 
 ### 1. RAG 能力
 
-- 评估索引能力、rerank、prompt 拼装进一步迁移到 `ai-service`
+- 扩充 RAG 离线评估集
+- 将通用 LLM rerank 替换为专用 rerank 模型
+- 根据评估结果增加 metadata filter、混合检索和 context compression
 
 ### 2. Agent 工具调用
 
-- 使用 LangGraph 重构 Agent 工作流节点和条件边
+- 基于 `conversation_id` 增加多轮对话记忆
+- 评估 LangGraph checkpointer 持久化会话状态
 - 根据业务需要增加联网搜索、工单查询等工具
 - 为写操作工具增加权限、审计和人工确认
 - LangGraph 多节点工作流

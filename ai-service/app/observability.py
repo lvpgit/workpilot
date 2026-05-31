@@ -29,4 +29,7 @@ def build_health_status() -> dict[str, str | bool | int]:
         "qdrantCollection": config.qdrant_collection,
         "ragTopK": config.rag_top_k,
         "ragScoreThreshold": config.rag_score_threshold,
+        "ragRerankEnabled": config.rag_rerank_enabled,
+        "ragRerankTopN": config.rag_rerank_top_n,
+        "ragRerankScoreThreshold": config.rag_rerank_score_threshold,
     }

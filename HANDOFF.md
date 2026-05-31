@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-05-28
+更新时间：2026-05-31
 
 ## 当前项目位置
 
@@ -184,6 +184,26 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 工具调用不再依赖知识库命中：无知识片段时仍会调用 LLM，让模型有机会选择工具
   - 已使用“现在北京几点？”完成真实联调，`get_current_time` 可以正常触发
   - 新增 `docs/langchain-tool-calling.md`，记录手写工具调用循环的底层原理和 `create_agent` 的区别
+- LangGraph Agent 工作流：
+  - 新增 `AgentState`、节点函数和 `StateGraph` 编排
+  - Graph 在服务启动时编译一次，请求时通过 `agent.invoke(...)` 执行
+  - 当前节点：检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建、fallback
+  - 使用条件边处理是否检索知识库、是否执行工具和异常降级
+  - `messages` 使用 `add_messages` reducer，节点只返回新增消息
+  - 已完成前端、后端和 ai-service 联调
+- RAG 检索质量控制：
+  - 新增结构化 LLM 检索路由，无关问题会跳过知识库
+  - backend 已携带知识片段时直接复用，不再重复查询 Qdrant
+  - 新增向量相似度阈值过滤
+  - 新增基于现有 LLM 的结构化 rerank，对 Qdrant 原始 TopK 候选精排
+  - rerank 失败时降级为向量阈值过滤结果
+  - `/health` 已暴露 RAG threshold 和 rerank 配置
+- RAG 离线评估：
+  - 新增 `ai-service/evaluation/rag_cases.json`
+  - 新增 `ai-service/evaluation/evaluate_rag.py`
+  - 当前评估集包含 20 条问题
+  - 接入 rerank 后：路由准确率 `100%`，原始召回命中率 `100%`，向量阈值过滤后命中率 `80%`，最终命中率 `93.33%`
+  - 新增 `docs/rag.md` 和 `docs/langgraph.md`
 
 ## 重要入口
 
@@ -211,6 +231,18 @@ docs/api-contract.md
 
 ```text
 docs/langchain-tool-calling.md
+```
+
+### RAG 检索链路与演进记录
+
+```text
+docs/rag.md
+```
+
+### LangGraph 工作流编排原理
+
+```text
+docs/langgraph.md
 ```
 
 ### 数据库初始化脚本
@@ -246,7 +278,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：使用 LangGraph 重构 Agent 工作流编排。
+下一步建议做：完善多轮对话记忆和 Agent 状态持久化。
 
 目标：
 
@@ -256,9 +288,9 @@ npm run build
 
 建议实现顺序：
 
-1. 将当前 workflow 拆分为检索、LLM 调用、工具执行、响应组装节点。
-2. 使用条件边处理“是否需要工具调用”。
-3. 保留当前最多一轮工具调用限制，避免工作流循环失控。
+1. 使用 `conversation_id` 管理多轮消息。
+2. 评估 LangGraph checkpointer，保存会话状态。
+3. 扩充 RAG 评估集，并将通用 LLM rerank 替换为专用 rerank 模型。
 4. 后续根据业务需要新增联网搜索、工单查询等工具。
 5. 写操作工具再增加权限、审计和人工确认策略。
 
@@ -267,7 +299,7 @@ npm run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md 和 PROJECT_OVERVIEW.md，然后继续做真实 embedding 接入方案。
+请先阅读 HANDOFF.md、docs/rag.md 和 docs/langgraph.md，然后继续做多轮对话记忆方案。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。

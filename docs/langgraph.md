@@ -1,0 +1,450 @@
+# LangGraph 工作流编排原理
+
+## 1. 文档目的
+
+本文档记录 WorkPilot 当前 LangGraph 工作流、核心概念、状态更新机制、节点和边的职责，以及后续扩展方向。
+
+LangGraph 用于将 Agent 的执行过程建模为状态图。它不是新的大模型，而是一个 Agent Runtime 编排框架：每个节点负责完成一个局部任务，节点之间通过边连接，整个图围绕共享状态逐步执行。
+
+## 2. 当前入口
+
+主要文件：
+
+```text
+ai-service/app/agent/state.py
+ai-service/app/agent/nodes.py
+ai-service/app/agent/workflow.py
+ai-service/app/agent/tool_executor.py
+```
+
+FastAPI 接口调用：
+
+```text
+POST /agent/chat
+-> run_agent(request)
+-> agent.invoke({"request": request})
+-> AgentChatResponse
+```
+
+## 3. 当前工作流
+
+```text
+START
+  -> decide_retrieval
+      -> 需要检索 -> retrieve_knowledge
+      -> 无需检索 -> prepare_prompt
+  -> prepare_prompt
+  -> call_llm
+      -> 普通文本回答 -> build_response -> END
+      -> tool_calls -> execute_tools
+      -> 调用异常或空回答 -> fallback -> END
+  -> execute_tools
+      -> 执行成功 -> call_llm
+      -> 执行失败 -> fallback -> END
+```
+
+后端已经携带 `knowledge_context` 时：
+
+```text
+decide_retrieval
+-> 将 knowledge_context 写入 AgentState
+-> prepare_prompt
+```
+
+不会再次调用 Qdrant。
+
+## 4. StateGraph
+
+工作流通过：
+
+```python
+agent_builder = StateGraph(AgentState)
+```
+
+创建。随后注册节点、边和条件边，最后执行：
+
+```python
+agent = agent_builder.compile()
+```
+
+Graph 结构在模块加载时编译一次。每次请求只需要调用：
+
+```python
+response = agent.invoke({"request": request})
+```
+
+避免每个请求重复构建和编译图。
+
+## 5. AgentState
+
+当前状态定义位于：
+
+```text
+ai-service/app/agent/state.py
+```
+
+核心字段：
+
+| 字段 | 含义 |
+|---|---|
+| `request` | 初始聊天请求，包含 `conversation_id`、问题和可选知识片段 |
+| `should_retrieve` | 是否需要执行知识库检索 |
+| `retrieval_reason` | 检索路由的判断原因 |
+| `knowledge_context` | 提供给回答 LLM 的知识片段 |
+| `messages` | LLM 对话消息列表 |
+| `tool_rounds` | 已执行工具轮数 |
+| `retrieval_error` | 可容忍的知识库检索异常 |
+| `error` | 需要进入 fallback 的 LLM 或工具执行异常 |
+| `answer` | 最终回答文本 |
+| `citations` | 知识库引用 URI |
+| `ticket_suggested` | 是否建议人工介入 |
+| `steps` | 前端展示的执行步骤 |
+
+`AgentState` 使用：
+
+```python
+class AgentState(TypedDict, total=False):
+```
+
+表示多数状态字段是执行过程中逐步补充的。只有：
+
+```python
+request: Required[AgentChatRequest]
+```
+
+是初始必填字段。
+
+## 6. 状态更新机制
+
+节点不需要返回完整状态，只返回局部更新：
+
+```python
+return {
+    "should_retrieve": True,
+    "retrieval_reason": "需要查询企业制度",
+}
+```
+
+LangGraph 会将节点返回值合并到当前共享状态中。
+
+普通字段默认采用覆盖语义：
+
+```python
+return {"error": None}
+```
+
+会覆盖旧的 `error`。
+
+读取尚未保证存在的字段时，应使用默认值：
+
+```python
+state.get("tool_rounds", 0)
+```
+
+而不是直接：
+
+```python
+state["tool_rounds"]
+```
+
+## 7. messages reducer
+
+消息字段使用：
+
+```python
+messages: Annotated[list[AnyMessage], add_messages]
+```
+
+`add_messages` 是 LangGraph 提供的消息 reducer。它会将节点返回的新消息追加到历史消息中，并按消息 ID 处理更新。
+
+因此 `call_llm_node` 应只返回增量消息：
+
+```python
+return {"messages": [response]}
+```
+
+不能返回：
+
+```python
+return {"messages": [*messages, response]}
+```
+
+否则历史消息会被 reducer 再次追加，导致重复。
+
+初始 prompt 节点可以返回完整初始消息：
+
+```python
+return {
+    "messages": [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": "..."},
+    ]
+}
+```
+
+因为它只执行一次，用于初始化消息历史。
+
+## 8. 节点职责
+
+### 8.1 decide_retrieval_node
+
+职责：
+
+```text
+判断当前问题是否需要检索企业知识库
+```
+
+实现要点：
+
+- backend 已携带知识片段时，直接写入 `knowledge_context` 并跳过检索。
+- 其他情况使用结构化 LLM 输出：
+
+```python
+class RetrievalDecision(BaseModel):
+    should_retrieve: bool
+    reason: str
+```
+
+- 路由模型异常时，保守降级为执行检索，避免漏掉企业内部知识问题。
+
+### 8.2 retrieve_knowledge_node
+
+职责：
+
+```text
+执行 RAG 检索，写入 knowledge_context
+```
+
+检索链路：
+
+```text
+query embedding
+-> Qdrant TopK
+-> 向量阈值过滤
+-> LLM rerank
+-> final_results
+```
+
+检索失败时写入：
+
+```python
+{
+    "knowledge_context": [],
+    "retrieval_error": "RuntimeError",
+}
+```
+
+检索失败不会立即终止 Agent。模型仍然可以在无知识片段情况下回答，或者调用工具。
+
+### 8.3 prepare_prompt_node
+
+职责：
+
+```text
+构造 system prompt 和 user prompt
+```
+
+它将用户问题和 `knowledge_context` 组合成消息列表，为第一次 LLM 调用提供输入。
+
+### 8.4 call_llm_node
+
+职责：
+
+```text
+调用绑定工具后的 LLM
+```
+
+核心逻辑：
+
+```python
+llm_with_tools = get_llm_model().bind_tools(list_tools())
+response = llm_with_tools.invoke(messages)
+return {"messages": [response], "error": None}
+```
+
+如果模型直接返回文本，后续进入 `build_response`。
+
+如果模型返回 `tool_calls`，后续进入 `execute_tools`。
+
+调用失败时只写入：
+
+```python
+{"error": "RuntimeError"}
+```
+
+由条件边进入 fallback。
+
+### 8.5 execute_tools_node
+
+职责：
+
+```text
+执行 LLM 请求的白名单工具，并将 ToolMessage 追加到消息列表
+```
+
+当前最多执行一轮工具调用：
+
+```python
+MAX_TOOL_ROUNDS = 1
+```
+
+工具执行成功后：
+
+```text
+execute_tools -> call_llm
+```
+
+第二次 LLM 调用会读取工具结果并生成最终文本回答。
+
+### 8.6 build_response_node
+
+职责：
+
+```text
+将最终 LLM 文本转换为 AgentChatResponse 需要的字段
+```
+
+包括：
+
+```text
+answer
+citations
+ticket_suggested
+steps
+```
+
+### 8.7 fallback_node
+
+职责：
+
+```text
+在 LLM 或工具执行失败时返回可用的降级响应
+```
+
+如果存在知识片段，回退响应会包含最相关片段预览。如果没有知识片段，则明确说明 LLM 服务不可用且没有可用知识片段。
+
+## 9. 边与条件边
+
+### 普通边
+
+普通边固定连接两个节点：
+
+```python
+agent_builder.add_edge("prepare_prompt", "call_llm")
+```
+
+### 条件边
+
+条件边根据共享状态决定下一节点：
+
+```python
+agent_builder.add_conditional_edges(
+    "call_llm",
+    route_after_llm,
+    ["execute_tools", "build_response", "fallback"],
+)
+```
+
+路由函数只负责返回目标节点名称：
+
+```python
+def route_after_llm(state: AgentState) -> str:
+    ...
+    return "execute_tools"
+```
+
+路由函数不应执行复杂业务逻辑。复杂逻辑应放在节点中，保持状态图易于理解和测试。
+
+## 10. START 与 END
+
+`START` 和 `END` 是 LangGraph 的特殊节点：
+
+```python
+agent_builder.add_edge(START, "decide_retrieval")
+agent_builder.add_edge("build_response", END)
+agent_builder.add_edge("fallback", END)
+```
+
+`START` 表示图的入口，`END` 表示一次执行完成。
+
+## 11. invoke 返回值
+
+调用：
+
+```python
+response = agent.invoke({"request": request})
+```
+
+返回的是执行结束后的完整 `AgentState`，例如：
+
+```python
+{
+    "request": request,
+    "should_retrieve": True,
+    "retrieval_reason": "需要查询企业流程",
+    "knowledge_context": [...],
+    "messages": [...],
+    "answer": "...",
+    "citations": [...],
+    "ticket_suggested": False,
+    "steps": [...],
+}
+```
+
+注意：`TypedDict` 只声明状态结构，不会自动为所有字段创建默认值。未被节点写入的可选字段可能不存在。
+
+## **12. 与手写工具循环的关系**
+
+项目最初在 `llm_client.answer()` 中手写：
+
+```text
+LLM -> tool_calls -> 执行工具 -> ToolMessage -> LLM
+```
+
+**LangGraph 将这个过程拆为：（直接通过添加edge控制）**
+
+```text
+call_llm -> execute_tools -> call_llm
+```
+
+这样可以更清晰地插入：
+
+- 权限判断。
+- 人工确认。
+- 审计日志。
+- 重试。
+- 超时。
+- 多工具循环。
+- 状态持久化。
+
+## 13. 当前限制
+
+1. 每个请求仍然是独立对话，没有基于 `conversation_id` 恢复多轮消息。
+2. 工具最多执行一轮。
+3. 没有 LangGraph checkpointer，工作流状态不会跨请求持久化。
+4. 写操作工具尚未接入权限、审计和人工确认。
+5. 工作流步骤目前是固定文本，还没有记录真实节点轨迹。
+
+## 14. 后续扩展方向
+
+### 短期
+
+1. 为状态图补充真实节点执行轨迹。
+2. 使用 `conversation_id` 接入多轮对话记忆。
+3. 增加 LangGraph checkpointer，保存会话状态。
+4. 根据需要新增联网搜索等只读工具。
+
+### 中期
+
+1. 增加工单查询工具。
+2. 为创建工单、修改状态等写工具增加人工确认节点。
+3. 增加工具级超时、重试和审计日志。
+4. 根据工具复杂度评估是否迁移到 LangChain `create_agent`。
+
+### 长期
+
+1. 将 Agent 状态和业务审计轨迹持久化到数据库。
+2. 增加权限感知工具调用。
+3. 增加工作流版本管理。
+4. 对复杂任务增加子图和并行节点。
+

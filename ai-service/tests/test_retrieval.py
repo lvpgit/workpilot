@@ -1,12 +1,17 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from app.rag.retrieval import filter_by_score_threshold, retrieve_knowledge
+from app.rag.retrieval import (
+    filter_by_score_threshold,
+    retrieve_knowledge,
+    retrieve_knowledge_details,
+)
 from app.rag.vector_store import to_knowledge_context
 from app.schemas import KnowledgeContextItem
 
 
 class RetrievalTest(TestCase):
+    @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
     def test_retrieve_knowledge_embeds_query_and_searches_qdrant(self, embed_text, search_similar_chunks):
@@ -18,6 +23,7 @@ class RetrievalTest(TestCase):
         embed_text.assert_called_once_with("支付失败怎么处理？")
         search_similar_chunks.assert_called_once_with([0.1, 0.2], 3)
 
+    @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
     def test_retrieve_knowledge_filters_low_score_results(self, _, search_similar_chunks):
@@ -29,6 +35,54 @@ class RetrievalTest(TestCase):
         results = retrieve_knowledge("支付失败怎么处理？")
 
         self.assertEqual(["高相关片段"], [item.content for item in results])
+
+    @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
+    @patch("app.rag.retrieval.search_similar_chunks")
+    @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
+    def test_retrieve_knowledge_details_returns_raw_and_filtered_results(self, _, search_similar_chunks):
+        search_similar_chunks.return_value = [
+            KnowledgeContextItem(content="高相关片段", score=0.91),
+            KnowledgeContextItem(content="低相关片段", score=0.12),
+        ]
+
+        result = retrieve_knowledge_details("支付失败怎么处理？")
+
+        self.assertEqual(2, len(result.raw_results))
+        self.assertEqual(["高相关片段"], [
+            item.content for item in result.filtered_results
+        ])
+        self.assertEqual(result.filtered_results, result.final_results)
+
+    @patch("app.rag.retrieval.rerank_knowledge")
+    @patch("app.rag.retrieval.search_similar_chunks")
+    @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
+    def test_retrieve_knowledge_uses_reranked_results(self, _, search_similar_chunks, rerank_knowledge):
+        raw_results = [
+            KnowledgeContextItem(content="向量分数较高", score=0.8),
+            KnowledgeContextItem(content="精排后更相关", score=0.4),
+        ]
+        rerank_knowledge.return_value = [
+            raw_results[1].model_copy(update={"rerank_score": 0.95}),
+        ]
+        search_similar_chunks.return_value = raw_results
+
+        result = retrieve_knowledge("支付失败怎么处理？")
+
+        rerank_knowledge.assert_called_once()
+        self.assertEqual(["精排后更相关"], [item.content for item in result])
+
+    @patch("app.rag.retrieval.rerank_knowledge", side_effect=RuntimeError("模拟重排序异常"))
+    @patch("app.rag.retrieval.search_similar_chunks")
+    @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
+    def test_retrieve_knowledge_falls_back_when_rerank_fails(self, _, search_similar_chunks, __):
+        search_similar_chunks.return_value = [
+            KnowledgeContextItem(content="高相关片段", score=0.91),
+            KnowledgeContextItem(content="低相关片段", score=0.12),
+        ]
+
+        result = retrieve_knowledge("支付失败怎么处理？")
+
+        self.assertEqual(["高相关片段"], [item.content for item in result])
 
     def test_to_knowledge_context_maps_qdrant_payload(self):
         result = to_knowledge_context({
