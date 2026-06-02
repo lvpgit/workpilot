@@ -1,5 +1,6 @@
 from threading import Lock
 
+from app.agent.checkpointer_factory import is_checkpointer_ready
 from app.config import config
 
 _fallback_count = 0
@@ -17,7 +18,7 @@ def get_llm_fallback_count() -> int:
         return _fallback_count
 
 
-def build_health_status() -> dict[str, str | bool | int]:
+def build_health_status() -> dict[str, str | bool | int | float]:
     return {
         "service": "workpilot-ai-service",
         "status": "UP",
@@ -34,4 +35,8 @@ def build_health_status() -> dict[str, str | bool | int]:
         "ragRerankScoreThreshold": config.rag_rerank_score_threshold,
         "ragQueryRewriteEnabled": config.rag_query_rewrite_enabled,
         "ragQueryRewriteHistoryLimit": config.rag_query_rewrite_history_limit,
+        "checkpointerProvider": config.checkpointer_provider,
+        "checkpointerReady": is_checkpointer_ready(),
+        "checkpointTtlMinutes": config.checkpoint_ttl_minutes,
+        "checkpointRefreshOnRead": config.checkpoint_refresh_on_read,
     }

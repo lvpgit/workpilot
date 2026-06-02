@@ -3,9 +3,12 @@ package com.workpilot.service.impl;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.vo.AgentChatResponse;
 import com.workpilot.pojo.vo.KnowledgeSearchResult;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,6 +19,7 @@ import java.util.Map;
  * AI 服务客户端：负责 HTTP 调用与失败兜底。
  */
 @Component
+@Slf4j
 public class AgentClient {
     private final RestClient restClient;  // HTTP 客户端
 
@@ -31,6 +35,7 @@ public class AgentClient {
         try {
             AiChatResponse response = restClient.post()
                     .uri("/agent/chat")
+                    .contentType(MediaType.APPLICATION_JSON)
                     .body(buildRequestBody(request, knowledgeContext))  // 构建请求体，包含用户消息和知识上下文
                     .retrieve()
                     .body(AiChatResponse.class);
@@ -45,8 +50,16 @@ public class AgentClient {
                     response.citations(),
                     response.ticket_suggested()
             );
+        } catch (RestClientResponseException ex) {
+            log.warn(
+                    "AI 服务调用失败，status={}，responseBody={}",
+                    ex.getStatusCode(),
+                    ex.getResponseBodyAsString()
+            );
+            return fallback(request);
         } catch (RuntimeException ex) {
             // 网络波动或远端异常时返回可解释兜底，避免接口直接失败。
+            log.warn("AI 服务调用失败，异常类型={}", ex.getClass().getSimpleName(), ex);
             return fallback(request);
         }
     }

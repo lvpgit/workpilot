@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.logging_config import configure_logging
@@ -6,13 +8,23 @@ from app.schemas import AgentChatRequest, AgentChatResponse
 
 configure_logging()
 
-from app.agent.workflow import run_agent
+from app.agent.workflow import initialize_agent, run_agent, shutdown_agent
 
-app = FastAPI(title="WorkPilot AI Service", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    initialize_agent() #fastapi应用启动时调用initialize_agent函数，初始化checkpointer并编译agent
+    try:
+        yield # 这里yield后面没有内容，因为我们不需要在应用上下文中传递任何对象，我们只需要在应用启动时执行initialize_agent，在应用关闭时执行shutdown_agent
+    finally:
+        shutdown_agent() #fastapi应用关闭时调用shutdown_agent函数，确保资源正确释放
+
+
+app = FastAPI(title="WorkPilot AI Service", version="0.1.0", lifespan=lifespan)
 
 
 @app.get("/health")
-def health() -> dict[str, str | bool | int]:
+def health() -> dict[str, str | bool | int | float]:
     return build_health_status()
 
 

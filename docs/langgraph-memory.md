@@ -112,7 +112,110 @@ thread_id -> 一条会话的 checkpoint 历史
 
 如果缺少 `thread_id`，checkpointer 无法判断应该加载或保存哪一条会话状态。
 
-### 3.4 checkpoint 是状态历史，不是业务数据库记录
+### 3.4 有无 checkpointer 时，多轮调用的行为不同
+
+理解短期记忆最直接的方法，是对比两种运行方式。
+
+#### 不配置 checkpointer
+
+Graph 内部的 State 仍然存在，但它只服务于当前这一次 `invoke()`：
+
+```python
+graph = builder.compile()
+graph.invoke({"messages": [{"role": "user", "content": "第一轮问题"}]})
+graph.invoke({"messages": [{"role": "user", "content": "第二轮问题"}]})
+```
+
+第一次调用结束后，LangGraph 不会自动保存 State。第二次调用是新的独立执行，除非调用方手动重新传入历史消息，
+否则节点看到的 `state["messages"]` 不会包含第一轮内容。
+
+可以简化理解为：
+
+```text
+invoke A
+-> 创建本次运行的 State
+-> 节点之间共享和更新 State
+-> 运行结束后不自动保留
+
+invoke B
+-> 重新从本次输入创建 State
+-> 不知道 invoke A 的历史
+```
+
+因此，不配置 checkpointer 不代表 Graph 节点之间没有 State，而是不同 `invoke()` 之间没有自动恢复能力。
+
+#### 配置 checkpointer
+
+编译 Graph 时传入 checkpointer，并在调用时传入相同的 `thread_id`：
+
+```python
+graph = builder.compile(checkpointer=checkpointer)
+config = {"configurable": {"thread_id": "conversation-123"}}
+
+graph.invoke(
+    {"messages": [{"role": "user", "content": "第一轮问题"}]},
+    config=config,
+)
+graph.invoke(
+    {"messages": [{"role": "user", "content": "第二轮问题"}]},
+    config=config,
+)
+```
+
+第二次调用开始时，LangGraph 会先读取该 `thread_id` 最新的 checkpoint，将上一轮 State 恢复为本轮执行的基础状态，
+再合并本轮输入。运行结束后，新的状态快照会继续保存到 checkpointer。
+
+可以简化理解为：
+
+```text
+invoke A(thread_id)
+-> 读取 checkpoint：首次调用时通常为空
+-> 合并本轮输入
+-> 执行 Graph
+-> 保存新的 checkpoint
+
+invoke B(相同 thread_id)
+-> 读取 invoke A 保存的 checkpoint
+-> 恢复上一轮 State
+-> 合并本轮输入
+-> 执行 Graph
+-> 保存新的 checkpoint
+```
+
+如果使用 `InMemorySaver`，checkpoint 只存在于当前进程内，服务重启后会丢失。
+
+如果使用 Redis、PostgreSQL 等持久化 checkpointer，服务重启后的第一次调用仍然可以根据 `thread_id`
+读取之前保存的 checkpoint，恢复此前 State。这里的“第一次调用”只是新进程启动后的首次调用，
+并不是该 thread 的首轮对话。
+
+#### 为什么 messages 会持续增加
+
+checkpointer 负责保存和恢复 State，reducer 负责决定旧值与新值如何合并。两者职责不同。
+
+如果 `messages` 使用追加式 reducer：
+
+```python
+messages: Annotated[list[AnyMessage], add_messages]
+```
+
+那么每次恢复上一轮 State 后，本轮新增的 user、assistant 和 tool 消息会继续追加到已有 `messages`。
+因此，同一个 thread 的 `messages` 会随着对话轮次增加。
+
+```text
+checkpointer 恢复历史 messages
++ add_messages 追加本轮增量消息
+-> messages 持续增长
+```
+
+这正是上下文治理必须处理的问题。需要分别考虑：
+
+1. checkpoint 中长期保存多少状态。
+2. `messages` channel 中实际保留多少消息。
+3. 每次调用 LLM 时，从 State 中选取多少上下文。
+
+这三个范围可以不同，不应默认把 checkpoint 中的全部消息永久传给模型。
+
+### 3.5 checkpoint 是状态历史，不是业务数据库记录
 
 checkpoint 的主要用途是恢复 Agent Runtime 状态。它通常包含：
 
@@ -375,6 +478,13 @@ checkpointer 需要序列化 State 中的值。默认 serializer 可以处理常
 
 ### 7.1 消息历史不能无限增长
 
+配置 checkpointer 后，同一个 thread 会在新一轮调用开始时恢复上一轮 State。如果 `messages` 使用
+`add_messages`，本轮消息还会追加到恢复后的列表中。因此，即使每一轮只增加少量消息，
+长对话的 `messages` 仍会持续增长。
+
+持久化 checkpointer 会让这个问题更加明显：服务重启不会自动清空历史。只要 checkpoint 尚未过期，
+新进程仍会恢复此前消息。
+
 即使 checkpoint 可以保存完整 State，LLM 上下文窗口仍然有限。长对话会带来：
 
 - Token 成本持续上升。
@@ -561,8 +671,9 @@ WorkPilot 当前只实现短期记忆，没有接入长期 Store。
 ```text
 conversation_id
 -> LangGraph thread_id
--> InMemorySaver
--> 同一 ai-service 进程内恢复 State
+-> memory 或 Redis checkpointer
+-> invoke() 前自动恢复该 thread 的最新 State
+-> Graph 执行后自动保存新的 checkpoint
 ```
 
 当前会跨轮保存：
@@ -580,6 +691,15 @@ conversation_id
 - `retrieval_error`
 - `tool_rounds`
 - `steps`
+
+当前行为与通用机制一致：
+
+- 不配置 checkpointer 时，每次 `invoke()` 都是独立运行，无法自动恢复上一轮 `messages`。
+- 使用 memory provider 时，同一 ai-service 进程内可以恢复 State，但服务重启后状态丢失。
+- 使用 Redis provider 时，只要 checkpoint 未过期，即使 ai-service 重启，相同 `conversation_id`
+  仍会恢复此前 State。
+- 当前 `messages` 使用 `add_messages`，因此历史会随着对话持续追加。后续需要增加 Token 上限、
+  裁剪和摘要策略。
 
 ### 10.2 当前多轮 RAG
 
@@ -606,11 +726,23 @@ Query rewrite 可关闭：
 RAG_QUERY_REWRITE_ENABLED=true
 ```
 
+Redis checkpointer 已完成可配置运行时接入：
+
+- 已增加独立 `redis:8.2.6` 服务，开启 AOF 持久化。
+- 已验证 RedisJSON 与 RediSearch 能力。
+- 已增加 `langgraph-checkpoint-redis==0.4.1` 依赖和连接、TTL、读取续期配置。
+- FastAPI lifespan 会在启动时执行 `RedisSaver.setup()` 并重新编译 Graph，在关闭时释放连接。
+- Redis 不可用时启动失败，不会静默降级到进程内 checkpointer。
+- 代码和 `ai-service/.env.example` 中的默认 provider 仍为 `memory`，部署或本地 Redis 联调时通过
+  `CHECKPOINTER_PROVIDER=redis` 启用持久化；本地实际运行值以 `ai-service/.env` 为准。
+- `/health` 会返回 `checkpointerProvider`、`checkpointerReady`、`checkpointTtlMinutes`
+  和 `checkpointRefreshOnRead`，但不会暴露 Redis URL 或密码。
+
 ### 10.3 当前限制
 
-1. `InMemorySaver` 仅适用于当前开发阶段。
-2. ai-service 重启后，会话状态会丢失。
-3. 多实例 ai-service 无法共享会话状态。
+1. 默认 `memory` provider 仅适用于开发和测试；生产环境应切换为 `redis`。
+2. Redis provider 已支持跨 ai-service 重启和多实例共享 checkpoint，但同一 `thread_id` 的并发写入仍需治理。
+3. Redis checkpoint 已配置 TTL 和读取续期，但尚未提供绑定用户身份的服务端清理接口。
 4. `messages` 尚未增加 Token 上限、裁剪或摘要。
 5. 当前没有跨 thread 的长期 Store。
 6. 前端“新建会话”会生成新 ID，但尚未提供服务端 checkpoint 清理接口。
@@ -619,11 +751,9 @@ RAG_QUERY_REWRITE_ENABLED=true
 
 ### 短期
 
-1. 将 `InMemorySaver` 替换为 Redis 或其他数据库型 checkpointer。
-2. 增加会话 TTL 和 checkpoint 清理策略。
-3. 为同一 `thread_id` 增加串行化或并发控制。
-4. 增加“清除会话”接口。
-5. 为 `messages` 增加 Token 上限、trim 和摘要策略。
+1. 为同一 `thread_id` 增加串行化或并发控制。
+2. 设计绑定用户身份的 checkpoint 清理接口。
+3. 为 `messages` 增加 Token 上限、trim 和摘要策略。
 
 ### 中期
 

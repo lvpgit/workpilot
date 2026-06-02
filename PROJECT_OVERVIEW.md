@@ -20,7 +20,7 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用和 rerank。后续重点是多轮对话记忆、状态持久化和受控写操作工具。
+当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank 和进程内多轮对话记忆。后续重点是 Redis 状态持久化、长对话治理和受控写操作工具。
 
 ### 知识库
 
@@ -239,6 +239,14 @@ infra/mysql/init/001_schema.sql
 - Agent 已支持 LangChain 原生工具调用：当前提供 `get_current_time`，并通过白名单执行器限制可调用工具；无知识命中时仍会进入 LLM 工具选择；时间工具已完成真实联调
 - 新增 `docs/langchain-tool-calling.md`，记录当前手写工具调用循环的底层原理和后续演进方向
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
+- Agent 已基于 `conversation_id -> thread_id` 和 `InMemorySaver` 支持进程内多轮对话记忆
+- AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
+- 前端已通过 `localStorage` 保存会话 ID，并支持创建新会话
+- 已新增独立 `redis:8.2.6` checkpoint 服务，端口为 `6380`，开启 AOF 持久化
+- AI 服务已增加 Redis checkpointer 依赖和配置项，默认仍使用 `CHECKPOINTER_PROVIDER=memory`
+- AI 服务已增加 memory/Redis checkpointer factory；Redis 模式会在 FastAPI lifespan 中执行 `RedisSaver.setup()` 并在关闭时释放连接
+- Redis checkpointer 已支持 7 天 TTL、读取续期、跨 Agent 初始化恢复和会话隔离；Redis 不可用时启动失败，不会静默降级
+- ai-service `/health` 已暴露 `checkpointerReady`，且不会泄漏 Redis URL 或密码
 - AI 服务已增加结构化 LLM 检索路由，无关问题会跳过 Qdrant
 - AI 服务已增加向量相似度阈值过滤和基于现有 LLM 的结构化 rerank
 - 新增 RAG 离线评估集和评估脚本，接入 rerank 后最终目标文档命中率为 `93.33%`
@@ -248,6 +256,8 @@ infra/mysql/init/001_schema.sql
 - 前端展示后端错误信息
 - OpenAPI/Swagger 接口文档
 - `.env`、`.env.example`、Docker Compose 和后端默认 MySQL 配置对齐
+- AI Service runtime 参数已收敛到独立的 `ai-service/.env` 和 `ai-service/.env.example`
+- 后端 AI Service 专用 `RestClient` 已固定使用 HTTP/1.1，避免 JDK HTTP Client 的 `h2c` Upgrade 导致 Uvicorn 收到空 body `422`
 - 后端基础单元测试
 - 操作审计日志表、写入服务、查询接口和前端页面
 - 登录接口和 MVP 用户角色数据
@@ -270,10 +280,11 @@ infra/mysql/init/001_schema.sql
 - 将通用 LLM rerank 替换为专用 rerank 模型
 - 根据评估结果增加 metadata filter、混合检索和 context compression
 
-### 2. Agent 工具调用
+### 2. Agent 记忆与工具调用
 
-- 基于 `conversation_id` 增加多轮对话记忆
-- 评估 LangGraph checkpointer 持久化会话状态
+- 为同一 `thread_id` 增加串行化或并发控制
+- 为长对话增加 Token 上限、裁剪和摘要策略
+- 在用户身份与 `conversation_id` 完成绑定后增加服务端 checkpoint 清理接口
 - 根据业务需要增加联网搜索、工单查询等工具
 - 为写操作工具增加权限、审计和人工确认
 - LangGraph 多节点工作流
@@ -285,7 +296,7 @@ infra/mysql/init/001_schema.sql
 ### 1. 启动基础设施
 
 ```powershell
-docker compose up -d mysql redis minio qdrant
+docker compose up -d mysql redis redis-checkpoint minio qdrant
 ```
 
 ### 2. 启动后端
@@ -305,6 +316,7 @@ http://localhost:8080/api/swagger-ui/index.html
 
 ```powershell
 cd ai-service
+Copy-Item .env.example .env
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt

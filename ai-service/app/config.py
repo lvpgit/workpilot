@@ -1,11 +1,17 @@
+from pathlib import Path
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+AI_SERVICE_ROOT = Path(__file__).resolve().parents[1]
+
 
 class Config(BaseSettings):
     """Base configuration."""
 
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        env_file=AI_SERVICE_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -30,6 +36,12 @@ class Config(BaseSettings):
     rag_rerank_score_threshold: float = 0.5
     rag_query_rewrite_enabled: bool = True
     rag_query_rewrite_history_limit: int = Field(default=5, ge=1)
+
+    checkpointer_provider: Literal["memory", "redis"] = "memory"
+    checkpoint_redis_url: str = "redis://:123456@localhost:6380"
+    checkpoint_ttl_minutes: int = Field(default=10080, ge=1) # 过期时间： 7 days
+    checkpoint_refresh_on_read: bool = True # 读取时刷新TTL，保持活跃会话不过期
+
     log_level: str = "INFO"
 
 

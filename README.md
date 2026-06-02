@@ -25,14 +25,16 @@ docs/                架构、路线图、接口约定
 
 ```powershell
 Copy-Item .env.example .env
+Copy-Item ai-service/.env.example ai-service/.env
 ```
 
-项目默认配置以根目录 `.env` 为准，`.env.example`、`docker-compose.yml` 和后端 `application.yml` 的默认值保持一致。
+根目录 `.env` 用于 Docker Compose 和后端，`ai-service/.env` 用于 FastAPI Agent/RAG 服务。
+两份本地 `.env` 都不提交到 Git，分别与同目录下的 `.env.example` 保持同步。
 
 2. 启动基础设施：
 
 ```powershell
-docker compose up -d mysql redis minio qdrant
+docker compose up -d mysql redis redis-checkpoint minio qdrant
 ```
 
 3. 启动后端：

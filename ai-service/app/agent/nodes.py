@@ -209,6 +209,7 @@ def prepare_prompt_node(state: AgentState) -> dict:
             state.get("knowledge_context", []),
         ),
     })
+    logger.info("当前agent state messages=%s", state.get("messages"))
     return {"messages": messages}
 
 

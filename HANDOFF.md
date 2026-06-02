@@ -47,7 +47,8 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 参数校验错误格式化
 - 前端展示后端返回的错误信息
 - OpenAPI / Swagger
-- `.env`、`.env.example`、`docker-compose.yml`、`application.yml` 默认配置对齐
+- 根目录 `.env`、`.env.example`、`docker-compose.yml`、`application.yml` 默认配置对齐
+- AI Service 使用独立的 `ai-service/.env` 和 `ai-service/.env.example`
 - 后端基础单元测试
 - 操作审计日志：
   - `audit_logs` 表
@@ -145,7 +146,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 前端引用卡片会展示文档标题、文件名、片段 ID、相似度和片段预览
 - ai-service 真实 LLM 接入：
   - 新增 `ai-service/requirements.txt`
-  - `Config` 已改为通过 Pydantic Settings 加载 `.env`
+  - `Config` 已改为通过 Pydantic Settings 固定加载 `ai-service/.env`
   - LLM 客户端通过 `get_llm_model()` 懒加载并缓存
   - 新增 `answer(message, knowledge_context)`，负责构造受约束的 RAG prompt 并调用 LLM
   - `workflow.py` 已优先返回真实 LLM 回答，调用异常时回退到最相关知识片段
@@ -296,7 +297,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 22, Failures: 0, Errors: 0
+Tests run: 25, Failures: 0, Errors: 0
 BUILD SUCCESS
 ```
 
@@ -336,3 +337,65 @@ npm run build
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。
+
+## Redis Checkpointer 迁移进度
+
+阶段一基础设施：
+
+- 保留 `workpilot-redis` 作为后端登录 session Redis。
+- 新增独立 `workpilot-redis-checkpoint` 服务，使用 `redis:8.2.6`。
+- checkpoint Redis 使用宿主机端口 `6380`、独立密码和 `redis_checkpoint_data` 持久卷。
+- checkpoint Redis 开启 AOF 持久化，并通过 `redis-cli ping` 健康检查。
+- Redis Open Source 8 已集成 Search 与 JSON 能力，供后续 `langgraph-checkpoint-redis` 使用。
+- 已完成本地验证：容器健康状态为 `healthy`，服务版本为 `8.2.6`，AOF 为 `yes`。
+- 已完成本地验证：`JSON.SET`、`JSON.GET`、`FT.CREATE`、`FT.INFO` 和 `FT.SEARCH` 均可执行。
+- 已完成本地验证：容器重启后 JSON 数据与 Search 索引仍可读取，临时验证数据已清理。
+
+阶段二依赖与配置接入：
+
+- 已增加 `langgraph-checkpoint-redis==0.4.1` 依赖。
+- 已增加 `CHECKPOINTER_PROVIDER=memory|redis` 配置，默认仍为 `memory`。
+- 已增加 `CHECKPOINT_REDIS_URL`、`CHECKPOINT_TTL_MINUTES` 和 `CHECKPOINT_REFRESH_ON_READ` 配置。
+- 默认 TTL 为 `10080` 分钟，即 7 天；读取 checkpoint 时默认续期。
+- `/health` 已暴露 `checkpointerProvider`、`checkpointTtlMinutes` 和 `checkpointRefreshOnRead`。
+- `/health` 不暴露 Redis URL 或密码。
+- 本阶段尚未切换运行时 Saver，AI Service 仍使用 `InMemorySaver`。
+- 已使用 `agent-dev` 环境运行 AI Service 全量单元测试：`Ran 57 tests`，结果为 `OK`。
+- `agent-dev` 是共享环境，`pip check` 仍报告其他工具包的既有约束冲突；其中 `hello-agents 0.2.9`
+  要求 `openai<2.0.0`，而当前 `langchain-openai 1.1.12` 会安装 `openai 2.40.0`。
+  WorkPilot 测试已通过，但如果需要在同一环境运行 `hello-agents`，应单独处理环境隔离或版本约束。
+
+阶段三运行时切换：
+
+- 已新增 `app/agent/checkpointer_factory.py`，统一创建 memory 或 Redis checkpointer。
+- Redis 模式会传入 7 天 TTL 和读取续期配置，应用自定义类型 allowlist，并执行 `RedisSaver.setup()`。
+- FastAPI lifespan 会在服务启动时初始化 checkpointer 和重新编译 Graph，在服务关闭时释放 Redis 连接。
+- Redis 配置错误或服务不可用时启动失败，不会静默降级到 `InMemorySaver`。
+- `/health` 已新增 `checkpointerReady`，Redis URL 和密码仍不会暴露。
+- 已修正 `/health` HTTP 响应类型声明遗漏 `float` 的问题，并增加 HTTP 层回归测试。
+- 已使用 `agent-dev` 环境运行 AI Service 全量单元测试：`Ran 63 tests`，结果为 `OK`。
+- 已完成真实 Redis 验收：同一 `conversation_id` 在 Agent 重新初始化后仍能恢复历史并完成 follow-up query rewrite。
+- 已完成真实 Redis 验收：不同 `conversation_id` 之间状态隔离。
+- 已完成真实 Redis 验收：checkpoint TTL 为 `604800` 秒；将最新 checkpoint TTL 改为 `60` 秒后，
+  读取 checkpoint 会将 TTL 刷新回 `604800` 秒。
+- 已完成真实 Redis 验收：Redis 不可用时抛出 `ConnectionError`，`checkpointerReady=false`。
+- 默认 `CHECKPOINTER_PROVIDER=memory`，便于本地单元测试；部署或本地 Redis 联调时设置为 `redis`。
+- AI Service runtime 参数统一写入 `ai-service/.env`，不再从根目录 `.env` 读取。
+- 根目录 `.env` 只保留 Docker Compose 和后端所需变量；checkpoint Redis 容器密码和端口仍属于根目录基础设施配置。
+- `Config` 使用基于 `app/config.py` 文件位置计算出的绝对路径加载 `ai-service/.env`，不再依赖进程启动目录。
+- 已新增 `ai-service/.env.example`；修改该示例文件时，需要同步检查并更新本地 `ai-service/.env`。
+- workflow 单元测试会显式切换到 memory provider，避免本地 `ai-service/.env` 使用 Redis 时导致测试依赖 Docker。
+- 已使用 `agent-dev` 环境运行 AI Service 全量单元测试：`Ran 65 tests`，结果为 `OK`。
+- 已从仓库根目录和 `ai-service` 目录分别验证配置加载结果，本地均读取到 `CHECKPOINTER_PROVIDER=redis`。
+- 已通过 FastAPI lifespan 验证本地 `ai-service/.env` 生效：`checkpointerProvider=redis`、`checkpointerReady=true`。
+- 已修复 backend 调用 ai-service 时的 HTTP 协议兼容问题：JDK HTTP Client 会对明文 HTTP 自动发起
+  `h2c` Upgrade，Uvicorn 会先返回空 body `422`，随后记录 `Invalid HTTP request received`。
+- backend 的 AI Service 专用 `RestClient` 已固定使用 HTTP/1.1，并显式发送 JSON `Content-Type`。
+- 已增加后端回归测试：验证 `conversation_id` 请求体映射、JSON `Content-Type` 和不发送 `Upgrade: h2c`。
+- 已完成真实端到端验证：backend 经 ai-service 返回正常回答、步骤和引用，不再进入后端兜底。
+
+下一步：
+
+1. 为同一 `thread_id` 增加串行化或并发控制。
+2. 为长对话增加 Token 上限、裁剪和摘要策略。
+3. 在用户身份与 `conversation_id` 完成绑定后，再增加安全的服务端 checkpoint 清理接口。

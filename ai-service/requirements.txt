@@ -6,3 +6,4 @@ langchain
 langchain-openai
 qdrant-client
 langgraph
+langgraph-checkpoint-redis==0.4.1

@@ -3,6 +3,7 @@ from unittest.mock import Mock, patch
 
 from langchain_core.messages import AIMessage, ToolMessage
 
+from app.agent import workflow
 from app.agent.workflow import run_agent
 from app.config import config
 from app.observability import get_llm_fallback_count
@@ -11,6 +12,14 @@ from app.schemas import AgentChatRequest, KnowledgeContextItem
 
 class WorkflowTest(TestCase):
     def setUp(self):
+        self.checkpointer_provider_patcher = patch.object(
+            config,
+            "checkpointer_provider",
+            "memory",
+        )
+        self.checkpointer_provider_patcher.start()
+        self.addCleanup(self.checkpointer_provider_patcher.stop)
+
         self.context = KnowledgeContextItem(
             document_id=1,
             document_title="支付排障手册",
@@ -257,3 +266,9 @@ class WorkflowTest(TestCase):
 
         second_messages = bound_model.invoke.call_args_list[1].args[0]
         self.assertFalse(any(message.content == "会话 A 回答" for message in second_messages))
+
+    @patch.object(config, "checkpointer_provider", "redis")
+    def test_run_agent_rejects_redis_provider_before_initialization(self):
+        with patch.object(workflow, "_checkpointer_context", None):
+            with self.assertRaisesRegex(RuntimeError, "Redis checkpointer 尚未初始化"):
+                run_agent(self.request)

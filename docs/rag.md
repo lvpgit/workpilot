@@ -200,6 +200,9 @@ RAG_QUERY_REWRITE_ENABLED=true
 RAG_QUERY_REWRITE_HISTORY_LIMIT=5
 ```
 
+这些 AI Service runtime 参数统一写入 `ai-service/.env`。根目录 `.env` 用于 Docker Compose 和后端，
+AI Service 不再从根目录读取配置。
+
 含义：
 
 | 配置 | 作用 |

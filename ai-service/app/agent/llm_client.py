@@ -86,7 +86,7 @@ def build_user_prompt(message: str, knowledge_context: list[KnowledgeContextItem
 知识片段：
 {context_text}
 
-请基于以上知识片段回答用户问题。需要实时信息时，可以调用可用工具。"""
+请基于以上知识片段回答用户问题，当某些问题不知道时，可以查看历史记忆中是否有信息。需要实时信息时，可以调用可用工具。"""
 
 
 def build_context_text(knowledge_context: list[KnowledgeContextItem]) -> str:

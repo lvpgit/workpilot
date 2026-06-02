@@ -509,7 +509,9 @@ call_llm -> execute_tools -> call_llm
 
 ## 13. 当前限制
 
-1. 当前使用 `InMemorySaver`，只支持单进程内短期记忆；ai-service 重启后会话状态会丢失。
+1. `ai-service/.env` 默认 `CHECKPOINTER_PROVIDER=memory`，只支持单进程内短期记忆；
+   部署或本地 Redis 联调时应在该文件中切换为 `redis`。
+   Redis 模式已接入 FastAPI lifespan，会执行 `RedisSaver.setup()`，支持跨进程恢复、TTL 和读取续期。
 2. query rewrite 当前使用通用 LLM，后续可根据延迟和成本切换为更轻量的模型。
 3. 工具最多执行一轮。
 4. 写操作工具尚未接入权限、审计和人工确认。
@@ -520,7 +522,7 @@ call_llm -> execute_tools -> call_llm
 ### 短期
 
 1. 为状态图补充真实节点执行轨迹。
-2. 将 `InMemorySaver` 替换为 Redis checkpointer，并增加会话 TTL。
+2. 为同一 `thread_id` 增加串行化或并发控制。
 3. 根据需要新增联网搜索等只读工具。
 
 ### 中期
