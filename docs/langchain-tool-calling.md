@@ -159,6 +159,9 @@ agent = create_agent(
 
 当前手写实现适合学习和早期验证。后续工具数量增加后，可以迁移到 `create_agent`，减少重复维护。
 
+关于 LangChain `messages`、普通模型 `invoke(...)`、LangGraph `invoke(...)` 和 `create_agent(...).invoke(...)`
+返回结构的区别，参见 `docs/langchain-messages-and-agents.md`。
+
 ## 与短期记忆的关系
 
 当前工具调用已经位于 LangGraph 工作流中。`AIMessage.tool_calls` 和执行后的 `ToolMessage` 会进入

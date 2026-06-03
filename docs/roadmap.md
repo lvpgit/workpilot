@@ -38,9 +38,15 @@
 
 ## 当前：Phase 5 长对话上下文治理
 
-- 为持续增长的 `messages` 增加 Token 统计和上限
-- 保留近期原始消息
-- 裁剪或摘要较早消息
+- 已完成阶段一：`call_llm_node` 调用 LLM 前构建受控上下文窗口，避免完整 `messages` 无限发送给模型
+- 已完成阶段一：保留首条 system prompt、当前用户问题、最近消息和尾部工具调用链
+- 已完成阶段一：上下文窗口默认值调整为 `48` 条消息上限、最近 `32` 条消息和 `24000` 字符上限，并同步到 `ai-service/.env.example`
+- 已完成阶段一：同一会话内 RAG 追问会优先判断并复用最近知识片段，足够回答时跳过重复 Qdrant 检索
+- 已完成阶段一：Agent 响应 `steps` 暴露 `retrieval_route`、`retrieval_reason`、`retrieval_query` 和 `retrieval_error`
+- 已完成阶段一：`/health` 暴露上下文窗口配置和 `RAG_CONTEXT_REUSE_ENABLED`
+- 待验证：前端多轮 RAG 追问下的最近知识片段复用命中率和误复用率
+- 待验证：开启 Redis checkpointer 后做真实长对话跨重启验收
+- 待实现：为较早消息增加摘要策略
 - 区分 checkpoint 保存状态、State 中保留消息和实际 LLM 输入
 - 增加长对话回归测试
 

@@ -45,8 +45,6 @@ workpilot:
     model: ${EMBEDDING_MODEL:text-embedding-3-small}
     base-url: ${EMBEDDING_BASE_URL:https://api.openai-proxy.org/v1}
     api-key: ${OPENAI_API_KEY:}
-  rag:
-    search-location: ${RAG_SEARCH_LOCATION:ai-service}
 
 springdoc:
   swagger-ui:

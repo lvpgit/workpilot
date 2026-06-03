@@ -1,9 +1,10 @@
 import logging
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage,SystemMessage,HumanMessage
 from pydantic import BaseModel, Field
 
 from app.agent.llm_client import SYSTEM_PROMPT, build_user_prompt, get_llm_model
+from app.agent.context_window import build_llm_context_window, estimate_messages_chars
 from app.agent.response_builder import (
     build_citations,
     build_fallback_answer,
@@ -25,6 +26,10 @@ class RetrievalDecision(BaseModel):
     """知识库检索路由的结构化判断结果。"""
 
     should_retrieve: bool = Field(description="是否需要检索企业内部知识库")
+    should_reuse_recent_context: bool = Field(
+        default=False,
+        description="是否可以直接复用同一会话最近一次检索到的知识片段",
+    )
     reason: str = Field(description="简短说明判断原因")
 
 
@@ -39,6 +44,7 @@ def reset_turn_node(_: AgentState) -> dict:
     """清理仅属于单轮请求的状态，同时保留 messages 作为会话记忆。"""
     return {
         "should_retrieve": False,
+        "retrieval_route": "",
         "retrieval_reason": "",
         "retrieval_query": "",
         "knowledge_context": [],
@@ -59,14 +65,12 @@ def decide_retrieval_node(state: AgentState) -> dict:
     if not normalized_message:
         raise ValueError("用户问题不能为空")
 
-    if request.knowledge_context:
-        return {
-            "should_retrieve": False,
-            "retrieval_reason": "请求已携带知识上下文，无需再次检索",
-            "knowledge_context": request.knowledge_context,
-        }
-
     try:
+        recent_knowledge_context = (
+            state.get("recent_knowledge_context", [])
+            if config.rag_context_reuse_enabled
+            else []
+        )
         router_llm = get_llm_model().with_structured_output(RetrievalDecision)
         decision = router_llm.invoke([
             {
@@ -84,23 +88,52 @@ def decide_retrieval_node(state: AgentState) -> dict:
 - 时间、天气等应通过专用工具获取的实时问题。
 - 与企业内部知识无关的问题。
 
-只判断是否需要检索，不要回答用户问题。""",
+最近知识片段复用：
+- 如果最近知识片段已经足够回答当前问题，should_reuse_recent_context=true 且 should_retrieve=false。
+- 如果最近知识片段没有提供当前问题所需事实，should_reuse_recent_context=false。
+- 如果没有最近知识片段，不要复用。
+
+只判断是否需要检索或复用，不要回答用户问题。""",
             },
             {
                 "role": "user",
-                "content": _build_history_aware_prompt(
+                "content": _build_retrieval_decision_prompt(
                     state.get("conversation_history", []),
                     normalized_message,
+                    recent_knowledge_context,
                 ),
             },
         ])
+        can_reuse_recent_context = (
+            config.rag_context_reuse_enabled
+            and decision.should_reuse_recent_context
+            and bool(recent_knowledge_context)
+        )
+        if can_reuse_recent_context:
+            logger.info(
+                "LangGraph 最近知识复用路由完成，reason=%s",
+                decision.reason,
+            )
+            return {
+                "should_retrieve": False,
+                "retrieval_route": "reuse_recent",
+                "retrieval_reason": decision.reason,
+                "knowledge_context": recent_knowledge_context,
+            }
+
+        should_retrieve = decision.should_retrieve
+        if decision.should_reuse_recent_context and not can_reuse_recent_context:
+            should_retrieve = True
+
         logger.info(
-            "LangGraph 知识库检索路由完成，should_retrieve=%s，reason=%s",
-            decision.should_retrieve,
+            "LangGraph 知识库检索路由完成，should_retrieve=%s，should_reuse_recent_context=%s，reason=%s",
+            should_retrieve,
+            decision.should_reuse_recent_context,
             decision.reason,
         )
         return {
-            "should_retrieve": decision.should_retrieve,
+            "should_retrieve": should_retrieve,
+            "retrieval_route": "search" if should_retrieve else "skip",
             "retrieval_reason": decision.reason,
         }
     except Exception as error:
@@ -110,6 +143,7 @@ def decide_retrieval_node(state: AgentState) -> dict:
         )
         return {
             "should_retrieve": True,
+            "retrieval_route": "search",
             "retrieval_reason": f"检索路由异常：{type(error).__name__}",
         }
 
@@ -171,16 +205,20 @@ def rewrite_retrieval_query_node(state: AgentState) -> dict:
 
 
 def retrieve_knowledge_node(state: AgentState) -> dict:
-    """知识检索节点"""
+    """执行知识库检索，并在命中时更新当前和最近知识片段。"""
     request = state["request"]
-    if request.knowledge_context:  # 后端携带优先使用后端的知识上下文
-        return {"knowledge_context": request.knowledge_context}  # 局部更新
-
     retrieval_query = state.get("retrieval_query", "").strip() or request.message.strip()
+
     try:
         logger.info("LangGraph 节点自动检索知识上下文，query=%s", retrieval_query)
+        knowledge_context = retrieve_knowledge(retrieval_query, config.rag_top_k)
+        result = {
+            "knowledge_context": knowledge_context,
+        }
+        if knowledge_context:
+            result["recent_knowledge_context"] = knowledge_context
         return {
-            "knowledge_context": retrieve_knowledge(retrieval_query, config.rag_top_k)
+            **result,
         }
     except Exception as error:
         logger.exception(
@@ -209,19 +247,39 @@ def prepare_prompt_node(state: AgentState) -> dict:
             state.get("knowledge_context", []),
         ),
     })
-    logger.info("当前agent state messages=%s", state.get("messages"))
+    # 配置checkpointer后，每轮会话时，graph会自动加载最新的状态从存储中恢复到state中，因此我们不需要在state里显式传递conversation_history，messages等状态，graph会自动帮我们管理这些状态的持久化和恢复，我们只需要在节点函数里关注当前节点的输入输出即可，局部更新需要更新的状态字段即可，graph会帮我们合并到全局状态里去
+    # logger.info("当前agent state messages=%s", state.get("messages"))
     return {"messages": messages}
-
 
 def call_llm_node(state: AgentState) -> dict:
     """调用 LLM 节点"""
     messages = state.get("messages", [])
+
+    # logger.info("call_llm_node 输入消息=%s", messages)
     if not messages:
         raise ValueError("LLM 消息不能为空")
 
+    llm_messages = build_llm_context_window(
+        messages,
+        max_messages=config.AGENT_CONTEXT_MAX_MESSAGES,
+        recent_messages=config.AGENT_CONTEXT_RECENT_MESSAGES,
+        max_chars=config.AGENT_CONTEXT_MAX_CHARS,
+    ) # 构建 LLM 上下文窗口（本次调用要传给llm的消息，不会把全部消息都传给llm）
+    logger.info(
+        "LangGraph LLM 上下文窗口构建完成，rawMessagesCount=%s，llmMessagesCount=%s，rawChars=%s，llmChars=%s，trimmed=%s，llm_messages=%s",
+        len(messages),
+        len(llm_messages),
+        estimate_messages_chars(messages),
+        estimate_messages_chars(llm_messages),
+        len(llm_messages) != len(messages),
+        llm_messages,
+    )
+
+    
     try:
         llm_with_tools = get_llm_model().bind_tools(list_tools())
-        response = llm_with_tools.invoke(messages)
+        response = llm_with_tools.invoke(llm_messages)  #返回当前llm回复的结果，state中messages是我们自定义更新的，如下
+        # logger.info("call_llm_node 调用成功，消息=%s", response)
         return {"messages": [response], "error": None}
     except Exception as error:
         logger.exception("LangGraph LLM 调用失败，异常类型=%s", type(error).__name__)
@@ -264,7 +322,13 @@ def build_response_node(state: AgentState) -> dict:
         "answer": answer,
         "citations": build_citations(knowledge_context),
         "ticket_suggested": ticket_suggested,
-        "steps": build_steps(ticket_suggested),
+        "steps": build_steps(
+            ticket_suggested,
+            retrieval_route=state.get("retrieval_route", ""),
+            retrieval_reason=state.get("retrieval_reason", ""),
+            retrieval_query=state.get("retrieval_query", ""),
+            retrieval_error=state.get("retrieval_error"),
+        ),
     }
 
 
@@ -278,7 +342,13 @@ def fallback_node(state: AgentState) -> dict:
         "answer": build_fallback_answer(knowledge_context),
         "citations": build_citations(knowledge_context),
         "ticket_suggested": ticket_suggested,
-        "steps": build_steps(ticket_suggested),
+        "steps": build_steps(
+            ticket_suggested,
+            retrieval_route=state.get("retrieval_route", ""),
+            retrieval_reason=state.get("retrieval_reason", ""),
+            retrieval_query=state.get("retrieval_query", ""),
+            retrieval_error=state.get("retrieval_error"),
+        ),
     }
 
 
@@ -335,6 +405,7 @@ def route_after_tools(state: AgentState) -> str:
 
 
 def _get_last_answer(state: AgentState) -> str:
+    """从消息历史中取出最后一条 LLM 回答文本。"""
     messages = state.get("messages", [])
     if not messages:
         raise ValueError("无法从空消息中构建回答")
@@ -346,16 +417,34 @@ def _get_last_answer(state: AgentState) -> str:
 
 
 def _get_message_text(message: AIMessage) -> str:
+    """提取消息中的纯文本内容，非字符串内容返回空字符串。"""
     content = getattr(message, "content", "")
     if not isinstance(content, str):
         return ""
     return content.strip()
 
 
+def _format_recent_knowledge_context(recent_knowledge_context: list) -> str:
+    """将最近知识片段格式化为复用判断可读的文本。"""
+    if not recent_knowledge_context:
+        return "无"
+
+    return "\n\n".join(
+        "\n".join([
+            f"[片段 {index}]",
+            f"文档：{getattr(item, 'document_title', None) or '未知文档'}",
+            f"文件：{getattr(item, 'file_name', None) or '未知文件'}",
+            f"内容：{item.content.strip()}",
+        ])
+        for index, item in enumerate(recent_knowledge_context, start=1)
+    )
+
+
 def _build_history_aware_prompt(
     conversation_history: list[ConversationTurn],
     normalized_message: str,
 ) -> str:
+    """构造包含精简历史和当前问题的 prompt。"""
     history_text = _format_conversation_history(conversation_history)
     return f"""最近对话历史：
 {history_text}
@@ -364,7 +453,22 @@ def _build_history_aware_prompt(
 {normalized_message}"""
 
 
+def _build_retrieval_decision_prompt(
+    conversation_history: list[ConversationTurn],
+    normalized_message: str,
+    recent_knowledge_context: list,
+) -> str:
+    """构造检索路由 prompt，包含历史、当前问题和最近知识片段。"""
+    return f"""{_build_history_aware_prompt(conversation_history, normalized_message)}
+
+最近知识片段：
+{_format_recent_knowledge_context(recent_knowledge_context)}
+
+请判断当前问题是否需要新的知识库检索，或者是否可以直接复用最近知识片段。"""
+
+
 def _format_conversation_history(conversation_history: list[ConversationTurn]) -> str:
+    """将精简对话历史格式化为路由和改写模型可读的文本。"""
     if not conversation_history:
         return "无"
 

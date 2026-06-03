@@ -1,7 +1,7 @@
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from app.agent.nodes import (
     build_response_node,
@@ -62,6 +62,7 @@ class NodesTest(TestCase):
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(
             should_retrieve=False,
+            should_reuse_recent_context=False,
             reason="实时问题应使用工具",
         )
         get_llm_model.return_value.with_structured_output.return_value = router_llm
@@ -69,13 +70,13 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-0",
                 message="现在北京几点？",
-                knowledge_context=[],
             ),
         }
 
         result = decide_retrieval_node(state)
 
         self.assertFalse(result["should_retrieve"])
+        self.assertEqual("skip", result["retrieval_route"])
         self.assertEqual("实时问题应使用工具", result["retrieval_reason"])
 
     @patch("app.agent.nodes.get_llm_model")
@@ -83,6 +84,7 @@ class NodesTest(TestCase):
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(
             should_retrieve=True,
+            should_reuse_recent_context=False,
             reason="追问涉及企业制度",
         )
         get_llm_model.return_value.with_structured_output.return_value = router_llm
@@ -90,7 +92,6 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-0",
                 message="最长可以申请几天？",
-                knowledge_context=[],
             ),
             "conversation_history": [{
                 "user_message": "临时权限怎么申请？",
@@ -98,27 +99,67 @@ class NodesTest(TestCase):
             }],
         }
 
-        decide_retrieval_node(state)
+        result = decide_retrieval_node(state)
 
         router_prompt = router_llm.invoke.call_args.args[0][1]["content"]
+        self.assertTrue(result["should_retrieve"])
+        self.assertEqual("search", result["retrieval_route"])
         self.assertIn("临时权限怎么申请？", router_prompt)
         self.assertIn("最长可以申请几天？", router_prompt)
 
     @patch("app.agent.nodes.get_llm_model")
-    def test_decide_retrieval_node_reuses_request_context_without_llm(self, get_llm_model):
+    def test_decide_retrieval_node_reuses_recent_context_when_sufficient(self, get_llm_model):
+        recent_context = [KnowledgeContextItem(content="临时权限最长可以申请 30 天。")]
+        router_llm = Mock()
+        router_llm.invoke.return_value = Mock(
+            should_retrieve=False,
+            should_reuse_recent_context=True,
+            reason="最近片段已经包含答案",
+        )
+        get_llm_model.return_value.with_structured_output.return_value = router_llm
         state = {
             "request": AgentChatRequest(
                 conversation_id="conv-0",
-                message="支付失败怎么处理？",
-                knowledge_context=[KnowledgeContextItem(content="已有知识片段")],
+                message="最长可以申请几天？",
             ),
+            "recent_knowledge_context": recent_context,
         }
 
         result = decide_retrieval_node(state)
 
         self.assertFalse(result["should_retrieve"])
-        self.assertEqual(state["request"].knowledge_context, result["knowledge_context"])
-        get_llm_model.assert_not_called()
+        self.assertEqual("reuse_recent", result["retrieval_route"])
+        self.assertEqual(recent_context, result["knowledge_context"])
+        self.assertEqual("最近片段已经包含答案", result["retrieval_reason"])
+        router_prompt = router_llm.invoke.call_args.args[0][1]["content"]
+        self.assertIn("临时权限最长可以申请 30 天。", router_prompt)
+
+    @patch.object(config, "rag_context_reuse_enabled", False)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_decide_retrieval_node_does_not_reuse_recent_context_when_disabled(self, get_llm_model):
+        recent_context = [KnowledgeContextItem(content="临时权限最长可以申请 30 天。")]
+        router_llm = Mock()
+        router_llm.invoke.return_value = Mock(
+            should_retrieve=False,
+            should_reuse_recent_context=True,
+            reason="模型误判为可复用",
+        )
+        get_llm_model.return_value.with_structured_output.return_value = router_llm
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-0",
+                message="最长可以申请几天？",
+            ),
+            "recent_knowledge_context": recent_context,
+        }
+
+        result = decide_retrieval_node(state)
+
+        self.assertTrue(result["should_retrieve"])
+        self.assertEqual("search", result["retrieval_route"])
+        self.assertNotIn("knowledge_context", result)
+        router_prompt = router_llm.invoke.call_args.args[0][1]["content"]
+        self.assertIn("最近知识片段：\n无", router_prompt)
 
     def test_route_after_retrieval_decision_skips_search(self):
         self.assertEqual(
@@ -132,26 +173,11 @@ class NodesTest(TestCase):
             route_after_retrieval_decision({"should_retrieve": True}),
         )
 
-    def test_retrieve_knowledge_node_reuses_request_context(self):
-        context = KnowledgeContextItem(content="已有知识片段")
-        state = {
-            "request": AgentChatRequest(
-                conversation_id="conv-1",
-                message="测试问题",
-                knowledge_context=[context],
-            ),
-        }
-
-        result = retrieve_knowledge_node(state)
-
-        self.assertEqual([context], result["knowledge_context"])
-
     def test_rewrite_retrieval_query_node_uses_original_message_without_history(self):
         result = rewrite_retrieval_query_node({
             "request": AgentChatRequest(
                 conversation_id="conv-1",
                 message=" 临时权限怎么申请？ ",
-                knowledge_context=[],
             ),
         })
 
@@ -169,7 +195,6 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-1",
                 message="最长可以申请几天？",
-                knowledge_context=[],
             ),
             "conversation_history": [{
                 "user_message": "临时权限怎么申请？",
@@ -192,7 +217,6 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-1",
                 message="最长可以申请几天？",
-                knowledge_context=[],
             ),
             "conversation_history": [{
                 "user_message": "临时权限怎么申请？",
@@ -211,7 +235,6 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-1",
                 message="最长可以申请几天？",
-                knowledge_context=[],
             ),
             "conversation_history": [{
                 "user_message": "临时权限怎么申请？",
@@ -230,7 +253,6 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-2",
                 message="测试问题",
-                knowledge_context=[],
             ),
         }
 
@@ -246,7 +268,6 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-2",
                 message="最长可以申请几天？",
-                knowledge_context=[],
             ),
             "retrieval_query": "临时权限最长可以申请几天？",
         }
@@ -263,7 +284,6 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-3",
                 message=" 现在几点？ ",
-                knowledge_context=[],
             ),
             "knowledge_context": [],
         }
@@ -278,7 +298,6 @@ class NodesTest(TestCase):
             "request": AgentChatRequest(
                 conversation_id="conv-3",
                 message=" 继续说 ",
-                knowledge_context=[],
             ),
             "knowledge_context": [],
             "messages": [AIMessage(content="上一轮回答")],
@@ -305,6 +324,38 @@ class NodesTest(TestCase):
         model.bind_tools.assert_called_once()
         bound_model.invoke.assert_called_once_with(messages)
         self.assertEqual([response], result["messages"])
+
+    @patch.object(config, "AGENT_CONTEXT_MAX_CHARS", 1000)
+    @patch.object(config, "AGENT_CONTEXT_RECENT_MESSAGES", 5)
+    @patch.object(config, "AGENT_CONTEXT_MAX_MESSAGES", 4)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_call_llm_node_invokes_model_with_context_window(self, get_llm_model):
+        model = Mock()
+        bound_model = Mock()
+        response = AIMessage(content="回答")
+        model.bind_tools.return_value = bound_model
+        bound_model.invoke.return_value = response
+        get_llm_model.return_value = model
+        messages = [
+            SystemMessage(content="系统提示"),
+            HumanMessage(content="旧问题 1"),
+            AIMessage(content="旧回答 1"),
+            HumanMessage(content="旧问题 2"),
+            AIMessage(content="旧回答 2"),
+            HumanMessage(content="当前问题"),
+        ]
+
+        result = call_llm_node({"messages": messages})
+
+        llm_messages = bound_model.invoke.call_args.args[0]
+        self.assertEqual([response], result["messages"])
+        self.assertEqual(6, len(messages))
+        self.assertEqual(4, len(llm_messages))
+        self.assertEqual("系统提示", llm_messages[0].content)
+        self.assertEqual("旧问题 2", llm_messages[1].content)
+        self.assertEqual("旧回答 2", llm_messages[2].content)
+        self.assertEqual("当前问题", llm_messages[3].content)
+        self.assertFalse(any(message.content == "旧问题 1" for message in llm_messages))
 
     @patch("app.agent.nodes.execute_tool_calls")
     def test_execute_tools_node_returns_incremental_tool_messages(self, execute_tool_calls):
@@ -343,6 +394,9 @@ class NodesTest(TestCase):
                     score=0.9,
                 ),
             ],
+            "retrieval_route": "search",
+            "retrieval_reason": "问题涉及企业排障流程",
+            "retrieval_query": "支付失败怎么处理？",
         }
 
         result = build_response_node(state)
@@ -350,6 +404,9 @@ class NodesTest(TestCase):
         self.assertEqual("请检查支付网关日志。", result["answer"])
         self.assertTrue(result["ticket_suggested"])
         self.assertTrue(result["citations"][0].startswith("knowledge://document/1/chunk/2?"))
+        self.assertIn("retrieval_route=search", result["steps"])
+        self.assertIn("retrieval_reason=问题涉及企业排障流程", result["steps"])
+        self.assertIn("retrieval_query=支付失败怎么处理？", result["steps"])
 
     def test_fallback_node_records_fallback(self):
         fallback_count_before = get_llm_fallback_count()

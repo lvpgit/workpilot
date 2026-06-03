@@ -16,7 +16,6 @@ class KnowledgeContextItem(BaseModel):
 class AgentChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)
     message: str = Field(min_length=1)
-    knowledge_context: list[KnowledgeContextItem] = Field(default_factory=list)
 
 
 class AgentChatResponse(BaseModel):

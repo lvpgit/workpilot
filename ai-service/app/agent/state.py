@@ -27,9 +27,11 @@ class AgentState(TypedDict, total=False):
 
     request: Required[AgentChatRequest]
     should_retrieve: bool
+    retrieval_route: str
     retrieval_reason: str
     retrieval_query: str
     knowledge_context: list[KnowledgeContextItem]
+    recent_knowledge_context: list[KnowledgeContextItem]
     conversation_history: Annotated[list[ConversationTurn], add_conversation_turns]
     messages: Annotated[list[AnyMessage], add_messages]
     citations: list[str]

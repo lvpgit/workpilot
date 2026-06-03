@@ -36,8 +36,7 @@ class AgentClientTest {
                 .andExpect(content().json("""
                         {
                           "conversation_id": "conv-001",
-                          "message": "hello",
-                          "knowledge_context": []
+                          "message": "hello"
                         }
                         """))
                 .andRespond(withSuccess("""

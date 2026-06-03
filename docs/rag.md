@@ -22,17 +22,8 @@ RAG 是 Retrieval-Augmented Generation 的缩写，即“检索增强生成”�
 -> 更新 MySQL 文档与 chunk 状态
 ```
 
-后端通过环境变量控制检索位置：
-
-```text
-RAG_SEARCH_LOCATION=backend|ai-service
-```
-
-当前默认使用：
-
-```text
-RAG_SEARCH_LOCATION=ai-service
-```
+问答阶段固定由 ai-service 执行检索。backend 不再在 Agent 对话前检索知识片段，也不会向
+`/agent/chat` 传递 `knowledge_context`。
 
 ### ai-service
 
@@ -84,8 +75,8 @@ LangGraph 首先执行 `decide_retrieval_node`：
 
 ```text
 最近精简对话历史 + 当前用户问题
--> 是否已经携带 knowledge_context
--> 否：调用结构化 LLM 判断是否需要检索企业知识库
+-> 最近知识片段
+-> 调用结构化 LLM 判断是否需要检索企业知识库，或是否可以复用最近知识片段
 ```
 
 典型判断：
@@ -98,7 +89,20 @@ LangGraph 首先执行 `decide_retrieval_node`：
 | 你好 | 否 |
 | Python 装饰器是什么 | 否 |
 
-如果 backend 已携带 `knowledge_context`，AI 服务会直接复用，跳过 Qdrant 检索。
+如果同一会话上一轮已经检索到 `recent_knowledge_context`，AI 服务会在 `decide_retrieval_node`
+里判断这些片段是否足够回答当前追问。判断足够时，会直接复用最近片段；
+判断不足、判断失败或关闭 `RAG_CONTEXT_REUSE_ENABLED` 时，才继续执行 query rewrite、embedding 和 Qdrant 检索。
+
+Agent 响应的 `steps` 会返回本轮检索观测字段：
+
+```text
+retrieval_route=search|skip|reuse_recent
+retrieval_reason=...
+retrieval_query=...
+retrieval_error=...
+```
+
+这些字段用于前端联调和排查多轮追问时是否重复检索。
 
 需要检索时，LangGraph 会继续执行 `rewrite_retrieval_query_node`：
 

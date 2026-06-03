@@ -60,24 +60,27 @@ X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 knowledge://document/1/chunk/10 score=0.9100
 ```
 
-后端调用 ai-service 时会附带检索到的知识上下文：
+返回中的 `steps` 会包含检索观测字段，便于调试是否发生检索或最近知识片段复用：
+
+```json
+{
+  "steps": [
+    "识别用户意图",
+    "retrieval_route=search",
+    "retrieval_reason=问题涉及企业内部排障流程",
+    "retrieval_query=订单支付失败率升高如何排查",
+    "基于知识片段或工具结果生成回答",
+    "判断是否需要人工介入"
+  ]
+}
+```
+
+后端调用 ai-service 时只转发会话 ID 和用户消息。问答阶段的 RAG 检索固定由 ai-service 完成：
 
 ```json
 {
   "conversation_id": "conv-001",
-  "message": "订单支付失败率升高，帮我排查",
-  "knowledge_context": [
-    {
-      "document_id": 1,
-      "document_title": "支付系统排障手册",
-      "file_name": "payment-runbook.md",
-      "chunk_id": 10,
-      "chunk_index": 0,
-      "content": "支付失败排查步骤...",
-      "char_count": 128,
-      "score": 0.91
-    }
-  ]
+  "message": "订单支付失败率升高，帮我排查"
 }
 ```
 

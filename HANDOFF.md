@@ -114,15 +114,14 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 请求参数：`query`、可选 `limit`
   - 返回 Qdrant 命中的 chunk、相似度和 payload 信息
 - Agent 接入知识检索：
-  - 通过 `RAG_SEARCH_LOCATION=backend|ai-service` 控制问答阶段的检索位置，默认使用 `ai-service`
-  - backend 模式下，`AgentService.chat(...)` 会先检索知识库，再将片段传给 ai-service
-  - ai-service 模式下，backend 不再执行 Java 检索，由 LangGraph 节点完成 query embedding、Qdrant 检索、过滤和 rerank
+  - 问答阶段固定由 ai-service 执行 RAG 检索
+  - backend 调用 `/agent/chat` 时只传 `conversation_id` 和 `message`，不再传递知识片段
+  - LangGraph 节点完成 query embedding、Qdrant 检索、过滤和 rerank
   - 如果检索命中 chunk，会返回带来源信息的 `knowledge://document/{documentId}/chunk/{chunkId}?...` 引用
   - 如果知识检索失败或无命中，保留 AI 服务原始 citations，避免 Agent 对话不可用
-- Agent 知识上下文传递：
-  - backend 模式下，`AgentClient` 调用 `/agent/chat` 时会传递 `knowledge_context`
-  - ai-service 收到 backend 片段时会直接复用，不再重复检索 Qdrant
-  - ai-service 未收到片段时会自行检索，并根据最终片段生成回答和 citations
+- Agent 知识上下文：
+  - `knowledge_context` 只作为 ai-service 内部状态和检索结果使用，不再作为 `/agent/chat` 请求字段
+  - ai-service 根据最终片段生成回答和 citations
 - 前端引用来源展示：
   - Agent 工作台会解析 `knowledge://document/{documentId}/chunk/{chunkId} score={score}`
   - 知识库引用展示为卡片，显示文档 ID、chunk ID 和相似度
@@ -156,8 +155,8 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 新增 ai-service workflow 单元测试
 - ai-service 可观测性：
   - `/health` 已返回 `llmProvider`、`llmModel`、`llmConfigured`、`llmFallbackCount`
-  - LLM 调用日志会记录 provider、model、知识片段数量、耗时和失败异常类型
-  - 日志不记录 API key、完整 prompt 或完整知识片段
+  - LLM 客户端日志会记录 provider、model、知识片段数量、耗时和失败异常类型
+  - 当前 Agent 节点保留完整 `messages` 调试日志，便于观察 prompt 与上下文裁剪；生产化前应再评估是否收敛或脱敏
   - fallback 次数为进程内计数，服务重启后会清零
   - 新增统一日志初始化，默认 `LOG_LEVEL=INFO`，业务 `logger.info(...)` 会输出到控制台
 - ai-service RAG 检索迁移第一步：
@@ -165,17 +164,15 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 新增 `app/rag/vector_store.py`，通过 Qdrant Python client 查询向量数据库
   - 新增 `app/rag/retrieval.py`，编排 query embedding 和 Qdrant search
   - 新增 `qdrant-client` 依赖和 RAG retrieval 单元测试
-  - 已接入 `workflow.py`：backend 传入 `knowledge_context` 时优先使用，未传时由 ai-service 自行检索
+  - 已接入 `workflow.py`：由 ai-service 自行完成问答阶段检索
 - Qdrant payload 来源信息：
   - 后端索引写入已补充 `documentTitle`、`fileName`
   - 新上传或重新索引的文档会携带可读来源信息
   - 旧索引需要重新上传文档或重建索引才能补齐 payload
-- RAG 检索位置配置开关：
-  - 新增 `workpilot.rag.search-location`
-  - 环境变量：`RAG_SEARCH_LOCATION=backend|ai-service`
-  - 已完成两种模式联调，结果一致
-  - 默认已切换为 `ai-service`
-  - `ai-service` 模式下 backend 不再执行 Java 检索，只将用户问题交给 ai-service 自行检索
+- RAG 检索位置：
+  - Agent 问答阶段已固定为 ai-service 检索
+  - backend 已移除 `workpilot.rag.search-location` / `RAG_SEARCH_LOCATION` 和知识片段传递逻辑
+  - `KnowledgeSearchService` 仍保留给知识检索调试接口和后端知识库能力
 - ai-service RAG 健康状态：
   - `/health` 已补充 `qdrantUrl`、`qdrantCollection`、`ragTopK`
 - Agent 工具调用基础设施：
@@ -196,7 +193,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 已完成前端、后端和 ai-service 联调
 - RAG 检索质量控制：
   - 新增结构化 LLM 检索路由，无关问题会跳过知识库
-  - backend 已携带知识片段时直接复用，不再重复查询 Qdrant
+  - 同一会话最近知识片段足够回答当前追问时直接复用，不再重复查询 Qdrant
   - 新增向量相似度阈值过滤
   - 新增基于现有 LLM 的结构化 rerank，对 Qdrant 原始 TopK 候选精排
   - rerank 失败时降级为向量阈值过滤结果
@@ -401,8 +398,41 @@ npm run build
 - 已增加后端回归测试：验证 `conversation_id` 请求体映射、JSON `Content-Type` 和不发送 `Upgrade: h2c`。
 - 已完成真实端到端验证：backend 经 ai-service 返回正常回答、步骤和引用，不再进入后端兜底。
 
+## 长对话上下文治理进度
+
+阶段一：LLM 输入窗口裁剪已接入。
+
+- 新增 `ai-service/app/agent/context_window.py`，负责构建发送给 LLM 的受控 `messages` 窗口。
+- 裁剪时保留首条 system prompt、当前用户问题、最近消息和尾部工具调用链，避免产生孤立 `ToolMessage`。
+- `call_llm_node` 已在调用模型前使用 `build_llm_context_window(...)`，checkpoint 中的 `messages` 状态不直接删除。
+- 上下文窗口默认值已从 `10/5/1000` 调整为 `AGENT_CONTEXT_MAX_MESSAGES=48`、
+  `AGENT_CONTEXT_RECENT_MESSAGES=32`、`AGENT_CONTEXT_MAX_CHARS=24000`；本地 `ai-service/.env`
+  和 `ai-service/.env.example` 已同步。
+- 日志已记录裁剪前后消息数、字符数和是否发生裁剪。
+- 新增 `ai-service/tests/test_context_window.py`，并补充节点级与 workflow 长对话回归测试。
+- 已修正无知识片段时的 prompt 策略：问候、自我介绍、用户偏好、询问“你是谁”等普通对话可以直接自然回应，
+  不再因为没有知识库命中就统一回复“信息不足”。
+- 已完成 prompt 分层：稳定行为规则放在 `SYSTEM_PROMPT`，`build_user_prompt(...)` 只构造本轮用户问题和知识片段状态，
+  避免每轮 user message 重复系统规则。
+- 当前保留 Agent 节点完整 `messages` 调试日志，便于前端联调时观察实际 prompt。
+- 已新增同一会话内的最近知识片段复用：`decide_retrieval_node` 会同时判断是否需要检索以及上一轮
+  `recent_knowledge_context` 是否足够回答当前问题；足够时跳过 Qdrant，直接复用已有片段。
+- `retrieve_knowledge_node` 已收敛为只负责真实检索；进入该节点表示本轮确实需要新的 Qdrant 检索。
+- `/agent/chat` 请求 schema 已移除 `knowledge_context`，backend `AgentClient` 不再向 ai-service 传递知识片段。
+- backend 已移除 Agent 问答阶段的 `RAG_SEARCH_LOCATION` / `workpilot.rag.search-location` 切换逻辑。
+- 新增配置 `RAG_CONTEXT_REUSE_ENABLED=true`，已同步到 `ai-service/.env.example` 和本地 `ai-service/.env`。
+- Agent 响应 `steps` 已补充结构化检索观测字段：`retrieval_route=search|skip|reuse_recent`、
+  `retrieval_reason=...`、`retrieval_query=...`，检索异常时会包含 `retrieval_error=...`。
+- `/health` 已暴露上下文窗口和复用配置：`agentContextMaxMessages`、`agentContextRecentMessages`、
+  `agentContextMaxChars`、`ragContextReuseEnabled`。
+- 已补充最近知识片段复用的节点级与 workflow 回归测试，覆盖“足够则复用”和“不足则重新检索”。
+- 已使用 `agent-dev` 环境运行 AI Service 全量单元测试：`Ran 81 tests`，结果为 `OK`。
+- 已运行 backend `mvn test`：`Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
+
 下一步：
 
-1. 为长对话增加 Token 上限、裁剪和摘要策略。
-2. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
-3. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
+1. 用前端多轮 RAG 追问验证 `retrieval_route` 是否符合预期，并观察最近知识片段误复用率。
+2. 用 Redis checkpointer 做真实长对话验收，确认跨重启恢复后 LLM 输入仍受控。
+3. 在阶段二增加早期对话摘要策略。
+4. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
+5. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。

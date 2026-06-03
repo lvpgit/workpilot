@@ -2,7 +2,6 @@ package com.workpilot.service.impl;
 
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.vo.AgentChatResponse;
-import com.workpilot.pojo.vo.KnowledgeSearchResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -10,7 +9,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,15 +26,11 @@ public class AgentClient {
     }
 
     public AgentChatResponse chat(AgentChatRequest request) {
-        return chat(request, List.of());
-    }
-
-    public AgentChatResponse chat(AgentChatRequest request, List<KnowledgeSearchResult> knowledgeContext) {
         try {
             AiChatResponse response = restClient.post()
                     .uri("/agent/chat")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(buildRequestBody(request, knowledgeContext))  // 构建请求体，包含用户消息和知识上下文
+                    .body(buildRequestBody(request))
                     .retrieve()
                     .body(AiChatResponse.class);
 
@@ -64,32 +58,11 @@ public class AgentClient {
         }
     }
 
-    private Map<String, Object> buildRequestBody(AgentChatRequest request, List<KnowledgeSearchResult> knowledgeContext) {
+    private Map<String, Object> buildRequestBody(AgentChatRequest request) {
         Map<String, Object> body = new HashMap<>();
         body.put("conversation_id", request.conversationId());
         body.put("message", request.message());
-        body.put("knowledge_context", toKnowledgeContextPayload(knowledgeContext));
         return body;
-    }
-
-    private List<Map<String, Object>> toKnowledgeContextPayload(List<KnowledgeSearchResult> knowledgeContext) {
-        if (knowledgeContext == null || knowledgeContext.isEmpty()) {
-            return List.of();
-        }
-        List<Map<String, Object>> payload = new ArrayList<>();
-        for (KnowledgeSearchResult result : knowledgeContext) {
-            Map<String, Object> item = new HashMap<>();
-            item.put("document_id", result.documentId());
-            item.put("document_title", result.documentTitle());
-            item.put("file_name", result.fileName());
-            item.put("chunk_id", result.chunkId());
-            item.put("chunk_index", result.chunkIndex());
-            item.put("content", result.content());
-            item.put("char_count", result.charCount());
-            item.put("score", result.score());
-            payload.add(item);
-        }
-        return payload;
     }
 
     private AgentChatResponse fallback(AgentChatRequest request) {

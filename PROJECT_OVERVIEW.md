@@ -225,20 +225,22 @@ infra/mysql/init/001_schema.sql
 - 知识检索服务，输入问题后生成查询向量并调用 Qdrant search 返回相关 chunk
 - 知识检索调试接口：`POST /api/knowledge/search`
 - Agent 对话已接入知识检索命中结果，并返回真实 `knowledge://...` citations
-- backend 检索模式下，Agent 调用 ai-service 时会传递 `knowledge_context`；ai-service 的 LangGraph 工作流会复用片段生成回答
+- Agent 问答阶段固定由 ai-service 执行 RAG 检索；backend 调用 ai-service 时只传 `conversation_id` 和 `message`
 - 前端 Agent 工作台已将知识库 citations 展示为引用卡片
 - 第三方客户端配置收敛：`MinioClient`、`QdrantClient`、AI 服务 `RestClient` 已统一声明为 Spring Bean，相关配置已通过 `@ConfigurationProperties` 管理
 - Embedding provider 可配置：默认使用 mock，本地或生产可通过 `EMBEDDING_PROVIDER=openai` 切换到基于官方 `openai-java` SDK 的 embedding 服务
 - 后端支持启动时自动加载项目 `.env`
 - 引用来源增强：Agent 引用卡片已展示文档标题、文件名、片段 ID、相似度和命中片段预览
 - ai-service 已接入真实 LLM：通过 Pydantic Settings 加载配置，LLM 客户端懒加载，workflow 基于知识片段生成回答并保留 fallback
+- ai-service prompt 已区分知识问答和普通对话：稳定行为规则放在 `SYSTEM_PROMPT`，user message 只承载本轮用户问题和知识片段；无知识片段时仍可自然回应问候、自我介绍、用户偏好和“你是谁”等会话问题
 - ai-service 可观测性：`/health` 暴露 LLM 配置状态和进程内 fallback 计数，日志记录 LLM 调用耗时和失败异常类型，支持通过 `LOG_LEVEL` 配置日志级别
-- ai-service 已新增 query embedding、Qdrant search 和 retrieval 编排模块；backend 未传知识上下文时，workflow 会自行检索
+- ai-service 已新增 query embedding、Qdrant search 和 retrieval 编排模块；workflow 会自行完成问答阶段知识检索
 - 后端索引写入 Qdrant 时已补充 `documentTitle`、`fileName` payload
-- backend 支持通过 `RAG_SEARCH_LOCATION=backend|ai-service` 切换检索位置，两种模式已联调一致，默认使用 ai-service 检索
+- backend 已移除 Agent 问答阶段的 `RAG_SEARCH_LOCATION` 切换和知识片段传递逻辑
 - ai-service `/health` 已暴露 Qdrant URL、collection 和 RAG topK
 - Agent 已支持 LangChain 原生工具调用：当前提供 `get_current_time`，并通过白名单执行器限制可调用工具；无知识命中时仍会进入 LLM 工具选择；时间工具已完成真实联调
 - 新增 `docs/langchain-tool-calling.md`，记录当前手写工具调用循环的底层原理和后续演进方向
+- 新增 `docs/langchain-messages-and-agents.md`，记录 LangChain messages、LangGraph state、`create_agent` 和 `invoke(...)` 返回结构的区别
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
@@ -247,8 +249,11 @@ infra/mysql/init/001_schema.sql
 - AI 服务已增加 Redis checkpointer 依赖和配置项，默认仍使用 `CHECKPOINTER_PROVIDER=memory`
 - AI 服务已增加 memory/Redis checkpointer factory；Redis 模式会在 FastAPI lifespan 中执行 `RedisSaver.setup()` 并在关闭时释放连接
 - Redis checkpointer 已支持 7 天 TTL、读取续期、跨 Agent 初始化恢复和会话隔离；Redis 不可用时启动失败，不会静默降级
-- ai-service `/health` 已暴露 `checkpointerReady`，且不会泄漏 Redis URL 或密码
+- ai-service `/health` 已暴露 `checkpointerReady`、上下文窗口配置和 RAG 最近片段复用开关，且不会泄漏 Redis URL 或密码
+- AI 服务已接入长对话上下文窗口阶段一：`call_llm_node` 调用 LLM 前会裁剪 `messages`，保留 system prompt、当前用户问题、最近消息和尾部工具调用链；默认窗口为 `48` 条消息上限、最近 `32` 条消息和 `24000` 字符上限
 - AI 服务已增加结构化 LLM 检索路由，无关问题会跳过 Qdrant
+- AI 服务已增加同一会话内最近知识片段复用：后续 RAG 追问会先判断上一轮 `recent_knowledge_context` 是否足够，足够时跳过 Qdrant 检索
+- Agent 响应 `steps` 已包含 `retrieval_route`、`retrieval_reason`、`retrieval_query` 和 `retrieval_error`，便于前端联调检索行为
 - AI 服务已增加向量相似度阈值过滤和基于现有 LLM 的结构化 rerank
 - 新增 RAG 离线评估集和评估脚本，接入 query rewrite 后最终目标文档命中率为 `94.74%`
 - 新增 `docs/rag.md` 和 `docs/langgraph.md`
@@ -280,6 +285,7 @@ infra/mysql/init/001_schema.sql
 - 扩充 RAG 离线评估集
 - 将通用 LLM rerank 替换为专用 rerank 模型
 - 根据评估结果增加 metadata filter、混合检索和 context compression
+- 前端多轮 RAG 追问验证最近知识片段复用的命中率和误复用率
 
 ### 2. Agent 记忆与工具调用
 

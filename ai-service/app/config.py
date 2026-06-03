@@ -36,11 +36,16 @@ class Config(BaseSettings):
     rag_rerank_score_threshold: float = 0.5
     rag_query_rewrite_enabled: bool = True
     rag_query_rewrite_history_limit: int = Field(default=5, ge=1)
+    rag_context_reuse_enabled: bool = True
 
     checkpointer_provider: Literal["memory", "redis"] = "memory"
     checkpoint_redis_url: str = "redis://:123456@localhost:6380"
     checkpoint_ttl_minutes: int = Field(default=10080, ge=1) # 过期时间： 7 days
     checkpoint_refresh_on_read: bool = True # 读取时刷新TTL，保持活跃会话不过期
+
+    AGENT_CONTEXT_MAX_MESSAGES:int=Field(default=48, ge=1)
+    AGENT_CONTEXT_RECENT_MESSAGES:int=Field(default=32, ge=1)
+    AGENT_CONTEXT_MAX_CHARS:int=Field(default=24000, ge=1)
 
     log_level: str = "INFO"
 

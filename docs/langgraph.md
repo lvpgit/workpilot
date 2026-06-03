@@ -53,15 +53,8 @@ START
       -> 执行失败 -> fallback -> record_conversation -> END
 ```
 
-后端已经携带 `knowledge_context` 时：
-
-```text
-decide_retrieval
--> 将 knowledge_context 写入 AgentState
--> prepare_prompt
-```
-
-不会再次调用 Qdrant。
+Agent 对话阶段的知识检索固定在 ai-service 内完成。backend 只向 `/agent/chat` 发送
+`conversation_id` 和 `message`，不会传递 `knowledge_context`。
 
 ## 4. StateGraph
 
@@ -102,11 +95,13 @@ ai-service/app/agent/state.py
 
 | 字段 | 含义 |
 |---|---|
-| `request` | 初始聊天请求，包含 `conversation_id`、问题和可选知识片段 |
+| `request` | 初始聊天请求，包含 `conversation_id` 和用户问题 |
 | `should_retrieve` | 是否需要执行知识库检索 |
+| `retrieval_route` | 本轮检索路径，取值为 `search`、`skip`、`reuse_recent` |
 | `retrieval_reason` | 检索路由的判断原因 |
 | `retrieval_query` | query rewrite 生成的独立检索问题 |
 | `knowledge_context` | 提供给回答 LLM 的知识片段 |
+| `recent_knowledge_context` | 同一会话最近一次有效检索到的知识片段，供后续追问复用 |
 | `conversation_history` | 最近若干轮精简问答历史，供检索路由和 query rewrite 使用 |
 | `messages` | LLM 对话消息列表 |
 | `tool_rounds` | 已执行工具轮数 |
@@ -116,6 +111,17 @@ ai-service/app/agent/state.py
 | `citations` | 知识库引用 URI |
 | `ticket_suggested` | 是否建议人工介入 |
 | `steps` | 前端展示的执行步骤 |
+
+响应 `steps` 会带上本轮检索观测信息：
+
+```text
+retrieval_route=search|skip|reuse_recent
+retrieval_reason=...
+retrieval_query=...
+retrieval_error=...
+```
+
+其中 `retrieval_query` 只在进入检索链路并完成 query rewrite 后出现，`retrieval_error` 只在检索异常时出现。
 
 其中 `messages` 和 `conversation_history` 会跨请求保留。`messages` 用于回答 LLM 的短期对话记忆；
 `conversation_history` 默认只保存最近 5 轮精简问答，用于检索路由和 query rewrite。其余单轮状态会在
@@ -246,15 +252,17 @@ steps
 
 实现要点：
 
-- backend 已携带知识片段时，直接写入 `knowledge_context` 并跳过检索。
-- 其他情况将最近精简对话历史和当前问题一起交给结构化 LLM 输出：
+- 将最近精简对话历史、当前问题和 `recent_knowledge_context` 一起交给结构化 LLM 输出：
 
 ```python
 class RetrievalDecision(BaseModel):
     should_retrieve: bool
+    should_reuse_recent_context: bool
     reason: str
 ```
 
+- `should_reuse_recent_context=true` 且存在最近知识片段时，直接写入 `knowledge_context` 并跳过检索。
+- `should_retrieve=true` 时，进入 query rewrite 和真实检索链路。
 - 路由模型异常时，保守降级为执行检索，避免漏掉企业内部知识问题。
 
 ### 8.3 rewrite_retrieval_query_node
@@ -286,7 +294,7 @@ decide_retrieval -> rewrite_retrieval_query -> retrieve_knowledge
 职责：
 
 ```text
-执行 RAG 检索，写入 knowledge_context
+执行 RAG 检索，写入 knowledge_context，并在命中时更新 recent_knowledge_context
 ```
 
 检索链路：
@@ -299,6 +307,9 @@ retrieval_query
 -> LLM rerank
 -> final_results
 ```
+
+最近知识片段复用判断已经前移到 `decide_retrieval_node`。因此进入 `retrieve_knowledge_node` 时，
+表示本轮确实需要一次新的 Qdrant 检索。
 
 检索失败时写入：
 

@@ -30,16 +30,17 @@ class WorkflowTest(TestCase):
             score=0.91,
         )
         self.request = AgentChatRequest(
-            conversation_id="conv-1",
+            conversation_id=f"conv-{id(self)}",
             message="支付失败怎么处理？",
-            knowledge_context=[self.context],
         )
 
     def create_model(self, *responses, should_retrieve=True):
+        """创建带结构化路由和工具绑定能力的 LLM mock。"""
         model = Mock()
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(
             should_retrieve=should_retrieve,
+            should_reuse_recent_context=False,
             reason="测试路由结果",
         )
         bound_model = Mock()
@@ -48,16 +49,22 @@ class WorkflowTest(TestCase):
         model.bind_tools.return_value = bound_model
         return model, bound_model
 
+    @patch("app.agent.nodes.retrieve_knowledge")
     @patch("app.agent.nodes.get_llm_model")
-    def test_run_agent_uses_llm_answer_when_knowledge_exists(self, get_llm_model):
+    def test_run_agent_uses_llm_answer_when_knowledge_exists(
+        self,
+        get_llm_model,
+        retrieve_knowledge,
+    ):
         model, _ = self.create_model(AIMessage(content="请先检查支付网关超时日志。"))
         get_llm_model.return_value = model
+        retrieve_knowledge.return_value = [self.context]
 
         response = run_agent(self.request)
 
         self.assertEqual("请先检查支付网关超时日志。", response.answer)
         self.assertTrue(response.citations[0].startswith("knowledge://document/1/chunk/2?"))
-        model.with_structured_output.assert_not_called()
+        retrieve_knowledge.assert_called_once_with("支付失败怎么处理？", config.rag_top_k)
 
     @patch("app.agent.nodes.retrieve_knowledge")
     @patch("app.agent.nodes.get_llm_model")
@@ -73,17 +80,22 @@ class WorkflowTest(TestCase):
         response = run_agent(AgentChatRequest(
             conversation_id="conv-2",
             message="支付失败怎么处理？",
-            knowledge_context=[],
         ))
 
         retrieve_knowledge.assert_called_once_with("支付失败怎么处理？", config.rag_top_k)
         self.assertEqual("请先检查支付网关超时日志。", response.answer)
 
+    @patch("app.agent.nodes.retrieve_knowledge")
     @patch("app.agent.nodes.get_llm_model")
-    def test_run_agent_falls_back_when_llm_fails(self, get_llm_model):
+    def test_run_agent_falls_back_when_llm_fails(
+        self,
+        get_llm_model,
+        retrieve_knowledge,
+    ):
         fallback_count_before = get_llm_fallback_count()
         model, _ = self.create_model(RuntimeError("模拟异常"))
         get_llm_model.return_value = model
+        retrieve_knowledge.return_value = [self.context]
 
         response = run_agent(self.request)
 
@@ -104,7 +116,6 @@ class WorkflowTest(TestCase):
         response = run_agent(AgentChatRequest(
             conversation_id="conv-3",
             message="你好",
-            knowledge_context=[],
         ))
 
         bound_model.invoke.assert_called_once()
@@ -124,7 +135,6 @@ class WorkflowTest(TestCase):
         response = run_agent(AgentChatRequest(
             conversation_id="conv-4",
             message="你好",
-            knowledge_context=[],
         ))
 
         self.assertEqual("当前无法检索知识库。", response.answer)
@@ -158,7 +168,6 @@ class WorkflowTest(TestCase):
         response = run_agent(AgentChatRequest(
             conversation_id="conv-5",
             message="现在北京几点？",
-            knowledge_context=[],
         ))
 
         self.assertEqual(0, _.call_count)
@@ -175,10 +184,18 @@ class WorkflowTest(TestCase):
         retrieve_knowledge,
     ):
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=True,
-            reason="追问涉及企业制度",
-        )
+        router_llm.invoke.side_effect = [
+            Mock(
+                should_retrieve=True,
+                should_reuse_recent_context=False,
+                reason="首轮涉及企业制度",
+            ),
+            Mock(
+                should_retrieve=True,
+                should_reuse_recent_context=False,
+                reason="追问涉及企业制度且最近片段不足",
+            ),
+        ]
         rewrite_llm = Mock()
         rewrite_llm.invoke.return_value = Mock(
             query="临时权限最长可以申请多少天？",
@@ -190,53 +207,130 @@ class WorkflowTest(TestCase):
             AIMessage(content="最长可以申请 30 天。"),
         ]
         model = Mock()
-        model.with_structured_output.side_effect = [router_llm, rewrite_llm]
+        model.with_structured_output.side_effect = [router_llm, router_llm, rewrite_llm]
         model.bind_tools.return_value = bound_model
         get_llm_model.return_value = model
-        retrieve_knowledge.return_value = []
+        retrieve_knowledge.side_effect = [
+            [KnowledgeContextItem(content="权限申请说明")],
+            [],
+        ]
         conversation_id = "conv-query-rewrite"
 
         run_agent(AgentChatRequest(
             conversation_id=conversation_id,
             message="临时权限怎么申请？",
-            knowledge_context=[KnowledgeContextItem(content="权限申请说明")],
         ))
         response = run_agent(AgentChatRequest(
             conversation_id=conversation_id,
             message="最长可以申请几天？",
-            knowledge_context=[],
         ))
 
-        retrieve_knowledge.assert_called_once_with(
+        self.assertEqual(
             "临时权限最长可以申请多少天？",
-            config.rag_top_k,
+            retrieve_knowledge.call_args_list[1].args[0],
         )
+        self.assertEqual(config.rag_top_k, retrieve_knowledge.call_args_list[1].args[1])
         self.assertEqual("最长可以申请 30 天。", response.answer)
 
+    @patch("app.agent.nodes.retrieve_knowledge")
     @patch("app.agent.nodes.get_llm_model")
-    def test_run_agent_reuses_messages_without_leaking_previous_citations(self, get_llm_model):
-        model, bound_model = self.create_model(
+    def test_run_agent_reuses_recent_knowledge_for_follow_up(
+        self,
+        get_llm_model,
+        retrieve_knowledge,
+    ):
+        context = KnowledgeContextItem(
+            document_id=7,
+            document_title="权限申请说明",
+            file_name="permission.md",
+            chunk_id=8,
+            chunk_index=0,
+            content="临时权限最长可以申请 30 天。",
+            score=0.92,
+        )
+        router_llm = Mock()
+        router_llm.invoke.side_effect = [
+            Mock(
+                should_retrieve=True,
+                should_reuse_recent_context=False,
+                reason="首轮涉及企业制度",
+            ),
+            Mock(
+                should_retrieve=False,
+                should_reuse_recent_context=True,
+                reason="最近片段已经包含最长申请天数",
+            ),
+        ]
+        bound_model = Mock()
+        bound_model.invoke.side_effect = [
+            AIMessage(content="临时权限最长可以申请 30 天。"),
+            AIMessage(content="最长可以申请 30 天。"),
+        ]
+        model = Mock()
+        model.with_structured_output.return_value = router_llm
+        model.bind_tools.return_value = bound_model
+        get_llm_model.return_value = model
+        retrieve_knowledge.return_value = [context]
+        conversation_id = "conv-reuse-recent-knowledge"
+
+        first_response = run_agent(AgentChatRequest(
+            conversation_id=conversation_id,
+            message="临时权限最长可以申请几天？",
+        ))
+        second_response = run_agent(AgentChatRequest(
+            conversation_id=conversation_id,
+            message="那最长是多久？",
+        ))
+
+        retrieve_knowledge.assert_called_once_with("临时权限最长可以申请几天？", config.rag_top_k)
+        self.assertTrue(first_response.citations)
+        self.assertTrue(second_response.citations)
+        self.assertTrue(second_response.citations[0].startswith("knowledge://document/7/chunk/8?"))
+        self.assertEqual("最长可以申请 30 天。", second_response.answer)
+
+    @patch("app.agent.nodes.retrieve_knowledge")
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_reuses_messages_without_leaking_previous_citations(
+        self,
+        get_llm_model,
+        retrieve_knowledge,
+    ):
+        router_llm = Mock()
+        router_llm.invoke.side_effect = [
+            Mock(
+                should_retrieve=True,
+                should_reuse_recent_context=False,
+                reason="首轮涉及企业知识",
+            ),
+            Mock(
+                should_retrieve=False,
+                should_reuse_recent_context=False,
+                reason="普通追问不检索",
+            ),
+        ]
+        bound_model = Mock()
+        bound_model.invoke.side_effect = [
             AIMessage(content="第一轮回答"),
             AIMessage(content="第二轮回答"),
-            should_retrieve=False,
-        )
+        ]
+        model = Mock()
+        model.with_structured_output.return_value = router_llm
+        model.bind_tools.return_value = bound_model
         get_llm_model.return_value = model
+        retrieve_knowledge.return_value = [self.context]
         conversation_id = "conv-memory"
 
         first_response = run_agent(AgentChatRequest(
             conversation_id=conversation_id,
             message="支付失败怎么处理？",
-            knowledge_context=[self.context],
         ))
         second_response = run_agent(AgentChatRequest(
             conversation_id=conversation_id,
             message="再解释一下",
-            knowledge_context=[],
         ))
 
         second_messages = bound_model.invoke.call_args_list[1].args[0]
-        router_llm = model.with_structured_output.return_value
-        router_prompt = router_llm.invoke.call_args.args[0][1]["content"]
+        router_prompt = router_llm.invoke.call_args_list[1].args[0][1]["content"]
         self.assertEqual(1, sum(message.type == "system" for message in second_messages))
         self.assertTrue(any(message.content == "第一轮回答" for message in second_messages))
         self.assertIn("支付失败怎么处理？", router_prompt)
@@ -256,16 +350,71 @@ class WorkflowTest(TestCase):
         run_agent(AgentChatRequest(
             conversation_id="conv-isolated-a",
             message="会话 A 问题",
-            knowledge_context=[],
         ))
         run_agent(AgentChatRequest(
             conversation_id="conv-isolated-b",
             message="会话 B 问题",
-            knowledge_context=[],
         ))
 
         second_messages = bound_model.invoke.call_args_list[1].args[0]
         self.assertFalse(any(message.content == "会话 A 回答" for message in second_messages))
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_allows_general_conversation_without_knowledge(self, get_llm_model):
+        model, bound_model = self.create_model(
+            AIMessage(content="你好，我是 WorkPilot。很高兴认识你，小王。"),
+            should_retrieve=False,
+        )
+        get_llm_model.return_value = model
+
+        response = run_agent(AgentChatRequest(
+            conversation_id="conv-general-conversation",
+            message="我叫小王，我喜欢打台球",
+        ))
+
+        llm_messages = bound_model.invoke.call_args.args[0]
+        system_prompt = llm_messages[0].content
+        user_prompt = llm_messages[-1].content
+        self.assertEqual("你好，我是 WorkPilot。很高兴认识你，小王。", response.answer)
+        self.assertIn("可以直接自然回应", system_prompt)
+        self.assertIn("不要因为没有知识片段就拒答", system_prompt)
+        self.assertIn("我叫小王，我喜欢打台球", user_prompt)
+        self.assertIn("未检索到相关知识片段", user_prompt)
+        self.assertNotIn("请直接自然回应", user_prompt)
+        self.assertNotIn("请简短确认你已理解", user_prompt)
+        self.assertEqual([], response.citations)
+
+    @patch.object(config, "AGENT_CONTEXT_MAX_CHARS", 10000)
+    @patch.object(config, "AGENT_CONTEXT_RECENT_MESSAGES", 4)
+    @patch.object(config, "AGENT_CONTEXT_MAX_MESSAGES", 4)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_limits_llm_messages_for_long_conversation(self, get_llm_model):
+        model, bound_model = self.create_model(
+            *[
+                AIMessage(content=f"长对话回答 {index}")
+                for index in range(1, 7)
+            ],
+            should_retrieve=False,
+        )
+        get_llm_model.return_value = model
+        conversation_id = "conv-long-context-window"
+
+        for index in range(1, 7):
+            run_agent(AgentChatRequest(
+                conversation_id=conversation_id,
+                message=f"长对话问题 {index}",
+            ))
+
+        last_llm_messages = bound_model.invoke.call_args_list[-1].args[0]
+        last_llm_contents = [
+            getattr(message, "content", "")
+            for message in last_llm_messages
+        ]
+        self.assertLessEqual(len(last_llm_messages), 4)
+        self.assertEqual(1, sum(message.type == "system" for message in last_llm_messages))
+        self.assertTrue(any("长对话问题 6" in content for content in last_llm_contents))
+        self.assertFalse(any("长对话问题 1" in content for content in last_llm_contents))
+        self.assertFalse(any(content == "长对话回答 1" for content in last_llm_contents))
 
     @patch.object(config, "checkpointer_provider", "redis")
     def test_run_agent_rejects_redis_provider_before_initialization(self):

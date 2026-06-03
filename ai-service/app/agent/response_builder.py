@@ -6,23 +6,41 @@ _TICKET_KEYWORDS = ["失败", "故障", "error", "failed", "异常"]
 
 
 def should_suggest_ticket(message: str) -> bool:
+    """判断当前问题是否包含需要人工介入倾向的关键词。"""
     lowered = message.lower()
     return any(keyword in lowered for keyword in _TICKET_KEYWORDS)
 
 
-def build_steps(ticket_suggested: bool) -> list[str]:
+def build_steps(
+    ticket_suggested: bool,
+    *,
+    retrieval_route: str = "",
+    retrieval_reason: str = "",
+    retrieval_query: str = "",
+    retrieval_error: str | None = None,
+) -> list[str]:
+    """构建前端展示的执行步骤，并附带结构化检索观测信息。"""
     steps = [
         "识别用户意图",
-        "检索企业知识库",
+        f"retrieval_route={retrieval_route or 'unknown'}",
+    ]
+    if retrieval_reason:
+        steps.append(f"retrieval_reason={retrieval_reason}")
+    if retrieval_query:
+        steps.append(f"retrieval_query={retrieval_query}")
+    if retrieval_error:
+        steps.append(f"retrieval_error={retrieval_error}")
+    steps.extend([
         "基于知识片段或工具结果生成回答",
         "判断是否需要人工介入",
-    ]
+    ])
     if ticket_suggested:
         steps.append("建议转人工处理")
     return steps
 
 
 def build_fallback_answer(knowledge_context: list[KnowledgeContextItem]) -> str:
+    """构建 LLM 或工具异常时的可解释降级回答。"""
     if not knowledge_context:
         return "LLM 服务暂时不可用，且当前没有检索到可用的知识片段。"
 
@@ -36,10 +54,12 @@ def build_fallback_answer(knowledge_context: list[KnowledgeContextItem]) -> str:
 
 
 def build_citations(knowledge_context: list[KnowledgeContextItem]) -> list[str]:
+    """根据知识片段生成前端可解析的引用 URI 列表。"""
     return [format_citation(item) for item in knowledge_context]
 
 
 def format_citation(item: KnowledgeContextItem) -> str:
+    """将单条知识片段格式化为 knowledge:// 引用 URI。"""
     preview = item.content.strip().replace("\n", " ")
     if len(preview) > 120:
         preview = preview[:120] + "..."
@@ -53,6 +73,7 @@ def format_citation(item: KnowledgeContextItem) -> str:
 
 
 def format_score(score: float | None) -> str:
+    """格式化引用相似度分数，缺失时返回 unknown。"""
     if score is None:
         return "unknown"
     return f"{score:.4f}"

@@ -3,11 +3,38 @@ from unittest.mock import Mock, patch
 
 from langchain_core.messages import AIMessage
 
-from app.agent.llm_client import answer
+from app.agent.llm_client import SYSTEM_PROMPT, answer, build_user_prompt
 from app.schemas import KnowledgeContextItem
 
 
 class LlmClientTest(TestCase):
+    def test_build_user_prompt_allows_general_conversation_without_knowledge(self):
+        prompt = build_user_prompt("我叫小王，我喜欢打台球", [])
+
+        self.assertIn("未检索到相关知识片段", prompt)
+        self.assertIn("我叫小王，我喜欢打台球", prompt)
+        self.assertNotIn("自我介绍", prompt)
+        self.assertNotIn("表达偏好", prompt)
+        self.assertNotIn("请直接自然回应", prompt)
+        self.assertNotIn("请简短确认你已理解", prompt)
+        self.assertNotIn("请基于以上知识片段回答用户问题", prompt)
+
+    def test_system_prompt_owns_general_conversation_rules(self):
+        self.assertIn("自我介绍", SYSTEM_PROMPT)
+        self.assertIn("表达偏好", SYSTEM_PROMPT)
+        self.assertIn("可以直接自然回应", SYSTEM_PROMPT)
+        self.assertIn("不要因为没有知识片段就拒答", SYSTEM_PROMPT)
+
+    def test_build_user_prompt_keeps_knowledge_first_when_context_exists(self):
+        prompt = build_user_prompt(
+            "临时权限最长可以申请几天？",
+            [KnowledgeContextItem(content="临时权限最长可以申请 30 天。")],
+        )
+
+        self.assertIn("临时权限最长可以申请 30 天。", prompt)
+        self.assertIn("临时权限最长可以申请几天？", prompt)
+        self.assertNotIn("请优先基于以上知识片段回答用户问题", prompt)
+
     @patch("app.agent.llm_client.get_llm_model")
     def test_answer_executes_tool_call_and_returns_second_llm_response(self, get_llm_model):
         model = Mock()
