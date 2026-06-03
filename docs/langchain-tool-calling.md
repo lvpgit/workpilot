@@ -10,7 +10,8 @@ WorkPilot 当前保留手写工具调用循环，用于理解 Agent Runtime 的�
 ai-service/app/tools/current_time.py
 ai-service/app/tools/__init__.py
 ai-service/app/agent/tool_executor.py
-ai-service/app/agent/llm_client.py
+ai-service/app/agent/nodes.py
+ai-service/app/agent/workflow.py
 ```
 
 当前链路：
@@ -157,6 +158,18 @@ agent = create_agent(
 它会自动处理模型调用、工具执行、`ToolMessage` 回传和循环停止条件。
 
 当前手写实现适合学习和早期验证。后续工具数量增加后，可以迁移到 `create_agent`，减少重复维护。
+
+## 与短期记忆的关系
+
+当前工具调用已经位于 LangGraph 工作流中。`AIMessage.tool_calls` 和执行后的 `ToolMessage` 会进入
+`messages` channel，并由 checkpointer 随 thread State 一起保存。
+
+这意味着工具结果也属于上下文治理范围。后续需要按业务价值、体积和敏感程度决定：
+
+- 是否跨轮保留。
+- 是否裁剪或摘要。
+- 是否在写入 checkpoint 前脱敏。
+- 是否只保留结构化结果，而不是完整原始响应。
 
 ## 企业项目还需要补什么
 

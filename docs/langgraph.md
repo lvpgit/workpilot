@@ -86,8 +86,9 @@ response = agent.invoke(
 )
 ```
 
-避免每个请求重复构建和编译图。当前使用 `InMemorySaver` 保存会话状态，并将
-`conversation_id` 映射为 LangGraph 的 `thread_id`。
+避免每个请求重复构建和编译图。当前通过 checkpointer factory 创建 memory 或 Redis saver，
+并将 `conversation_id` 映射为 LangGraph 的 `thread_id`。FastAPI lifespan 会在服务启动时初始化
+配置指定的 saver，并重新编译 Graph；Redis 模式会执行 `RedisSaver.setup()`，服务关闭时释放连接。
 
 ## 5. AgentState
 
@@ -509,28 +510,31 @@ call_llm -> execute_tools -> call_llm
 
 ## 13. 当前限制
 
-1. `ai-service/.env` 默认 `CHECKPOINTER_PROVIDER=memory`，只支持单进程内短期记忆；
-   部署或本地 Redis 联调时应在该文件中切换为 `redis`。
-   Redis 模式已接入 FastAPI lifespan，会执行 `RedisSaver.setup()`，支持跨进程恢复、TTL 和读取续期。
-2. query rewrite 当前使用通用 LLM，后续可根据延迟和成本切换为更轻量的模型。
-3. 工具最多执行一轮。
-4. 写操作工具尚未接入权限、审计和人工确认。
-5. 工作流步骤目前是固定文本，还没有记录真实节点轨迹。
+1. `messages` 会随着同一 thread 的对话轮次持续追加，尚未增加 Token 上限、裁剪或摘要。
+2. 代码和 `ai-service/.env.example` 默认 `CHECKPOINTER_PROVIDER=memory`；部署或本地 Redis 联调时，
+   在 `ai-service/.env` 中切换为 `redis`。Redis 模式已支持跨进程恢复、TTL 和读取续期。
+3. query rewrite 当前使用通用 LLM，后续可根据延迟和成本切换为更轻量的模型。
+4. 工具最多执行一轮。
+5. 写操作工具尚未接入权限、审计和人工确认。
+6. 工作流步骤目前是固定文本，还没有记录真实节点轨迹。
 
 ## 14. 后续扩展方向
 
 ### 短期
 
-1. 为状态图补充真实节点执行轨迹。
-2. 为同一 `thread_id` 增加串行化或并发控制。
-3. 根据需要新增联网搜索等只读工具。
+1. 为 `messages` 增加 Token 上限、裁剪和摘要策略。
+2. 区分 checkpoint 保存状态、State 中保留消息和每次发送给 LLM 的上下文。
+3. 为状态图补充真实节点执行轨迹。
+4. 根据需要新增联网搜索等只读工具。
 
 ### 中期
 
-1. 增加工单查询工具。
-2. 为创建工单、修改状态等写工具增加人工确认节点。
-3. 增加工具级超时、重试和审计日志。
-4. 根据工具复杂度评估是否迁移到 LangChain `create_agent`。
+1. 将用户身份与 `conversation_id` 绑定，并增加服务端 checkpoint 清理接口。
+2. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
+3. 增加工单查询工具。
+4. 为创建工单、修改状态等写工具增加人工确认节点。
+5. 增加工具级超时、重试和审计日志。
+6. 根据工具复杂度评估是否迁移到 LangChain `create_agent`。
 
 ### 长期
 

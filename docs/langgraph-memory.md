@@ -751,9 +751,9 @@ Redis checkpointer 已完成可配置运行时接入：
 
 ### 短期
 
-1. 为同一 `thread_id` 增加串行化或并发控制。
+1. 为 `messages` 增加 Token 上限、trim 和摘要策略。
 2. 设计绑定用户身份的 checkpoint 清理接口。
-3. 为 `messages` 增加 Token 上限、trim 和摘要策略。
+3. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
 
 ### 中期
 

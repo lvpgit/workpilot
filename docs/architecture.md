@@ -12,7 +12,7 @@ Vue Web
   v
 Spring Boot backend
   |-- MySQL: 用户、权限、工单、知识库元数据、审计日志
-  |-- Redis: 会话缓存、限流、短期任务状态
+  |-- Redis Session: 登录态与角色缓存
   |-- MinIO: 文档和附件对象存储
   |
   v
@@ -20,6 +20,7 @@ FastAPI ai-service
   |-- LangGraph: Agent 状态机
   |-- LangChain: 模型与工具适配
   |-- Qdrant: 向量检索
+  |-- Redis Checkpoint: thread 短期记忆、TTL 与跨进程恢复
 ```
 
 ## 后端职责
@@ -32,11 +33,23 @@ FastAPI ai-service
 
 ## AI 服务职责
 
-- 文档切分、向量化、检索
+- 问答阶段的 query embedding、向量检索、过滤和 rerank
 - Agent 工作流编排
 - 工具调用参数生成
 - 回答生成和引用来源整理
 - 失败回退和人工确认节点
+
+当前文档上传、切分和索引写入仍由 backend 负责；ai-service 负责问答阶段的 query embedding、
+Qdrant 检索、过滤、rerank 和上下文拼装。
+
+## 两个 Redis 的职责
+
+| 服务 | 当前用途 | 生命周期 |
+|---|---|---|
+| `redis` | backend 登录 Session，保存 `sessionId -> 当前用户` | 登录会话级 |
+| `redis-checkpoint` | LangGraph checkpointer，保存 `thread_id -> checkpoint 历史` | 对话 thread 级，默认 TTL 7 天且读取续期 |
+
+两者应保持隔离。登录 Session 解决“当前请求是谁”，checkpoint 解决“同一段对话如何恢复上一轮 State”。
 
 ## 前端职责
 
@@ -46,4 +59,3 @@ FastAPI ai-service
 - 工具配置
 - 执行轨迹可视化
 - 系统管理
-

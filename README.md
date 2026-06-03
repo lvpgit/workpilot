@@ -7,7 +7,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 后端业务服务：Spring Boot、MyBatis、Maven、MySQL、Redis
 - AI 服务：FastAPI、LangGraph、LangChain、RAG、向量数据库
 - 前端后台：Vue 3、TypeScript、Vite
-- 基础设施：Docker Compose、MySQL、Redis、MinIO、Qdrant
+- 基础设施：Docker Compose、MySQL、Redis Session、Redis Checkpoint、MinIO、Qdrant
 
 ## 模块边界
 
@@ -48,8 +48,7 @@ mvn spring-boot:run
 
 ```powershell
 cd ai-service
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+conda activate agent-dev
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8001
 ```
@@ -92,14 +91,27 @@ cd web
 npm run build
 ```
 
-## 第一阶段 MVP
+## 当前能力
 
 - 用户登录与角色模型
-- 知识库文档元数据管理
-- Agent 对话入口
+- Redis Session 登录态、权限校验和审计日志
+- 知识文档上传、解析、切分、Embedding 和 Qdrant 检索
+- LangGraph Agent、工具调用、RAG 路由、query rewrite 和 rerank
+- 基于 `conversation_id -> thread_id` 的短期多轮记忆
+- 可配置 Redis checkpointer、7 天 TTL、读取续期和跨服务重启恢复
 - 工单创建与状态流转
-- AI 服务提供可替换的 Agent 工作流接口
-- 前端完成工作台、知识库、工单三个核心页面
+- 前端工作台、知识库、工单和审计日志页面
+
+当前下一步：为持续增长的 `messages` 增加 Token 上限、裁剪和摘要策略。
+
+## 关键文档
+
+- [项目总览](PROJECT_OVERVIEW.md)
+- [交接记录](HANDOFF.md)
+- [RAG 检索链路](docs/rag.md)
+- [LangGraph 工作流](docs/langgraph.md)
+- [LangGraph 记忆机制](docs/langgraph-memory.md)
+- [开发路线图](docs/roadmap.md)
 
 ## 后续演进
 

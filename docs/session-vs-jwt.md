@@ -11,6 +11,14 @@ WorkPilot 当前是企业内部知识库与工单协同 Agent 平台，权限控
 前端请求 -> 携带 X-Session-Id -> 后端查 Redis 恢复当前用户和角色
 ```
 
+需要注意：项目中另有一个独立的 Redis Checkpoint 服务，用于保存 LangGraph thread 的短期记忆。
+它不参与登录校验。两个 Redis 的职责不同：
+
+| Redis | 用途 |
+|---|---|
+| Session Redis | `sessionId -> 当前用户身份和角色` |
+| Checkpoint Redis | `thread_id -> LangGraph checkpoint 历史` |
+
 ## 当前方案：Redis Session
 
 Redis Session 的核心思想是：登录状态保存在后端。

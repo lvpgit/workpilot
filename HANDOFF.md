@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-05-31
+更新时间：2026-06-02
 
 ## 当前项目位置
 
@@ -24,8 +24,8 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 
 - `web/`：Vue 3 + TypeScript + Vite
 - `backend/`：Spring Boot 3 + Java 21 + MyBatis + MySQL
-- `ai-service/`：FastAPI mock Agent 服务
-- `infra/`：MySQL、Redis、MinIO、Qdrant
+- `ai-service/`：FastAPI Agent/RAG 服务
+- `infra/`：MySQL、Redis Session、Redis Checkpoint、MinIO、Qdrant
 - `docs/`：架构、接口、路线图
 
 ### 第一阶段业务闭环
@@ -101,7 +101,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 新增 `VectorStoreService`
   - `VectorStoreServiceImpl` 已接入官方 `io.qdrant:client`，通过 gRPC 连接 Qdrant
   - 首次写入时会检查并创建 Qdrant collection
-  - point payload 包含 `documentId`、`chunkId`、`chunkIndex`、`content`、`charCount`
+  - point payload 包含 `documentId`、`documentTitle`、`fileName`、`chunkId`、`chunkIndex`、`content`、`charCount`
   - `KnowledgeIndexService` 已通过 `VectorStoreService.upsertKnowledgeChunk(...)` 获取 `vectorId`
   - 上传知识文档后自动执行切分、embedding、写入 Qdrant，并将文档状态更新为 `INDEXED`
 - 知识检索服务 MVP：
@@ -114,13 +114,15 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 请求参数：`query`、可选 `limit`
   - 返回 Qdrant 命中的 chunk、相似度和 payload 信息
 - Agent 接入知识检索：
-  - `AgentService.chat(...)` 会先调用 AI 服务，再用用户消息检索知识库
-  - 如果检索命中 chunk，会把命中结果转成 `knowledge://document/{documentId}/chunk/{chunkId} score={score}` 引用
+  - 通过 `RAG_SEARCH_LOCATION=backend|ai-service` 控制问答阶段的检索位置，默认使用 `ai-service`
+  - backend 模式下，`AgentService.chat(...)` 会先检索知识库，再将片段传给 ai-service
+  - ai-service 模式下，backend 不再执行 Java 检索，由 LangGraph 节点完成 query embedding、Qdrant 检索、过滤和 rerank
+  - 如果检索命中 chunk，会返回带来源信息的 `knowledge://document/{documentId}/chunk/{chunkId}?...` 引用
   - 如果知识检索失败或无命中，保留 AI 服务原始 citations，避免 Agent 对话不可用
 - Agent 知识上下文传递：
-  - `AgentService.chat(...)` 现在会先检索知识库，再调用 ai-service
-  - `AgentClient` 调用 `/agent/chat` 时会传递 `knowledge_context`
-  - ai-service mock workflow 已根据最相关 chunk 生成回答，并返回对应 citations
+  - backend 模式下，`AgentClient` 调用 `/agent/chat` 时会传递 `knowledge_context`
+  - ai-service 收到 backend 片段时会直接复用，不再重复检索 Qdrant
+  - ai-service 未收到片段时会自行检索，并根据最终片段生成回答和 citations
 - 前端引用来源展示：
   - Agent 工作台会解析 `knowledge://document/{documentId}/chunk/{chunkId} score={score}`
   - 知识库引用展示为卡片，显示文档 ID、chunk ID 和相似度
@@ -205,14 +207,14 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 当前评估集包含 25 条问题
   - 接入 query rewrite 后：路由准确率 `100%`，原始召回命中率 `100%`，向量阈值过滤后命中率 `78.95%`，最终命中率 `94.74%`
   - 新增 `docs/rag.md` 和 `docs/langgraph.md`
-- 进程内多轮对话记忆 MVP：
-  - LangGraph 已接入 `InMemorySaver`
+- 多轮对话短期记忆 MVP：
+  - LangGraph 已接入可配置 memory/Redis checkpointer
   - `conversation_id` 已映射为 LangGraph `thread_id`
   - 新增 `reset_turn` 节点，每轮重置知识片段、引用、错误和工具轮数等单轮状态
   - `messages` 会跨请求保留，后续轮次只追加当前 user prompt，不重复写入 system prompt
   - 前端不再使用固定会话 ID，改为本地生成 UUID 并保存到 `localStorage`
   - Agent 工作台新增“新建会话”，用于清空当前上下文并切换到新 ID
-  - 当前记忆仅保存在 ai-service 进程内，服务重启后会丢失
+  - memory provider 仅支持当前进程；Redis provider 支持跨 ai-service 重启恢复 State
   - 新增多轮消息复用、引用隔离和不同会话隔离测试
 - 多轮 RAG query rewrite：
   - `AgentState` 已新增 `conversation_history` 和 `retrieval_query`
@@ -228,7 +230,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 当前评估：路由准确率 `100%`，最终文档命中率 `94.74%`，query rewrite 准确率 `100%`
   - 已完成真实两轮联调：“临时权限怎么申请？” -> “最长可以申请几天？”
   - 第二轮检索问题成功改写为“临时权限最长可以申请几天？”，回答“不超过三十天”并返回知识库引用
-  - AI 服务测试当前为 `57` 项通过
+  - AI 服务测试当前为 `65` 项通过
 - 已知环境提示：
   - 本地 `qdrant-client==1.17.1` 与 Qdrant 服务端 `1.12.4` 版本跨度过大
   - 当前检索仍可运行，后续应升级 Qdrant 服务端或将 Python client 对齐到兼容版本
@@ -312,21 +314,26 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：完善多轮对话记忆和 Agent 状态持久化。
+下一步建议做：为 Redis 短期记忆增加长对话上下文治理。
 
 目标：
 
 ```text
-真实文档文本 -> 真实 embedding -> Qdrant -> 真实语义检索 -> Agent 引用/回答
+持续增长的 messages
+-> Token 统计与上限
+-> 保留近期消息
+-> 裁剪或摘要较早消息
+-> 控制每次发送给 LLM 的上下文
 ```
 
 建议实现顺序：
 
-1. 将 `InMemorySaver` 替换为 Redis checkpointer，并增加会话 TTL。
-2. 为长对话增加消息数量或 Token 上限，并评估会话摘要策略。
-3. 扩充 RAG 评估集，并将通用 LLM rerank 替换为专用 rerank 模型。
-4. 后续根据业务需要新增联网搜索、工单查询等工具。
-5. 写操作工具再增加权限、审计和人工确认策略。
+1. 为长对话增加 Token 上限、裁剪和摘要策略。
+2. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
+3. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
+4. 扩充 RAG 评估集，并将通用 LLM rerank 替换为专用 rerank 模型。
+5. 后续根据业务需要新增联网搜索、工单查询等工具。
+6. 写操作工具再增加权限、审计和人工确认策略。
 
 ## 下一次会话怎么接上
 
@@ -359,7 +366,7 @@ npm run build
 - 默认 TTL 为 `10080` 分钟，即 7 天；读取 checkpoint 时默认续期。
 - `/health` 已暴露 `checkpointerProvider`、`checkpointTtlMinutes` 和 `checkpointRefreshOnRead`。
 - `/health` 不暴露 Redis URL 或密码。
-- 本阶段尚未切换运行时 Saver，AI Service 仍使用 `InMemorySaver`。
+- 阶段二完成时尚未切换运行时 Saver；该工作已在阶段三完成。
 - 已使用 `agent-dev` 环境运行 AI Service 全量单元测试：`Ran 57 tests`，结果为 `OK`。
 - `agent-dev` 是共享环境，`pip check` 仍报告其他工具包的既有约束冲突；其中 `hello-agents 0.2.9`
   要求 `openai<2.0.0`，而当前 `langchain-openai 1.1.12` 会安装 `openai 2.40.0`。
@@ -396,6 +403,6 @@ npm run build
 
 下一步：
 
-1. 为同一 `thread_id` 增加串行化或并发控制。
-2. 为长对话增加 Token 上限、裁剪和摘要策略。
-3. 在用户身份与 `conversation_id` 完成绑定后，再增加安全的服务端 checkpoint 清理接口。
+1. 为长对话增加 Token 上限、裁剪和摘要策略。
+2. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
+3. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。

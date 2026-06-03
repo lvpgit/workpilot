@@ -20,7 +20,8 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank 和进程内多轮对话记忆。后续重点是 Redis 状态持久化、长对话治理和受控写操作工具。
+当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank 和 Redis 持久化短期记忆。
+后续重点是长对话上下文治理、会话归属校验、受控写操作工具和并发治理。
 
 ### 知识库
 
@@ -203,7 +204,7 @@ infra/mysql/init/001_schema.sql
 - MySQL 初始化表结构
 - 健康检查接口
 - Agent 对话接口
-- AI 服务 mock workflow
+- AI 服务初始 mock workflow，后续已升级为真实 LLM + LangGraph 工作流
 - 后端调用 AI 服务
 - AI 服务不可用时的后端 fallback
 - Agent 运行记录落库
@@ -224,7 +225,7 @@ infra/mysql/init/001_schema.sql
 - 知识检索服务，输入问题后生成查询向量并调用 Qdrant search 返回相关 chunk
 - 知识检索调试接口：`POST /api/knowledge/search`
 - Agent 对话已接入知识检索命中结果，并返回真实 `knowledge://...` citations
-- Agent 调用 ai-service 时已传递 `knowledge_context`，ai-service mock workflow 会基于最相关 chunk 生成回答
+- backend 检索模式下，Agent 调用 ai-service 时会传递 `knowledge_context`；ai-service 的 LangGraph 工作流会复用片段生成回答
 - 前端 Agent 工作台已将知识库 citations 展示为引用卡片
 - 第三方客户端配置收敛：`MinioClient`、`QdrantClient`、AI 服务 `RestClient` 已统一声明为 Spring Bean，相关配置已通过 `@ConfigurationProperties` 管理
 - Embedding provider 可配置：默认使用 mock，本地或生产可通过 `EMBEDDING_PROVIDER=openai` 切换到基于官方 `openai-java` SDK 的 embedding 服务
@@ -239,7 +240,7 @@ infra/mysql/init/001_schema.sql
 - Agent 已支持 LangChain 原生工具调用：当前提供 `get_current_time`，并通过白名单执行器限制可调用工具；无知识命中时仍会进入 LLM 工具选择；时间工具已完成真实联调
 - 新增 `docs/langchain-tool-calling.md`，记录当前手写工具调用循环的底层原理和后续演进方向
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
-- Agent 已基于 `conversation_id -> thread_id` 和 `InMemorySaver` 支持进程内多轮对话记忆
+- Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
 - 前端已通过 `localStorage` 保存会话 ID，并支持创建新会话
 - 已新增独立 `redis:8.2.6` checkpoint 服务，端口为 `6380`，开启 AOF 持久化
@@ -249,7 +250,7 @@ infra/mysql/init/001_schema.sql
 - ai-service `/health` 已暴露 `checkpointerReady`，且不会泄漏 Redis URL 或密码
 - AI 服务已增加结构化 LLM 检索路由，无关问题会跳过 Qdrant
 - AI 服务已增加向量相似度阈值过滤和基于现有 LLM 的结构化 rerank
-- 新增 RAG 离线评估集和评估脚本，接入 rerank 后最终目标文档命中率为 `93.33%`
+- 新增 RAG 离线评估集和评估脚本，接入 query rewrite 后最终目标文档命中率为 `94.74%`
 - 新增 `docs/rag.md` 和 `docs/langgraph.md`
 - 后端统一异常响应
 - 参数校验错误格式化
@@ -282,12 +283,11 @@ infra/mysql/init/001_schema.sql
 
 ### 2. Agent 记忆与工具调用
 
-- 为同一 `thread_id` 增加串行化或并发控制
 - 为长对话增加 Token 上限、裁剪和摘要策略
-- 在用户身份与 `conversation_id` 完成绑定后增加服务端 checkpoint 清理接口
+- 将用户身份与 `conversation_id` 绑定，并增加服务端 checkpoint 清理接口
+- 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制
 - 根据业务需要增加联网搜索、工单查询等工具
 - 为写操作工具增加权限、审计和人工确认
-- LangGraph 多节点工作流
 - 人工确认节点
 - Agent 执行轨迹落库
 
@@ -317,8 +317,7 @@ http://localhost:8080/api/swagger-ui/index.html
 ```powershell
 cd ai-service
 Copy-Item .env.example .env
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+conda activate agent-dev
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8001
 ```

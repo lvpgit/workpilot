@@ -1,13 +1,13 @@
 # 开发路线图
 
-## Phase 1: 能跑通的闭环
+## 已完成：Phase 1 能跑通的闭环
 
 - 后端健康检查、工单基础接口、知识库基础接口、Agent 转发接口
 - AI 服务提供 `/agent/chat` 接口，先返回可解释的模拟工作流结果
 - 前端完成后台骨架、工作台、知识库、工单页面
 - Docker Compose 启动 MySQL、Redis、MinIO、Qdrant
 
-## Phase 2: 企业后端基本功
+## 已完成：Phase 2 企业后端基本功
 
 - RBAC 权限模型
 - MyBatis 接入真实表
@@ -16,27 +16,51 @@
 - Redis 会话缓存
 - OpenAPI 接口文档
 
-## Phase 3: RAG
+## 已完成：Phase 3 RAG 与质量控制
 
 - 文档上传到 MinIO
 - 文档解析、切分、向量化
 - Qdrant 检索
 - 答案引用来源展示
 - 检索质量评价
+- 检索路由、query rewrite、向量阈值过滤和 LLM rerank
 
-## Phase 4: Agent 工具调用
+## 已完成：Phase 4 LangGraph 短期记忆持久化
 
-- 工具注册中心
-- 工具权限控制
-- LangGraph 多节点工作流
+- `conversation_id -> thread_id`
+- `messages` 与精简 `conversation_history`
+- 单轮临时状态重置
+- 前端生成会话 ID，并支持新建会话
+- 独立 `redis:8.2.6` checkpoint 服务
+- memory/Redis checkpointer factory
+- 7 天 TTL、读取续期、跨 ai-service 重启恢复和会话隔离
+- `/health` 暴露 checkpointer provider 与 ready 状态
+
+## 当前：Phase 5 长对话上下文治理
+
+- 为持续增长的 `messages` 增加 Token 统计和上限
+- 保留近期原始消息
+- 裁剪或摘要较早消息
+- 区分 checkpoint 保存状态、State 中保留消息和实际 LLM 输入
+- 增加长对话回归测试
+
+## 后续：Phase 6 会话安全与并发治理
+
+- 将用户身份与 `conversation_id` 绑定
+- 增加安全的服务端 checkpoint 清理接口
+- 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制
+
+## 后续：Phase 7 Agent 工具调用增强
+
+- 扩充联网搜索、工单查询等只读工具
+- 为写操作工具增加权限控制、审计和幂等
 - 人工确认节点
-- Agent 执行轨迹落库
+- 真实 Agent 节点执行轨迹落库
 
-## Phase 5: 项目作品化
+## 后续：Phase 8 项目作品化
 
 - 完整部署文档
 - 架构图、流程图、数据库设计
 - 演示数据
 - 简历项目描述
 - 核心难点复盘
-

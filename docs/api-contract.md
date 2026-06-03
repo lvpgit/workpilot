@@ -69,6 +69,8 @@ knowledge://document/1/chunk/10 score=0.9100
   "knowledge_context": [
     {
       "document_id": 1,
+      "document_title": "支付系统排障手册",
+      "file_name": "payment-runbook.md",
       "chunk_id": 10,
       "chunk_index": 0,
       "content": "支付失败排查步骤...",
@@ -160,7 +162,7 @@ file: .txt 或 .md 文件，最大 5MB
 文件元数据 -> knowledge_documents
 解析文本 -> knowledge_documents.content_text
 文本切分 -> knowledge_chunks
-mock embedding -> Qdrant
+embedding -> Qdrant
 状态 -> INDEXED
 ```
 
@@ -221,3 +223,24 @@ Agent 对话
   "message": "订单支付失败率升高，帮我排查"
 }
 ```
+
+`conversation_id` 会映射为 LangGraph `thread_id`。当 AI Service 使用 Redis checkpointer 时，
+相同 ID 会在调用 Graph 前自动恢复此前 checkpoint；不同 ID 的短期记忆相互隔离。
+
+### 健康检查
+
+`GET /health`
+
+返回字段包括：
+
+```json
+{
+  "status": "ok",
+  "checkpointerProvider": "redis",
+  "checkpointerReady": true,
+  "checkpointTtlMinutes": 10080,
+  "checkpointRefreshOnRead": true
+}
+```
+
+健康检查不会暴露 Redis URL、密码或 LLM API key。
