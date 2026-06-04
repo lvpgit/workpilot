@@ -3,8 +3,8 @@ package com.workpilot.service.impl;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.entity.AgentRun;
-import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.vo.AgentChatResponse;
+import com.workpilot.service.impl.AgentConversationService.AgentRunLock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -34,30 +34,33 @@ public class AgentService {
 
     public AgentChatResponse chat(AgentChatRequest request, String currentUsername) {
         log.info("agent 请求参数: {}", request);
-        AgentConversation conversation = conversationService.requireOwnedActiveConversation(
+        AgentRunLock runLock = conversationService.acquireRunLock(
                 request.conversationId(),
                 currentUsername
         );
+        try {
+            AgentChatResponse response = agentClient.chat(request);
+            conversationService.touchConversation(runLock.conversationId(), runLock.ownerUsername());
+            // 将本次对话的关键结果落库，便于后续审计与追踪。
 
-        AgentChatResponse response = agentClient.chat(request);
-        conversationService.touchConversation(conversation.getConversationId(), conversation.getOwnerUsername());
-        // 将本次对话的关键结果落库，便于后续审计与追踪。
+            AgentRun param = AgentRun.builder()
+                    .conversationId(request.conversationId())
+                    .ownerUsername(runLock.ownerUsername())
+                    .userMessage(request.message())
+                    .finalAnswer(response.answer())
+                    .status(STATUS_COMPLETED)
+                    .build();
+            agentRunMapper.insert(param);
 
-        AgentRun param = AgentRun.builder()
-                .conversationId(request.conversationId())
-                .ownerUsername(conversation.getOwnerUsername())
-                .userMessage(request.message())
-                .finalAnswer(response.answer())
-                .status(STATUS_COMPLETED)
-                .build();
-        agentRunMapper.insert(param);
-
-        auditLogService.record(
-                "Agent 对话",
-                "Agent 运行记录",
-                String.valueOf(param.getId()),
-                "Agent 对话完成，会话 ID：%s".formatted(request.conversationId())
-        );
-        return response;
+            auditLogService.record(
+                    "Agent 对话",
+                    "Agent 运行记录",
+                    String.valueOf(param.getId()),
+                    "Agent 对话完成，会话 ID：%s".formatted(request.conversationId())
+            );
+            return response;
+        } finally {
+            conversationService.releaseRunLock(runLock);
+        }
     }
 }

@@ -19,8 +19,25 @@ public class AgentSchemaInitializer implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         conversationMapper.ensureTable();
+        ensureAgentConversationRunLockColumns();
         if (agentRunMapper.countColumn("owner_username") == 0) {
             agentRunMapper.addOwnerUsernameColumn();
+        }
+    }
+
+    /** 为旧 agent_conversations 表补齐 Agent 运行锁相关字段。 */
+    private void ensureAgentConversationRunLockColumns() {
+        if (conversationMapper.countColumn("running") == 0) {
+            conversationMapper.addRunningColumn();
+        }
+        if (conversationMapper.countColumn("run_lock_token") == 0) {
+            conversationMapper.addRunLockTokenColumn();
+        }
+        if (conversationMapper.countColumn("run_lock_expires_at") == 0) {
+            conversationMapper.addRunLockExpiresAtColumn();
+        }
+        if (conversationMapper.countColumn("running_started_at") == 0) {
+            conversationMapper.addRunningStartedAtColumn();
         }
     }
 }

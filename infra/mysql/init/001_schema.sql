@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS agent_conversations
     updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     last_active_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at      TIMESTAMP    NULL,
+    running         TINYINT(1)   NOT NULL DEFAULT 0,
+    run_lock_token  VARCHAR(64)  NULL,
+    run_lock_expires_at TIMESTAMP NULL,
+    running_started_at TIMESTAMP NULL,
     UNIQUE KEY uk_agent_conversations_conversation_id (conversation_id),
     INDEX idx_agent_conversations_owner_status (owner_username, status),
     INDEX idx_agent_conversations_last_active_at (last_active_at)

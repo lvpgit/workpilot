@@ -68,6 +68,11 @@
 ## 当前：Phase 6.5 并发治理
 
 - 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制
+- 已完成底座：`agent_conversations` 新增运行锁字段，启动时可为旧表补字段，Mapper 已提供抢锁和释放锁的原子 SQL
+- 已完成服务端接入：`AgentConversationService` 和 `AgentService.chat(...)` 使用运行锁包裹 ai-service 调用，成功和异常都会释放锁
+- 删除运行中的会话会返回 `409 CONFLICT`
+- 已完成前端接入：`409 CONFLICT` 会展示会话处理中提示，Agent 运行中禁用会话切换、新建和删除
+- 已完成真实多标签页联调：同一会话同时发起两个 Agent 请求时，第二个请求会被服务端运行锁拦截，并在前端展示处理中提示
 
 ## 后续：Phase 7 Agent 工具调用增强
 

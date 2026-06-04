@@ -14,6 +14,7 @@ import {
   setCurrentSession,
   uploadDocument,
   updateTicketStatus,
+  ApiError,
   type AuditLog,
   type AgentConversation,
   type AgentChatResponse,
@@ -51,6 +52,7 @@ const documentForm = ref({
 })
 const documentFileInput = ref<HTMLInputElement | null>(null)
 const loading = ref(false)
+const agentRunning = ref(false)
 const error = ref('')
 
 type ParsedCitation = {
@@ -106,7 +108,7 @@ function resetConversationState() {
 }
 
 function startNewConversation() {
-  if (!canRunAgent()) return
+  if (!canRunAgent() || agentRunning.value) return
   safeRun(async () => {
     const created = await createAgentConversation()
     conversations.value = [created, ...conversations.value.filter((item) => item.conversationId !== created.conversationId)]
@@ -123,6 +125,7 @@ function setActiveConversation(id: string) {
 }
 
 function onConversationChanged() {
+  if (agentRunning.value) return
   setActiveConversation(conversationId.value)
 }
 
@@ -145,7 +148,7 @@ async function selectFallbackConversation() {
 }
 
 function deleteCurrentConversation() {
-  if (!canRunAgent() || !conversationId.value) return
+  if (!canRunAgent() || !conversationId.value || agentRunning.value) return
   const deletingConversationId = conversationId.value
   safeRun(async () => {
     await deleteAgentConversation(deletingConversationId)
@@ -185,10 +188,18 @@ async function safeRun(task: () => Promise<void>) {
   try {
     await task()
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Unknown error'
+    error.value = normalizeErrorMessage(err)
   } finally {
     loading.value = false
   }
+}
+
+/** 将后端错误转换成页面可读提示，特别处理同一会话并发运行的 409。 */
+function normalizeErrorMessage(err: unknown) {
+  if (err instanceof ApiError && err.status === 409) {
+    return err.message || '当前会话正在处理中，请稍后再试'
+  }
+  return err instanceof Error ? err.message : 'Unknown error'
 }
 
 async function loadInitialData() {
@@ -256,17 +267,22 @@ function switchView(view: 'workspace' | 'knowledge' | 'tickets' | 'audit') {
 }
 
 function runAgent() {
-  if (!canRunAgent()) return
+  if (!canRunAgent() || agentRunning.value) return
   safeRun(async () => {
-    if (!conversationId.value) {
-      await ensureActiveConversation()
+    agentRunning.value = true
+    try {
+      if (!conversationId.value) {
+        await ensureActiveConversation()
+      }
+      if (!conversationId.value) {
+        throw new Error('请先创建 Agent 会话')
+      }
+      createdAgentTicketId.value = null
+      agentResult.value = await chatWithAgent(conversationId.value, message.value)
+      auditLogs.value = await listAuditLogs()
+    } finally {
+      agentRunning.value = false
     }
-    if (!conversationId.value) {
-      throw new Error('请先创建 Agent 会话')
-    }
-    createdAgentTicketId.value = null
-    agentResult.value = await chatWithAgent(conversationId.value, message.value)
-    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -538,7 +554,7 @@ onUnmounted(() => {
                 <select
                   v-if="conversations.length > 0"
                   v-model="conversationId"
-                  :disabled="loading"
+                  :disabled="loading || agentRunning"
                   aria-label="选择会话"
                   @change="onConversationChanged"
                 >
@@ -550,10 +566,10 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="conversation-actions">
-              <button class="secondary" :disabled="loading || !canRunAgent()" type="button" @click="startNewConversation">新建会话</button>
+              <button class="secondary" :disabled="loading || agentRunning || !canRunAgent()" type="button" @click="startNewConversation">新建会话</button>
               <button
                 class="text-button danger"
-                :disabled="loading || !canRunAgent() || !conversationId"
+                :disabled="loading || agentRunning || !canRunAgent() || !conversationId"
                 type="button"
                 @click="deleteCurrentConversation"
               >
@@ -562,7 +578,9 @@ onUnmounted(() => {
             </div>
           </div>
           <textarea id="agent-message" v-model="message" rows="7" />
-          <button class="primary" :disabled="loading || !canRunAgent()" @click="runAgent">运行 Agent</button>
+          <button class="primary" :disabled="loading || agentRunning || !canRunAgent()" @click="runAgent">
+            {{ agentRunning ? 'Agent 运行中' : '运行 Agent' }}
+          </button>
           <p v-if="!canRunAgent()" class="permission-note">当前角色只能查看数据，不能运行 Agent。</p>
         </div>
 

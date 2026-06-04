@@ -21,4 +21,8 @@ public class AgentConversation {
     private LocalDateTime updatedAt;
     private LocalDateTime lastActiveAt;
     private LocalDateTime deletedAt;
+    private Boolean running;
+    private String runLockToken;
+    private LocalDateTime runLockExpiresAt;
+    private LocalDateTime runningStartedAt;
 }

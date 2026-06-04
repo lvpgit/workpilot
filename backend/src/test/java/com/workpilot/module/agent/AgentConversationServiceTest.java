@@ -12,6 +12,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,6 +100,68 @@ class AgentConversationServiceTest {
         service.touchConversation("conv-1", "operator");
 
         verify(conversationMapper).touchActive("conv-1", "operator");
+    }
+
+    @Test
+    void acquireRunLockReturnsLockWhenMapperUpdatesRow() {
+        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        when(conversationMapper.findByConversationId("conv-1")).thenReturn(ownedConversation("conv-1", "operator"));
+        when(conversationMapper.acquireRunLock(
+                eq("conv-1"),
+                eq("operator"),
+                any(String.class),
+                any(LocalDateTime.class)
+        )).thenReturn(1);
+
+        AgentConversationService.AgentRunLock lock = service.acquireRunLock(" conv-1 ", " operator ");
+
+        assertThat(lock.conversationId()).isEqualTo("conv-1");
+        assertThat(lock.ownerUsername()).isEqualTo("operator");
+        assertThat(lock.token()).isNotBlank();
+    }
+
+    @Test
+    void acquireRunLockRejectsWhenConversationIsAlreadyRunning() {
+        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        when(conversationMapper.findByConversationId("conv-1")).thenReturn(ownedConversation("conv-1", "operator"));
+        when(conversationMapper.acquireRunLock(
+                eq("conv-1"),
+                eq("operator"),
+                any(String.class),
+                any(LocalDateTime.class)
+        )).thenReturn(0);
+
+        assertThatThrownBy(() -> service.acquireRunLock("conv-1", "operator"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("当前会话正在处理中");
+    }
+
+    @Test
+    void releaseRunLockDelegatesToMapperWithToken() {
+        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService.AgentRunLock lock = new AgentConversationService.AgentRunLock(
+                "conv-1",
+                "operator",
+                "token-1"
+        );
+        when(conversationMapper.releaseRunLock("conv-1", "operator", "token-1")).thenReturn(1);
+
+        service.releaseRunLock(lock);
+
+        verify(conversationMapper).releaseRunLock("conv-1", "operator", "token-1");
+    }
+
+    @Test
+    void deleteConversationRejectsActiveRunLock() {
+        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversation conversation = ownedConversation("conv-1", "operator");
+        conversation.setRunning(true);
+        conversation.setRunLockExpiresAt(LocalDateTime.now().plusMinutes(5));
+        when(conversationMapper.findByConversationId("conv-1")).thenReturn(conversation);
+
+        assertThatThrownBy(() -> service.deleteConversation("conv-1", "operator"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("当前会话正在处理中");
     }
 
     @Test

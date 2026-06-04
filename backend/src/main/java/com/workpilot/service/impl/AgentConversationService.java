@@ -6,9 +6,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
@@ -16,6 +18,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 @Slf4j
 public class AgentConversationService {
     private static final String STATUS_ACTIVE = "ACTIVE";
+    private static final int RUN_LOCK_TTL_MINUTES = 10;
 
     private final AgentConversationMapper conversationMapper;
     private final AuditLogService auditLogService;
@@ -69,6 +72,41 @@ public class AgentConversationService {
         return conversation;
     }
 
+    /** 抢占当前用户会话的 Agent 运行锁，防止同一会话并发写入 LangGraph checkpoint。 */
+    public AgentRunLock acquireRunLock(String conversationId, String currentUser) {
+        AgentConversation conversation = requireOwnedActiveConversation(conversationId, currentUser);
+        String lockToken = UUID.randomUUID().toString();
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(RUN_LOCK_TTL_MINUTES);
+        int affectedRows = conversationMapper.acquireRunLock(
+                conversation.getConversationId(),
+                conversation.getOwnerUsername(),
+                lockToken,
+                expiresAt
+        );
+        if (affectedRows == 0) {
+            throw new ResponseStatusException(CONFLICT, "当前会话正在处理中，请稍后再试");
+        }
+        return new AgentRunLock(conversation.getConversationId(), conversation.getOwnerUsername(), lockToken);
+    }
+
+    /** 释放当前请求持有的 Agent 运行锁；释放失败只记录日志，避免覆盖主流程结果。 */
+    public void releaseRunLock(AgentRunLock lock) {
+        if (lock == null) {
+            return;
+        }
+        int affectedRows = conversationMapper.releaseRunLock(
+                lock.conversationId(),
+                lock.ownerUsername(),
+                lock.token()
+        );
+        if (affectedRows == 0) {
+            log.warn(
+                    "Agent 会话运行锁释放失败，可能已过期或被其他请求接管，conversationId={}",
+                    lock.conversationId()
+            );
+        }
+    }
+
     /** 更新当前用户会话的最后活跃时间。 */
     public void touchConversation(String conversationId, String currentUser) {
         AgentConversation conversation = requireOwnedActiveConversation(conversationId, currentUser);
@@ -78,6 +116,9 @@ public class AgentConversationService {
     /** 将当前用户会话标记为已删除，并尝试清理 ai-service 中对应的 checkpoint。 */
     public void deleteConversation(String conversationId, String currentUser) {
         AgentConversation conversation = requireOwnedActiveConversation(conversationId, currentUser);
+        if (isRunLockActive(conversation)) {
+            throw new ResponseStatusException(CONFLICT, "当前会话正在处理中，请稍后删除");
+        }
         conversationMapper.markDeleted(conversation.getConversationId(), conversation.getOwnerUsername());
         // 清理 ai-service 中对应的 redis checkpoint，清理失败不影响删除流程。
         boolean checkpointDeleted = agentClient.deleteCheckpoint(conversation.getConversationId());
@@ -93,6 +134,15 @@ public class AgentConversationService {
                 conversation.getConversationId(),
                 "删除 Agent 会话：%s".formatted(conversation.getConversationId())
         );
+    }
+
+    /** 判断会话运行锁是否仍在有效期内。 */
+    private boolean isRunLockActive(AgentConversation conversation) {
+        if (!Boolean.TRUE.equals(conversation.getRunning())) {
+            return false;
+        }
+        LocalDateTime expiresAt = conversation.getRunLockExpiresAt();
+        return expiresAt == null || expiresAt.isAfter(LocalDateTime.now());
     }
 
     /** 生成统一前缀的会话 ID，便于日志和 Redis checkpoint 中识别业务来源。 */
@@ -114,5 +164,9 @@ public class AgentConversationService {
             throw new IllegalArgumentException("会话 ID 不能为空");
         }
         return conversationId.trim();
+    }
+
+    /** Agent 运行锁凭证，用于确保释放锁时只释放当前请求持有的锁。 */
+    public record AgentRunLock(String conversationId, String ownerUsername, String token) {
     }
 }

@@ -56,6 +56,17 @@ export interface CurrentUser {
 
 let authHeaders: Record<string, string> = {}
 
+export class ApiError extends Error {
+  status: number
+
+  /** 保存后端错误状态码，便于前端按 401、409 等状态做精细化处理。 */
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
 export function setCurrentSession(sessionId: string) {
   authHeaders = {
     'X-Session-Id': sessionId
@@ -85,7 +96,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     if (response.status === 401 && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('workpilot:unauthorized'))
     }
-    throw new Error(payload?.message || `Request failed: ${response.status}`)
+    throw new ApiError(payload?.message || `Request failed: ${response.status}`, response.status)
   }
 
   return payload.data as T

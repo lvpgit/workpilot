@@ -485,6 +485,17 @@ npm run build
 
 下一步：
 
-1. 进入并发治理：在多标签页、自动重试或多实例部署前，为同一 `conversation_id` / `thread_id`
-   增加串行化、幂等或“运行中”保护，避免同一会话并发写 checkpoint。
-2. 可选补充一份手工验收清单或端到端脚本，固化阶段六的创建、选择、聊天、删除和 checkpoint 清理流程。
+1. 阶段 6.5 并发治理已完成服务端接入：
+   - `agent_conversations` 已新增 `running`、`run_lock_token`、`run_lock_expires_at`、`running_started_at` 字段。
+   - 启动时 schema initializer 会为旧表补齐上述字段。
+   - `AgentConversationMapper` 已新增 `acquireRunLock(...)` 和 `releaseRunLock(...)` 原子更新方法。
+   - `AgentConversationService` 已新增运行锁凭证、抢锁和释放锁方法；抢锁失败返回 `409 CONFLICT`。
+   - `AgentService.chat(...)` 已用运行锁包裹 ai-service 调用，成功和异常都会在 `finally` 中释放锁。
+   - 删除运行中的会话会返回 `409 CONFLICT`，避免运行请求继续写入已删除会话的 checkpoint。
+   - 已运行 backend `mvn test`：`Tests run: 43, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
+   - 前端已接入 `409 CONFLICT` 提示，并在 Agent 运行中禁用会话切换、新建和删除。
+   - 已运行 web `npm run build`，结果为构建成功；本地 dev server 首页返回 HTTP 200。
+   - 已完成真实多标签页联调：同一会话同时发起两个 Agent 请求时，第二个请求会被后端运行锁拦截，
+     前端会展示“当前会话正在处理中”提示。
+2. 阶段 6.5 并发治理主线已完成，下一步可进入 Phase 7 Agent 工具调用增强。
+3. 可选补充一份手工验收清单或端到端脚本，固化阶段六的创建、选择、聊天、删除、checkpoint 清理和并发锁流程。

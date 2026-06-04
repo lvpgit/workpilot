@@ -71,6 +71,9 @@ X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 删除当前登录用户的 Agent 会话。后端会先校验会话归属，再将业务会话软删除，并调用 ai-service 清理对应
 LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
+如果该会话正在运行 Agent 请求且运行锁未过期，接口会返回 `409 CONFLICT`，避免运行中的请求继续写入已删除
+会话的 checkpoint。
+
 当前联调结论：前端只使用后端创建和返回的 `conversationId`；创建/选择会话后调用 `POST /api/agent/chat`
 可以通过归属校验；删除当前会话后，前端会刷新列表并切换到剩余会话，或在没有剩余会话时自动创建新会话。
 
@@ -93,6 +96,8 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
 `conversationId` 必须先通过 `POST /api/agent/conversations` 创建，并且归属于当前登录用户。
 后端调用 ai-service 前会校验会话归属；越权、已删除或不存在的会话不会继续调用 ai-service。
+同一 `conversationId` 同一时间只允许一个 Agent 请求运行；如果已有请求正在处理，后端会返回
+`409 CONFLICT`，提示当前会话正在处理中。
 
 返回中的 `citations` 会优先使用知识库检索命中结果：
 
