@@ -442,6 +442,31 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.conversation-controls {
+  margin-top: 6px;
+  max-width: min(420px, 100%);
+}
+
+.conversation-controls select {
+  margin-top: 8px;
+}
+
+.conversation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.text-button.danger {
+  border-color: #fecaca;
+  color: #be123c;
+}
+
+.text-button.danger:hover {
+  background: #fff1f2;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

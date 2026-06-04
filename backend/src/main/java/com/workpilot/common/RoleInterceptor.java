@@ -30,7 +30,7 @@ public class RoleInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        //通过sessionid可以获取当前用户角色（存在redis中）
+        //通过sessionid可以获取当前用户角色（存在redis中），每个用户的sessionid不同，且每次登录都会更新sessionid
         AuthSession session = sessionService.findBySessionId(request.getHeader("X-Session-Id")).orElse(null);
         if (session != null) {
             request.setAttribute(CURRENT_SESSION_ATTRIBUTE, session);

@@ -58,6 +58,33 @@ public class AgentClient {
         }
     }
 
+    /** 删除 ai-service 中指定会话的 LangGraph checkpoint thread。 */
+    public boolean deleteCheckpoint(String conversationId) {
+        try {
+            restClient.delete()
+                    .uri("/agent/checkpoints/{conversationId}", conversationId)
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (RestClientResponseException ex) {
+            log.warn(
+                    "AI 服务 checkpoint 删除失败，conversationId={}，status={}，responseBody={}",
+                    conversationId,
+                    ex.getStatusCode(),
+                    ex.getResponseBodyAsString()
+            );
+            return false;
+        } catch (RuntimeException ex) {
+            log.warn(
+                    "AI 服务 checkpoint 删除失败，conversationId={}，异常类型={}",
+                    conversationId,
+                    ex.getClass().getSimpleName(),
+                    ex
+            );
+            return false;
+        }
+    }
+
     private Map<String, Object> buildRequestBody(AgentChatRequest request) {
         Map<String, Object> body = new HashMap<>();
         body.put("conversation_id", request.conversationId());

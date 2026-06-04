@@ -8,7 +8,7 @@ from app.schemas import AgentChatRequest, AgentChatResponse
 
 configure_logging()
 
-from app.agent.workflow import initialize_agent, run_agent, shutdown_agent
+from app.agent.workflow import delete_agent_checkpoint, initialize_agent, run_agent, shutdown_agent
 
 
 @asynccontextmanager
@@ -31,6 +31,15 @@ def health() -> dict[str, str | bool | int | float]:
 @app.post("/agent/chat", response_model=AgentChatResponse)
 def chat(request: AgentChatRequest) -> AgentChatResponse:
     return run_agent(request)
+
+
+@app.delete("/agent/checkpoints/{conversation_id}")
+def delete_checkpoint(conversation_id: str) -> dict[str, str | bool]:
+    delete_agent_checkpoint(conversation_id)
+    return {
+        "conversation_id": conversation_id,
+        "deleted": True,
+    }
 
 if __name__ == "__main__":
     import uvicorn

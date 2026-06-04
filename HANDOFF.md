@@ -444,11 +444,47 @@ npm run build
   checkpoint 是执行过程中按 super-step 保存的状态快照；摘要只改变最新 State 和后续 checkpoint，不会回写修改旧 checkpoint。
 - 已使用 `agent-dev` 环境运行 AI Service 全量单元测试：`Ran 86 tests`，结果为 `OK`。
 - 已运行 backend `mvn test`：`Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
+- 阶段六会话安全主线已完成并通过真实联调：
+  - 新增 `agent_conversations` 表，用于登记 `conversation_id`、`owner_username`、标题、状态和活跃时间。
+  - `agent_runs` 已补充 `owner_username` 字段，后续用于按用户追踪 Agent 运行记录。
+  - 后端已新增 `AgentConversation` 实体、`AgentConversationMapper` 和 `AgentSchemaInitializer`，
+    启动时会确保会话表存在，并为已有 `agent_runs` 表补齐 `owner_username` 列。
+  - 已完成 `AgentConversationService`：支持创建会话、查询当前用户 ACTIVE 会话、归属校验、更新活跃时间和软删除会话。
+  - 已补充 `AgentConversationServiceTest`，覆盖创建、列表、归属校验、越权、touch 和软删除。
+  - 已新增 `AgentConversationController`，提供 `POST /api/agent/conversations` 和 `GET /api/agent/conversations`。
+  - 已新增 `AgentConversationResponse`，会话接口不向前端暴露 `owner_username`。
+  - 已补充 `AgentConversationControllerTest`，覆盖创建和列表接口使用当前登录用户。
+  - `AgentController.chat(...)` 已读取当前登录用户，并将 username 传给 `AgentService.chat(...)`。
+  - `AgentService.chat(...)` 调用 ai-service 前会校验 `conversation_id` 属于当前登录用户；越权或已删除会话不会调用 ai-service。
+  - `AgentService.chat(...)` 已写入 `agent_runs.owner_username`，并在调用成功后更新会话 `last_active_at`。
+  - 已补充 `AgentControllerTest` 和 `AgentServiceTest`，覆盖 chat 传递当前用户、归属校验、owner 写入和越权拦截。
+  - 已运行 backend `mvn test`：`Tests run: 35, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
+  - 前端已切换为通过后端创建和选择 Agent 会话：登录后查询 `GET /api/agent/conversations`，无会话时自动调用
+    `POST /api/agent/conversations` 创建默认会话。
+  - 前端“新建会话”按钮已改为调用后端创建会话，不再自行生成可用的 `conversationId`。
+  - 前端会话选择器会展示当前用户 ACTIVE 会话，`localStorage` 只保存当前选中的后端会话 ID。
+  - 已运行 web `npm run build`，结果为构建成功；Vite dev server 已启动在 `http://localhost:5173`。
+  - ai-service 已新增内部接口 `DELETE /agent/checkpoints/{conversation_id}`，用于删除指定会话对应的
+    LangGraph checkpoint thread。
+  - 已新增 `delete_agent_checkpoint(...)`，内部调用运行时 checkpointer 的 `delete_thread(...)`。
+  - 已补充 ai-service main/workflow 测试，覆盖删除接口、调用 `delete_thread` 和 Redis provider 未初始化时的拒绝。
+  - 已运行 ai-service 全量单元测试：`Ran 89 tests`，结果为 `OK`。
+  - backend `AgentClient` 已新增 `deleteCheckpoint(conversationId)`，调用 ai-service
+    `DELETE /agent/checkpoints/{conversation_id}`；调用失败时记录日志并返回 `false`。
+  - backend `DELETE /api/agent/conversations/{conversationId}` 已接入：先校验当前用户会话归属，再软删除业务会话，
+    随后尝试清理 ai-service checkpoint；checkpoint 清理失败不会回滚业务删除。
+  - 已补充 backend 测试，覆盖 `AgentClient.deleteCheckpoint(...)`、Controller 删除接口、服务层删除时清理 checkpoint、
+    以及 checkpoint 清理失败不阻断业务删除。
+  - 已运行 backend `mvn test`：`Tests run: 38, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
+  - 前端已新增“删除会话”入口，调用 `DELETE /api/agent/conversations/{conversationId}`。
+  - 删除当前会话后，前端会刷新会话列表；有剩余会话则切换到最近会话，没有则自动创建新会话。
+  - 已再次运行 web `npm run build`，结果为构建成功。
+  - 已完成前后端真实联调：登录后可以自动创建/选择会话，运行 Agent 时会通过后端会话归属校验，
+    `agent_runs.owner_username` 正常写入。
+  - 已完成删除会话真实联调：业务会话软删除、ai-service checkpoint 清理、前端自动切换或新建会话均符合预期。
 
 下一步：
 
-1. 用前端多轮 RAG 追问验证 `retrieval_route` 是否符合预期，并观察最近知识片段误复用率。
-2. 用 Redis checkpointer 做真实长对话验收，确认摘要后的 `messages` 不再无限增长，且跨重启后 `conversation_summary` 可恢复。
-3. 前端真实长对话验收：确认摘要存在时普通对话、RAG 追问和工具调用仍能正常回答。
-4. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
-5. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
+1. 进入并发治理：在多标签页、自动重试或多实例部署前，为同一 `conversation_id` / `thread_id`
+   增加串行化、幂等或“运行中”保护，避免同一会话并发写 checkpoint。
+2. 可选补充一份手工验收清单或端到端脚本，固化阶段六的创建、选择、聊天、删除和 checkpoint 清理流程。

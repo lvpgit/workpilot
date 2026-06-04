@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 from langchain_core.messages import AIMessage, ToolMessage
 
 from app.agent import workflow
-from app.agent.workflow import run_agent
+from app.agent.workflow import delete_agent_checkpoint, run_agent
 from app.config import config
 from app.observability import get_llm_fallback_count
 from app.schemas import AgentChatRequest, KnowledgeContextItem
@@ -463,3 +463,19 @@ class WorkflowTest(TestCase):
         with patch.object(workflow, "_checkpointer_context", None):
             with self.assertRaisesRegex(RuntimeError, "Redis checkpointer 尚未初始化"):
                 run_agent(self.request)
+
+    def test_delete_agent_checkpoint_deletes_thread(self):
+        checkpointer = Mock()
+        compiled_agent = Mock()
+        compiled_agent.checkpointer = checkpointer
+
+        with patch.object(workflow, "agent", compiled_agent):
+            delete_agent_checkpoint(" conv-delete ")
+
+        checkpointer.delete_thread.assert_called_once_with("conv-delete")
+
+    @patch.object(config, "checkpointer_provider", "redis")
+    def test_delete_agent_checkpoint_rejects_redis_provider_before_initialization(self):
+        with patch.object(workflow, "_checkpointer_context", None):
+            with self.assertRaisesRegex(RuntimeError, "Redis checkpointer 尚未初始化"):
+                delete_agent_checkpoint("conv-delete")

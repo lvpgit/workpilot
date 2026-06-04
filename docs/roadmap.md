@@ -52,10 +52,21 @@
 - 待验证：开启 Redis checkpointer 后做真实长对话跨重启验收
 - 待验证：摘要后的普通对话、RAG 追问和工具调用真实联调
 
-## 后续：Phase 6 会话安全与并发治理
+## 已完成：Phase 6 会话安全与 checkpoint 清理
 
-- 将用户身份与 `conversation_id` 绑定
-- 增加安全的服务端 checkpoint 清理接口
+- 已完成会话归属模型：新增 `agent_conversations` 表，`agent_runs` 补充 `owner_username`
+- 已新增 `AgentConversation` 实体、`AgentConversationMapper` 和启动时 schema initializer
+- 已完成 `AgentConversationService`，支持创建、列表、归属校验、touch 和软删除
+- 已新增 `POST /api/agent/conversations` 和 `GET /api/agent/conversations`
+- 已将 `POST /api/agent/chat` 接入用户归属校验，并写入 `agent_runs.owner_username`
+- 前端已切换为通过后端创建、查询和选择 Agent 会话，不再自行生成可用的 `conversationId`
+- ai-service 已新增 `DELETE /agent/checkpoints/{conversation_id}`，用于删除 LangGraph checkpoint thread
+- backend 已新增 `DELETE /api/agent/conversations/{conversationId}`，并调用 ai-service checkpoint 清理接口
+- 前端已新增删除/清除会话入口，删除后会自动切换或新建会话
+- 已完成真实联调：创建/选择会话、运行 Agent、归属校验、删除业务会话和 checkpoint 清理流程均已通过
+
+## 当前：Phase 6.5 并发治理
+
 - 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制
 
 ## 后续：Phase 7 Agent 工具调用增强

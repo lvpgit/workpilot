@@ -2,8 +2,9 @@ package com.workpilot.service.impl;
 
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
-import com.workpilot.pojo.vo.AgentChatResponse;
 import com.workpilot.pojo.entity.AgentRun;
+import com.workpilot.pojo.entity.AgentConversation;
+import com.workpilot.pojo.vo.AgentChatResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -18,24 +19,33 @@ public class AgentService {
     private final AgentClient agentClient;
     private final AgentRunMapper agentRunMapper;
     private final AuditLogService auditLogService;
+    private final AgentConversationService conversationService;
 
     // 构造器注入使依赖明确且便于单元测试。
     public AgentService(AgentClient agentClient,
                         AgentRunMapper agentRunMapper,
-                        AuditLogService auditLogService) {
+                        AuditLogService auditLogService,
+                        AgentConversationService conversationService) {
         this.agentClient = agentClient;
         this.agentRunMapper = agentRunMapper;
         this.auditLogService = auditLogService;
+        this.conversationService = conversationService;
     }
 
-    public AgentChatResponse chat(AgentChatRequest request) {
+    public AgentChatResponse chat(AgentChatRequest request, String currentUsername) {
         log.info("agent 请求参数: {}", request);
+        AgentConversation conversation = conversationService.requireOwnedActiveConversation(
+                request.conversationId(),
+                currentUsername
+        );
 
         AgentChatResponse response = agentClient.chat(request);
+        conversationService.touchConversation(conversation.getConversationId(), conversation.getOwnerUsername());
         // 将本次对话的关键结果落库，便于后续审计与追踪。
 
         AgentRun param = AgentRun.builder()
                 .conversationId(request.conversationId())
+                .ownerUsername(conversation.getOwnerUsername())
                 .userMessage(request.message())
                 .finalAnswer(response.answer())
                 .status(STATUS_COMPLETED)

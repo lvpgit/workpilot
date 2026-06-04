@@ -253,6 +253,7 @@ infra/mysql/init/001_schema.sql
 - ai-service `/health` 已暴露 `checkpointerReady`、上下文窗口配置和 RAG 最近片段复用开关，且不会泄漏 Redis URL 或密码
 - AI 服务已接入长对话上下文窗口阶段一：`call_llm_node` 调用 LLM 前会裁剪 `messages`，保留 system prompt、当前用户问题、最近消息和尾部工具调用链；默认窗口为 `48` 条消息上限、最近 `32` 条消息和 `24000` 字符上限
 - AI 服务已接入长对话摘要阶段二：`summarize_messages_node` 会将较早消息压缩进 `conversation_summary`，并用 `RemoveMessage` 删除 checkpoint 中被摘要覆盖的旧消息
+- 阶段六会话安全主线已完成并通过真实联调：新增 `agent_conversations` 表，`agent_runs` 补充 `owner_username`，并新增后端实体、Mapper、启动时 schema initializer、`AgentConversationService`、会话创建/列表/删除接口、Agent chat 归属校验、ai-service checkpoint 删除接口和前端后端会话创建/选择/删除流程；登录后创建/选择会话、运行 Agent、删除会话和 checkpoint 清理均已通过联调
 - AI 服务已增加结构化 LLM 检索路由，无关问题会跳过 Qdrant
 - AI 服务已增加同一会话内最近知识片段复用：后续 RAG 追问会先判断上一轮 `recent_knowledge_context` 是否足够，足够时跳过 Qdrant 检索
 - Agent 响应 `steps` 已包含 `retrieval_route`、`retrieval_reason`、`retrieval_query` 和 `retrieval_error`，便于前端联调检索行为

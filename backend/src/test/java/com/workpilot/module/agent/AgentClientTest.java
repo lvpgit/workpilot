@@ -21,6 +21,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.http.HttpMethod.DELETE;
 import static org.springframework.http.HttpMethod.POST;
 
 class AgentClientTest {
@@ -53,6 +54,25 @@ class AgentClientTest {
 
         assertThat(response.conversationId()).isEqualTo("conv-001");
         assertThat(response.answer()).isEqualTo("ok");
+        server.verify();
+    }
+
+    @Test
+    void deleteCheckpointCallsAiServiceCheckpointEndpoint() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://ai-service");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        AgentClient client = new AgentClient(builder.build());
+
+        server.expect(once(), requestTo("http://ai-service/agent/checkpoints/conv-001"))
+                .andExpect(method(DELETE))
+                .andRespond(withSuccess("""
+                        {
+                          "conversation_id": "conv-001",
+                          "deleted": true
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThat(client.deleteCheckpoint("conv-001")).isTrue();
         server.verify();
     }
 

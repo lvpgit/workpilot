@@ -47,10 +47,32 @@ CREATE TABLE IF NOT EXISTS agent_runs
 (
     id              BIGINT PRIMARY KEY AUTO_INCREMENT,
     conversation_id VARCHAR(64) NOT NULL,
+    owner_username  VARCHAR(64),
     user_message    TEXT        NOT NULL,
     final_answer    TEXT,
     status          VARCHAR(32) NOT NULL,
-    created_at      TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at      TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_agent_runs_conversation_id (conversation_id),
+    INDEX idx_agent_runs_owner_username (owner_username)
+);
+
+ALTER TABLE agent_runs
+    ADD COLUMN IF NOT EXISTS owner_username VARCHAR(64) AFTER conversation_id;
+
+CREATE TABLE IF NOT EXISTS agent_conversations
+(
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    conversation_id VARCHAR(64)  NOT NULL,
+    owner_username  VARCHAR(64)  NOT NULL,
+    title           VARCHAR(255),
+    status          VARCHAR(32)  NOT NULL DEFAULT 'ACTIVE',
+    created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    last_active_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at      TIMESTAMP    NULL,
+    UNIQUE KEY uk_agent_conversations_conversation_id (conversation_id),
+    INDEX idx_agent_conversations_owner_status (owner_username, status),
+    INDEX idx_agent_conversations_last_active_at (last_active_at)
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs

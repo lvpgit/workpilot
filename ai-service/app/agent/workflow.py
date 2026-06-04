@@ -143,3 +143,23 @@ def run_agent(request: AgentChatRequest) -> AgentChatResponse:
         citations=response["citations"],
         ticket_suggested=response["ticket_suggested"],
     )
+
+
+def delete_agent_checkpoint(conversation_id: str) -> None:
+    """删除指定会话对应的 LangGraph checkpoint thread。"""
+    normalized_conversation_id = conversation_id.strip()
+    if not normalized_conversation_id:
+        raise ValueError("conversation_id 不能为空")
+
+    if config.checkpointer_provider == "redis" and _checkpointer_context is None:
+        raise RuntimeError("Redis checkpointer 尚未初始化")
+
+    checkpointer = getattr(agent, "checkpointer", None)
+    if checkpointer is None or not hasattr(checkpointer, "delete_thread"):
+        raise RuntimeError("当前 LangGraph checkpointer 不支持删除 thread")
+
+    checkpointer.delete_thread(normalized_conversation_id)
+    logger.info(
+        "LangGraph checkpoint thread 删除完成，conversationId=%s",
+        normalized_conversation_id,
+    )

@@ -45,14 +45,54 @@ X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 ### Agent 对话
 
+`POST /api/agent/conversations`
+
+创建当前登录用户的 Agent 会话。该接口需要携带 `X-Session-Id`，仅 `ADMIN` / `OPERATOR` 可用。
+
+返回：
+
+```json
+{
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "title": null,
+  "status": "ACTIVE",
+  "createdAt": "2026-06-04T15:41:00",
+  "updatedAt": "2026-06-04T15:41:00",
+  "lastActiveAt": "2026-06-04T15:41:00"
+}
+```
+
+`GET /api/agent/conversations`
+
+查询当前登录用户的 ACTIVE Agent 会话列表，不会返回其他用户的会话，也不会暴露 `ownerUsername`。
+
+`DELETE /api/agent/conversations/{conversationId}`
+
+删除当前登录用户的 Agent 会话。后端会先校验会话归属，再将业务会话软删除，并调用 ai-service 清理对应
+LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
+
+当前联调结论：前端只使用后端创建和返回的 `conversationId`；创建/选择会话后调用 `POST /api/agent/chat`
+可以通过归属校验；删除当前会话后，前端会刷新列表并切换到剩余会话，或在没有剩余会话时自动创建新会话。
+
+返回：
+
+```json
+{
+  "deleted": true
+}
+```
+
 `POST /api/agent/chat`
 
 ```json
 {
-  "conversationId": "conv-001",
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
   "message": "订单支付失败率升高，帮我排查"
 }
 ```
+
+`conversationId` 必须先通过 `POST /api/agent/conversations` 创建，并且归属于当前登录用户。
+后端调用 ai-service 前会校验会话归属；越权、已删除或不存在的会话不会继续调用 ai-service。
 
 返回中的 `citations` 会优先使用知识库检索命中结果：
 
@@ -229,6 +269,23 @@ Agent 对话
 
 `conversation_id` 会映射为 LangGraph `thread_id`。当 AI Service 使用 Redis checkpointer 时，
 相同 ID 会在调用 Graph 前自动恢复此前 checkpoint；不同 ID 的短期记忆相互隔离。
+
+`DELETE /agent/checkpoints/{conversation_id}`
+
+删除指定会话对应的 LangGraph checkpoint thread。该接口用于 backend 删除业务会话后清理 ai-service
+短期记忆，不直接提供给前端调用。
+
+当前联调结论：backend 删除业务会话后会调用该接口清理对应 checkpoint；清理失败只影响短期记忆释放，
+不会回滚业务会话软删除。
+
+返回：
+
+```json
+{
+  "conversation_id": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "deleted": true
+}
+```
 
 ### 健康检查
 

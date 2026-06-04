@@ -11,9 +11,9 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class AgentRun {
     private Long id;
-    private  String conversationId;
-    private  String userMessage;
-    private  String finalAnswer;
-    private  String status;
-
+    private String conversationId;
+    private String ownerUsername;
+    private String userMessage;
+    private String finalAnswer;
+    private String status;
 }

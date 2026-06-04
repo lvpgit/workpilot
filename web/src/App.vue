@@ -2,8 +2,11 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import {
   chatWithAgent,
+  createAgentConversation,
   createTicket,
+  deleteAgentConversation,
   listAuditLogs,
+  listAgentConversations,
   listDocuments,
   listTickets,
   login,
@@ -12,6 +15,7 @@ import {
   uploadDocument,
   updateTicketStatus,
   type AuditLog,
+  type AgentConversation,
   type AgentChatResponse,
   type CurrentUser,
   type KnowledgeDocument,
@@ -23,7 +27,8 @@ const CONVERSATION_ID_STORAGE_KEY = 'workpilot.conversationId'
 
 const activeView = ref<'workspace' | 'knowledge' | 'tickets' | 'audit'>('workspace')
 const currentUser = ref<CurrentUser | null>(null)
-const conversationId = ref(readOrCreateConversationId())
+const conversationId = ref(localStorage.getItem(CONVERSATION_ID_STORAGE_KEY) || '')
+const conversations = ref<AgentConversation[]>([])
 const loginForm = ref({
   username: 'admin',
   password: 'admin123'
@@ -84,24 +89,94 @@ function clearStoredCurrentUser() {
   localStorage.removeItem(CURRENT_USER_STORAGE_KEY)
 }
 
-function createConversationId() {
-  return `conversation-${crypto.randomUUID()}`
+function persistConversationId(id: string) {
+  if (id) {
+    localStorage.setItem(CONVERSATION_ID_STORAGE_KEY, id)
+  } else {
+    localStorage.removeItem(CONVERSATION_ID_STORAGE_KEY)
+  }
 }
 
-function readOrCreateConversationId() {
-  const storedConversationId = localStorage.getItem(CONVERSATION_ID_STORAGE_KEY)
-  if (storedConversationId) return storedConversationId
-
-  const createdConversationId = createConversationId()
-  localStorage.setItem(CONVERSATION_ID_STORAGE_KEY, createdConversationId)
-  return createdConversationId
+function resetConversationState() {
+  conversationId.value = ''
+  conversations.value = []
+  persistConversationId('')
+  agentResult.value = null
+  createdAgentTicketId.value = null
 }
 
 function startNewConversation() {
-  conversationId.value = createConversationId()
-  localStorage.setItem(CONVERSATION_ID_STORAGE_KEY, conversationId.value)
+  if (!canRunAgent()) return
+  safeRun(async () => {
+    const created = await createAgentConversation()
+    conversations.value = [created, ...conversations.value.filter((item) => item.conversationId !== created.conversationId)]
+    setActiveConversation(created.conversationId)
+    auditLogs.value = await listAuditLogs()
+  })
+}
+
+function setActiveConversation(id: string) {
+  conversationId.value = id
+  persistConversationId(id)
   agentResult.value = null
   createdAgentTicketId.value = null
+}
+
+function onConversationChanged() {
+  setActiveConversation(conversationId.value)
+}
+
+async function selectFallbackConversation() {
+  if (!canRunAgent()) {
+    resetConversationState()
+    return
+  }
+
+  const loadedConversations = await listAgentConversations()
+  if (loadedConversations.length > 0) {
+    conversations.value = loadedConversations
+    setActiveConversation(loadedConversations[0].conversationId)
+    return
+  }
+
+  const created = await createAgentConversation()
+  conversations.value = [created]
+  setActiveConversation(created.conversationId)
+}
+
+function deleteCurrentConversation() {
+  if (!canRunAgent() || !conversationId.value) return
+  const deletingConversationId = conversationId.value
+  safeRun(async () => {
+    await deleteAgentConversation(deletingConversationId)
+    await selectFallbackConversation()
+    auditLogs.value = await listAuditLogs()
+  })
+}
+
+async function ensureActiveConversation() {
+  if (!canRunAgent()) {
+    resetConversationState()
+    return
+  }
+
+  const loadedConversations = await listAgentConversations()
+  conversations.value = loadedConversations
+
+  const storedConversationId = localStorage.getItem(CONVERSATION_ID_STORAGE_KEY) || ''
+  const selected = loadedConversations.find((item) => item.conversationId === conversationId.value)
+    || loadedConversations.find((item) => item.conversationId === storedConversationId)
+
+  if (selected) {
+    conversationId.value = selected.conversationId
+    persistConversationId(selected.conversationId)
+    return
+  }
+
+  const created = await createAgentConversation()
+  conversations.value = [created, ...loadedConversations]
+  conversationId.value = created.conversationId
+  persistConversationId(created.conversationId)
 }
 
 async function safeRun(task: () => Promise<void>) {
@@ -117,14 +192,18 @@ async function safeRun(task: () => Promise<void>) {
 }
 
 async function loadInitialData() {
-  const [ticketData, documentData, auditData] = await Promise.allSettled([
+  const [ticketData, documentData, auditData, conversationData] = await Promise.allSettled([
     listTickets(),
     listDocuments(),
-    listAuditLogs()
+    listAuditLogs(),
+    ensureActiveConversation()
   ])
   if (ticketData.status === 'fulfilled') tickets.value = ticketData.value
   if (documentData.status === 'fulfilled') documents.value = documentData.value
   if (auditData.status === 'fulfilled') auditLogs.value = auditData.value
+  if (conversationData.status === 'rejected' && canRunAgent()) {
+    throw conversationData.reason
+  }
 }
 
 function submitLogin() {
@@ -139,7 +218,7 @@ function submitLogin() {
 function logout() {
   clearCurrentSession()
   clearStoredCurrentUser()
-  startNewConversation()
+  resetConversationState()
   currentUser.value = null
   tickets.value = []
   documents.value = []
@@ -179,6 +258,12 @@ function switchView(view: 'workspace' | 'knowledge' | 'tickets' | 'audit') {
 function runAgent() {
   if (!canRunAgent()) return
   safeRun(async () => {
+    if (!conversationId.value) {
+      await ensureActiveConversation()
+    }
+    if (!conversationId.value) {
+      throw new Error('请先创建 Agent 会话')
+    }
     createdAgentTicketId.value = null
     agentResult.value = await chatWithAgent(conversationId.value, message.value)
     auditLogs.value = await listAuditLogs()
@@ -351,6 +436,10 @@ function formatFileSize(value?: number) {
   return `${(value / 1024 / 1024).toFixed(1)} MB`
 }
 
+function conversationLabel(conversation: AgentConversation) {
+  return conversation.title || conversation.conversationId.replace(/^conversation-/, '').slice(0, 8)
+}
+
 function handleUnauthorized() {
   logout()
   error.value = '登录已过期，请重新登录'
@@ -445,9 +534,32 @@ onUnmounted(() => {
           <div class="section-title">
             <div>
               <label for="agent-message">用户问题</label>
-              <small class="conversation-id">会话 ID：{{ conversationId }}</small>
+              <div class="conversation-controls">
+                <select
+                  v-if="conversations.length > 0"
+                  v-model="conversationId"
+                  :disabled="loading"
+                  aria-label="选择会话"
+                  @change="onConversationChanged"
+                >
+                  <option v-for="conversation in conversations" :key="conversation.conversationId" :value="conversation.conversationId">
+                    {{ conversationLabel(conversation) }}
+                  </option>
+                </select>
+                <small class="conversation-id">会话 ID：{{ conversationId || '未创建' }}</small>
+              </div>
             </div>
-            <button class="secondary" :disabled="loading" type="button" @click="startNewConversation">新建会话</button>
+            <div class="conversation-actions">
+              <button class="secondary" :disabled="loading || !canRunAgent()" type="button" @click="startNewConversation">新建会话</button>
+              <button
+                class="text-button danger"
+                :disabled="loading || !canRunAgent() || !conversationId"
+                type="button"
+                @click="deleteCurrentConversation"
+              >
+                删除会话
+              </button>
+            </div>
           </div>
           <textarea id="agent-message" v-model="message" rows="7" />
           <button class="primary" :disabled="loading || !canRunAgent()" @click="runAgent">运行 Agent</button>

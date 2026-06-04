@@ -8,6 +8,15 @@ export interface AgentChatResponse {
   ticketSuggested: boolean
 }
 
+export interface AgentConversation {
+  conversationId: string
+  title?: string | null
+  status: string
+  createdAt: string
+  updatedAt: string
+  lastActiveAt: string
+}
+
 export interface Ticket {
   id: number
   title: string
@@ -89,6 +98,22 @@ export function chatWithAgent(conversationId: string, message: string): Promise<
       conversationId,
       message
     })
+  })
+}
+
+export function createAgentConversation(): Promise<AgentConversation> {
+  return request('/agent/conversations', {
+    method: 'POST'
+  })
+}
+
+export function listAgentConversations(): Promise<AgentConversation[]> {
+  return request('/agent/conversations')
+}
+
+export function deleteAgentConversation(conversationId: string): Promise<{ deleted: boolean }> {
+  return request(`/agent/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'DELETE'
   })
 }
 
