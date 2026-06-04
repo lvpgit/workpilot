@@ -43,10 +43,14 @@ class Config(BaseSettings):
     checkpoint_ttl_minutes: int = Field(default=10080, ge=1) # 过期时间： 7 days
     checkpoint_refresh_on_read: bool = True # 读取时刷新TTL，保持活跃会话不过期
 
-    AGENT_CONTEXT_MAX_MESSAGES:int=Field(default=48, ge=1)
-    AGENT_CONTEXT_RECENT_MESSAGES:int=Field(default=32, ge=1)
-    AGENT_CONTEXT_MAX_CHARS:int=Field(default=24000, ge=1)
+    AGENT_CONTEXT_MAX_MESSAGES:int=Field(default=48, ge=1) #llm调用时，传入的消息列表最大长度，超过后会被截断
+    AGENT_CONTEXT_RECENT_MESSAGES:int=Field(default=32, ge=1) #llm调用时，传入的消息列表中，最近的消息数量，超过后会被截断。配合AGENT_CONTEXT_MAX_MESSAGES使用，优先保留最近的消息
+    AGENT_CONTEXT_MAX_CHARS:int=Field(default=24000, ge=1) #llm调用时，传入的消息列表中，消息内容的最大字符数，超过后会删除非必保留的最近消息。
 
+    AGENT_SUMMARY_ENABLED: bool = Field(default=True) #是否启用对话总结功能，在消息列表过长时总结对话历史，减少消息数量和字符数
+    AGENT_SUMMARY_TRIGGER_MESSAGES: int = Field(default=40, ge=2) #触发对话总结的消息数量阈值，当消息列表长度超过该值时，进行对话总结
+    AGENT_SUMMARY_KEEP_MESSAGES: int = Field(default=24, ge=1) #对话总结后，保留的消息数量
+    AGENT_SUMMARY_MAX_CHARS: int = Field(default=4000, ge=1) #总结结果的最大字符数
     log_level: str = "INFO"
 
 

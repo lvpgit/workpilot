@@ -1,7 +1,7 @@
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage
 
 from app.agent.nodes import (
     build_response_node,
@@ -17,6 +17,7 @@ from app.agent.nodes import (
     route_after_llm,
     route_after_retrieval_decision,
     route_after_tools,
+    summarize_messages_node,
 )
 from app.agent.state import add_conversation_turns
 from app.config import config
@@ -356,6 +357,100 @@ class NodesTest(TestCase):
         self.assertEqual("旧回答 2", llm_messages[2].content)
         self.assertEqual("当前问题", llm_messages[3].content)
         self.assertFalse(any(message.content == "旧问题 1" for message in llm_messages))
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_call_llm_node_injects_conversation_summary(self, get_llm_model):
+        model = Mock()
+        bound_model = Mock()
+        response = AIMessage(content="回答")
+        model.bind_tools.return_value = bound_model
+        bound_model.invoke.return_value = response
+        get_llm_model.return_value = model
+        messages = [
+            SystemMessage(content="系统提示"),
+            HumanMessage(content="当前问题"),
+        ]
+
+        result = call_llm_node({
+            "messages": messages,
+            "conversation_summary": "用户叫小王，喜欢打台球。",
+        })
+
+        llm_messages = bound_model.invoke.call_args.args[0]
+        self.assertEqual([response], result["messages"])
+        self.assertEqual("系统提示", llm_messages[0].content)
+        self.assertIn("较早对话摘要", llm_messages[1].content)
+        self.assertIn("用户叫小王", llm_messages[1].content)
+        self.assertEqual("当前问题", llm_messages[2].content)
+        self.assertEqual(2, len(messages))
+
+    @patch.object(config, "AGENT_SUMMARY_ENABLED", True)
+    @patch.object(config, "AGENT_SUMMARY_TRIGGER_MESSAGES", 10)
+    def test_summarize_messages_node_skips_when_below_threshold(self):
+        messages = [
+            SystemMessage(content="系统提示", id="s0"),
+            HumanMessage(content="问题", id="h1"),
+        ]
+
+        result = summarize_messages_node({"messages": messages})
+
+        self.assertEqual({}, result)
+
+    @patch.object(config, "AGENT_SUMMARY_MAX_CHARS", 1000)
+    @patch.object(config, "AGENT_SUMMARY_KEEP_MESSAGES", 2)
+    @patch.object(config, "AGENT_SUMMARY_TRIGGER_MESSAGES", 5)
+    @patch.object(config, "AGENT_SUMMARY_ENABLED", True)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_summarize_messages_node_summarizes_and_removes_old_messages(self, get_llm_model):
+        summary_llm = Mock()
+        summary_llm.invoke.return_value = AIMessage(content="更新后的摘要")
+        get_llm_model.return_value = summary_llm
+        messages = [
+            SystemMessage(content="系统提示", id="s0"),
+            HumanMessage(content="问题 1", id="h1"),
+            AIMessage(content="回答 1", id="a1"),
+            HumanMessage(content="问题 2", id="h2"),
+            AIMessage(content="回答 2", id="a2"),
+            HumanMessage(content="当前问题", id="h3"),
+        ]
+
+        result = summarize_messages_node({
+            "messages": messages,
+            "conversation_summary": "已有摘要",
+            "summary_message_count": 3,
+        })
+
+        remove_messages = result["messages"]
+        self.assertEqual("更新后的摘要", result["conversation_summary"])
+        self.assertEqual(6, result["summary_message_count"])
+        self.assertEqual(3, len(remove_messages))
+        self.assertTrue(all(isinstance(message, RemoveMessage) for message in remove_messages))
+        self.assertEqual(["h1", "a1", "h2"], [message.id for message in remove_messages])
+        summary_prompt = summary_llm.invoke.call_args.args[0][1]["content"]
+        self.assertIn("已有摘要", summary_prompt)
+        self.assertIn("问题 1", summary_prompt)
+        self.assertNotIn("当前问题", summary_prompt)
+
+    @patch.object(config, "AGENT_SUMMARY_KEEP_MESSAGES", 2)
+    @patch.object(config, "AGENT_SUMMARY_TRIGGER_MESSAGES", 5)
+    @patch.object(config, "AGENT_SUMMARY_ENABLED", True)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_summarize_messages_node_skips_when_summary_llm_fails(self, get_llm_model):
+        summary_llm = Mock()
+        summary_llm.invoke.side_effect = RuntimeError("模拟摘要异常")
+        get_llm_model.return_value = summary_llm
+        messages = [
+            SystemMessage(content="系统提示", id="s0"),
+            HumanMessage(content="问题 1", id="h1"),
+            AIMessage(content="回答 1", id="a1"),
+            HumanMessage(content="问题 2", id="h2"),
+            AIMessage(content="回答 2", id="a2"),
+            HumanMessage(content="当前问题", id="h3"),
+        ]
+
+        result = summarize_messages_node({"messages": messages})
+
+        self.assertEqual({}, result)
 
     @patch("app.agent.nodes.execute_tool_calls")
     def test_execute_tools_node_returns_incremental_tool_messages(self, execute_tool_calls):

@@ -14,7 +14,7 @@ import java.util.UUID;
 @Service
 public class SessionService {
     private static final String SESSION_KEY_PREFIX = "workpilot:session:";
-    private static final Duration SESSION_TTL = Duration.ofHours(8);
+    private static final Duration SESSION_TTL = Duration.ofHours(8); // 8 小时
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;

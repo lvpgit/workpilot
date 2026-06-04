@@ -416,6 +416,48 @@ class WorkflowTest(TestCase):
         self.assertFalse(any("长对话问题 1" in content for content in last_llm_contents))
         self.assertFalse(any(content == "长对话回答 1" for content in last_llm_contents))
 
+    @patch.object(config, "AGENT_SUMMARY_MAX_CHARS", 1000)
+    @patch.object(config, "AGENT_SUMMARY_KEEP_MESSAGES", 2)
+    @patch.object(config, "AGENT_SUMMARY_TRIGGER_MESSAGES", 5)
+    @patch.object(config, "AGENT_SUMMARY_ENABLED", True)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_run_agent_summarizes_old_messages_before_llm_call(self, get_llm_model):
+        router_llm = Mock()
+        router_llm.invoke.return_value = Mock(
+            should_retrieve=False,
+            should_reuse_recent_context=False,
+            reason="普通对话不检索",
+        )
+        bound_model = Mock()
+        bound_model.invoke.side_effect = [
+            AIMessage(content="回答 1"),
+            AIMessage(content="回答 2"),
+            AIMessage(content="回答 3"),
+        ]
+        model = Mock()
+        model.with_structured_output.return_value = router_llm
+        model.bind_tools.return_value = bound_model
+        model.invoke.return_value = AIMessage(content="用户前面连续询问了长对话问题。")
+        get_llm_model.return_value = model
+        conversation_id = "conv-summary-window"
+
+        for index in range(1, 4):
+            run_agent(AgentChatRequest(
+                conversation_id=conversation_id,
+                message=f"长对话问题 {index}",
+            ))
+
+        third_llm_messages = bound_model.invoke.call_args_list[-1].args[0]
+        third_llm_contents = [
+            getattr(message, "content", "")
+            for message in third_llm_messages
+        ]
+        model.invoke.assert_called_once()
+        self.assertTrue(any("较早对话摘要" in content for content in third_llm_contents))
+        self.assertTrue(any("用户前面连续询问了长对话问题" in content for content in third_llm_contents))
+        self.assertFalse(any("长对话问题 1" in content for content in third_llm_contents))
+        self.assertTrue(any("长对话问题 3" in content for content in third_llm_contents))
+
     @patch.object(config, "checkpointer_provider", "redis")
     def test_run_agent_rejects_redis_provider_before_initialization(self):
         with patch.object(workflow, "_checkpointer_context", None):

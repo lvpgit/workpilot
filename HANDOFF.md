@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-06-02
+更新时间：2026-06-03
 
 ## 当前项目位置
 
@@ -296,7 +296,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 25, Failures: 0, Errors: 0
+Tests run: 24, Failures: 0, Errors: 0
 BUILD SUCCESS
 ```
 
@@ -311,33 +311,34 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：为 Redis 短期记忆增加长对话上下文治理。
+下一步建议做：验证 Redis 短期记忆下的长对话摘要与前端真实多轮效果。
 
 目标：
 
 ```text
 持续增长的 messages
--> Token 统计与上限
--> 保留近期消息
--> 裁剪或摘要较早消息
--> 控制每次发送给 LLM 的上下文
+-> 已通过 LLM 输入窗口控制发送给模型的上下文
+-> 已通过 summarize_messages_node 将较早消息压缩到 conversation_summary
+-> 已通过 RemoveMessage 删除最新 State 中被摘要覆盖的旧 messages
+-> 明天验证 Redis checkpoint、前端多轮 RAG 和普通对话真实效果
 ```
 
 建议实现顺序：
 
-1. 为长对话增加 Token 上限、裁剪和摘要策略。
-2. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
-3. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
-4. 扩充 RAG 评估集，并将通用 LLM rerank 替换为专用 rerank 模型。
-5. 后续根据业务需要新增联网搜索、工单查询等工具。
-6. 写操作工具再增加权限、审计和人工确认策略。
+1. 用 Redis checkpointer 做真实长对话验收，确认摘要后的 `messages` 不再无限增长，且跨重启后 `conversation_summary` 可恢复。
+2. 用前端做真实长对话验收，覆盖普通对话、RAG 追问、最近知识片段复用和工具调用。
+3. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
+4. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
+5. 扩充 RAG 评估集，并将通用 LLM rerank 替换为专用 rerank 模型。
+6. 后续根据业务需要新增联网搜索、工单查询等工具。
+7. 写操作工具再增加权限、审计和人工确认策略。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、docs/rag.md 和 docs/langgraph.md，然后继续做多轮对话记忆方案。
+请先阅读 HANDOFF.md、docs/rag.md、docs/langgraph.md 和 docs/langgraph-memory.md，然后继续做多轮对话记忆方案。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。
@@ -373,6 +374,10 @@ npm run build
 
 - 已新增 `app/agent/checkpointer_factory.py`，统一创建 memory 或 Redis checkpointer。
 - Redis 模式会传入 7 天 TTL 和读取续期配置，应用自定义类型 allowlist，并执行 `RedisSaver.setup()`。
+- `CHECKPOINT_TTL_MINUTES` 会作为 `default_ttl` 传给 Redis saver，控制 checkpoint、checkpoint write、
+  latest pointer 等相关 Redis key 的默认过期时间；它是时间限制，不是每个会话的 checkpoint 数量限制。
+- `CHECKPOINT_REFRESH_ON_READ=true` 会作为 `refresh_on_read` 传给 Redis saver，读取 checkpoint 时刷新被读取
+  checkpoint 及相关 key 的 TTL，让活跃会话续期；未再读取的旧 checkpoint 仍会按各自 TTL 自然过期。
 - FastAPI lifespan 会在服务启动时初始化 checkpointer 和重新编译 Graph，在服务关闭时释放 Redis 连接。
 - Redis 配置错误或服务不可用时启动失败，不会静默降级到 `InMemorySaver`。
 - `/health` 已新增 `checkpointerReady`，Redis URL 和密码仍不会暴露。
@@ -425,14 +430,25 @@ npm run build
   `retrieval_reason=...`、`retrieval_query=...`，检索异常时会包含 `retrieval_error=...`。
 - `/health` 已暴露上下文窗口和复用配置：`agentContextMaxMessages`、`agentContextRecentMessages`、
   `agentContextMaxChars`、`ragContextReuseEnabled`。
+- 阶段二摘要策略已接入：
+  - 新增 `summarize_messages_node`，工作流为 `prepare_prompt -> summarize_messages -> call_llm`。
+  - 当 `messages` 超过 `AGENT_SUMMARY_TRIGGER_MESSAGES` 时，会调用 LLM 更新 `conversation_summary`。
+  - 已使用 `RemoveMessage` 删除被摘要覆盖的旧消息，保留 system prompt 和最近 `AGENT_SUMMARY_KEEP_MESSAGES` 条消息。
+  - `call_llm_node` 会在发送给 LLM 前临时插入“较早对话摘要”，不把摘要伪装成用户消息，也不写回 `messages`。
+  - 摘要配置已同步到 `ai-service/.env.example` 和本地 `ai-service/.env`：
+    `AGENT_SUMMARY_ENABLED`、`AGENT_SUMMARY_TRIGGER_MESSAGES`、`AGENT_SUMMARY_KEEP_MESSAGES`、`AGENT_SUMMARY_MAX_CHARS`。
+  - `/health` 已暴露 `agentSummaryEnabled`、`agentSummaryTriggerMessages`、`agentSummaryKeepMessages`、`agentSummaryMaxChars`。
 - 已补充最近知识片段复用的节点级与 workflow 回归测试，覆盖“足够则复用”和“不足则重新检索”。
-- 已使用 `agent-dev` 环境运行 AI Service 全量单元测试：`Ran 81 tests`，结果为 `OK`。
+- 已补充摘要节点和 workflow 回归测试，覆盖未达阈值不摘要、超过阈值生成摘要并删除旧消息、摘要失败跳过、LLM 调用前注入摘要。
+- `docs/langgraph-memory.md` 已补充 checkpoint 保存时机说明：checkpointer 是 Graph 编译/应用启动时创建并复用的状态保存器，
+  checkpoint 是执行过程中按 super-step 保存的状态快照；摘要只改变最新 State 和后续 checkpoint，不会回写修改旧 checkpoint。
+- 已使用 `agent-dev` 环境运行 AI Service 全量单元测试：`Ran 86 tests`，结果为 `OK`。
 - 已运行 backend `mvn test`：`Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
 
 下一步：
 
 1. 用前端多轮 RAG 追问验证 `retrieval_route` 是否符合预期，并观察最近知识片段误复用率。
-2. 用 Redis checkpointer 做真实长对话验收，确认跨重启恢复后 LLM 输入仍受控。
-3. 在阶段二增加早期对话摘要策略。
+2. 用 Redis checkpointer 做真实长对话验收，确认摘要后的 `messages` 不再无限增长，且跨重启后 `conversation_summary` 可恢复。
+3. 前端真实长对话验收：确认摘要存在时普通对话、RAG 追问和工具调用仍能正常回答。
 4. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
 5. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。

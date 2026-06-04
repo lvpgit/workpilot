@@ -25,6 +25,7 @@ from app.agent.nodes import (
     route_after_llm,
     route_after_retrieval_decision,
     route_after_tools,
+    summarize_messages_node,
 )
 from app.agent.state import AgentState
 from app.config import config
@@ -41,6 +42,7 @@ def build_agent(checkpointer: BaseCheckpointSaver | None = None):
     agent_builder.add_node("rewrite_retrieval_query", rewrite_retrieval_query_node)
     agent_builder.add_node("retrieve_knowledge", retrieve_knowledge_node)
     agent_builder.add_node("prepare_prompt", prepare_prompt_node)
+    agent_builder.add_node("summarize_messages", summarize_messages_node)
     agent_builder.add_node("call_llm", call_llm_node)
     agent_builder.add_node("execute_tools", execute_tools_node)
     agent_builder.add_node("build_response", build_response_node)
@@ -56,7 +58,8 @@ def build_agent(checkpointer: BaseCheckpointSaver | None = None):
     )
     agent_builder.add_edge("rewrite_retrieval_query", "retrieve_knowledge")
     agent_builder.add_edge("retrieve_knowledge", "prepare_prompt")
-    agent_builder.add_edge("prepare_prompt", "call_llm")
+    agent_builder.add_edge("prepare_prompt", "summarize_messages")
+    agent_builder.add_edge("summarize_messages", "call_llm")
     agent_builder.add_conditional_edges(
         "call_llm",
         route_after_llm,

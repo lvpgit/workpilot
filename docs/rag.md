@@ -330,8 +330,9 @@ rerankedButNoResultCases          1
 
 ## 9. 后续扩展方向
 
-LangGraph 短期记忆已经接入 Redis checkpointer。当前优先级更高的工作是治理同一 thread 中持续增长的
-`messages`。本节的 context compression 是 RAG 侧配套优化：减少提供给回答 LLM 的重复或低价值知识片段。
+LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入窗口裁剪和较早消息摘要。
+接下来需要用 Redis 和前端真实长对话验证治理效果。本节的 context compression 是 RAG 侧配套优化：
+减少提供给回答 LLM 的重复或低价值知识片段。
 通用对话上下文治理参见：
 
 ```text

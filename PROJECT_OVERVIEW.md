@@ -20,8 +20,8 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank 和 Redis 持久化短期记忆。
-后续重点是长对话上下文治理、会话归属校验、受控写操作工具和并发治理。
+当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪和较早消息摘要。
+后续重点是 Redis/前端真实长对话验收、会话归属校验、checkpoint 清理接口、受控写操作工具和并发治理。
 
 ### 知识库
 
@@ -248,9 +248,11 @@ infra/mysql/init/001_schema.sql
 - 已新增独立 `redis:8.2.6` checkpoint 服务，端口为 `6380`，开启 AOF 持久化
 - AI 服务已增加 Redis checkpointer 依赖和配置项，默认仍使用 `CHECKPOINTER_PROVIDER=memory`
 - AI 服务已增加 memory/Redis checkpointer factory；Redis 模式会在 FastAPI lifespan 中执行 `RedisSaver.setup()` 并在关闭时释放连接
-- Redis checkpointer 已支持 7 天 TTL、读取续期、跨 Agent 初始化恢复和会话隔离；Redis 不可用时启动失败，不会静默降级
+- Redis checkpointer 已支持 7 天 TTL、读取续期、跨 Agent 初始化恢复和会话隔离；TTL 控制 checkpoint 相关 key 的保留时间，
+  读取续期用于保持活跃会话不过期，它们不是单会话 checkpoint 数量上限；Redis 不可用时启动失败，不会静默降级
 - ai-service `/health` 已暴露 `checkpointerReady`、上下文窗口配置和 RAG 最近片段复用开关，且不会泄漏 Redis URL 或密码
 - AI 服务已接入长对话上下文窗口阶段一：`call_llm_node` 调用 LLM 前会裁剪 `messages`，保留 system prompt、当前用户问题、最近消息和尾部工具调用链；默认窗口为 `48` 条消息上限、最近 `32` 条消息和 `24000` 字符上限
+- AI 服务已接入长对话摘要阶段二：`summarize_messages_node` 会将较早消息压缩进 `conversation_summary`，并用 `RemoveMessage` 删除 checkpoint 中被摘要覆盖的旧消息
 - AI 服务已增加结构化 LLM 检索路由，无关问题会跳过 Qdrant
 - AI 服务已增加同一会话内最近知识片段复用：后续 RAG 追问会先判断上一轮 `recent_knowledge_context` 是否足够，足够时跳过 Qdrant 检索
 - Agent 响应 `steps` 已包含 `retrieval_route`、`retrieval_reason`、`retrieval_query` 和 `retrieval_error`，便于前端联调检索行为
@@ -289,7 +291,8 @@ infra/mysql/init/001_schema.sql
 
 ### 2. Agent 记忆与工具调用
 
-- 为长对话增加 Token 上限、裁剪和摘要策略
+- 用 Redis checkpointer 做真实长对话验收，确认摘要后的 `messages` 不再无限增长，且跨重启后 `conversation_summary` 可恢复
+- 用前端做真实长对话验收，覆盖普通对话、RAG 追问、最近知识片段复用和工具调用
 - 将用户身份与 `conversation_id` 绑定，并增加服务端 checkpoint 清理接口
 - 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制
 - 根据业务需要增加联网搜索、工单查询等工具

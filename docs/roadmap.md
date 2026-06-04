@@ -36,7 +36,7 @@
 - 7 天 TTL、读取续期、跨 ai-service 重启恢复和会话隔离
 - `/health` 暴露 checkpointer provider 与 ready 状态
 
-## 当前：Phase 5 长对话上下文治理
+## 当前收尾：Phase 5 长对话上下文治理
 
 - 已完成阶段一：`call_llm_node` 调用 LLM 前构建受控上下文窗口，避免完整 `messages` 无限发送给模型
 - 已完成阶段一：保留首条 system prompt、当前用户问题、最近消息和尾部工具调用链
@@ -44,11 +44,13 @@
 - 已完成阶段一：同一会话内 RAG 追问会优先判断并复用最近知识片段，足够回答时跳过重复 Qdrant 检索
 - 已完成阶段一：Agent 响应 `steps` 暴露 `retrieval_route`、`retrieval_reason`、`retrieval_query` 和 `retrieval_error`
 - 已完成阶段一：`/health` 暴露上下文窗口配置和 `RAG_CONTEXT_REUSE_ENABLED`
+- 已完成阶段二：`summarize_messages_node` 会在消息过多时生成 `conversation_summary`，并用 `RemoveMessage` 删除较早消息
+- 已完成阶段二：`call_llm_node` 会在 LLM 输入中临时注入较早对话摘要，不把摘要写回 `messages`
+- 已完成阶段二：`/health` 暴露摘要开关、触发阈值、保留消息数和摘要最大长度
+- 已完成阶段二：`docs/langgraph-memory.md` 已记录 checkpointer 创建/复用时机，以及摘要只影响最新 State 和后续 checkpoint 的原理
 - 待验证：前端多轮 RAG 追问下的最近知识片段复用命中率和误复用率
 - 待验证：开启 Redis checkpointer 后做真实长对话跨重启验收
-- 待实现：为较早消息增加摘要策略
-- 区分 checkpoint 保存状态、State 中保留消息和实际 LLM 输入
-- 增加长对话回归测试
+- 待验证：摘要后的普通对话、RAG 追问和工具调用真实联调
 
 ## 后续：Phase 6 会话安全与并发治理
 

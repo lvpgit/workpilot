@@ -35,6 +35,7 @@ FastAPI ai-service
 
 - 问答阶段的 query embedding、向量检索、过滤和 rerank
 - Agent 工作流编排
+- 短期记忆恢复、上下文窗口裁剪和较早对话摘要
 - 工具调用参数生成
 - 回答生成和引用来源整理
 - 失败回退和人工确认节点

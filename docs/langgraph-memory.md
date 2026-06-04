@@ -85,6 +85,19 @@ checkpoint 不只是最终结果。LangGraph 会在 super-step 边界保存状�
 - 查看历史状态。
 - 回放或分叉历史执行路径。
 
+需要区分两个概念：
+
+- checkpointer 是编译 Graph 时传入的状态保存器，例如 `InMemorySaver`、Redis saver 或 PostgreSQL saver。
+- checkpoint 是 Graph 执行过程中由 checkpointer 写入的某一次状态快照。
+
+因此，不是“每个 node 都创建一个 checkpointer”。checkpointer 通常在应用启动或 Graph 编译时创建一次，
+然后随编译后的 Graph 复用。每次 `invoke()` 执行时，LangGraph 会根据 `thread_id` 使用同一个 checkpointer
+读取和写入该 thread 的 checkpoint。
+
+节点本身只返回 State 增量。LangGraph 在节点执行完成后按 reducer 合并这些增量，并在 super-step 边界写入
+checkpoint。一个 super-step 里可能只有一个节点，也可能包含多个可并行节点，所以更准确的说法是：
+checkpoint 通常按 Graph 执行步保存，而不是由每个 node 自己创建或直接保存。
+
 ### 3.3 thread_id 是会话状态的索引
 
 启用 checkpointer 后，每次调用 Graph 都应传入 `thread_id`：
@@ -181,6 +194,9 @@ invoke B(相同 thread_id)
 -> 执行 Graph
 -> 保存新的 checkpoint
 ```
+
+默认恢复路径关注的是同一 `thread_id` 的最新 checkpoint。历史 checkpoint 仍可用于调试、回放或分叉，
+但普通多轮对话的下一次 `invoke()` 会基于最新 checkpoint 继续执行。
 
 如果使用 `InMemorySaver`，checkpoint 只存在于当前进程内，服务重启后会丢失。
 
@@ -519,6 +535,78 @@ checkpoint 中保存了某个字段，不代表每次调用模型都必须传入
 LangGraph 默认会在每个 super-step 保存各个 State channel 的完整值。对于长时间运行的 thread，
 即使单轮消息很小，checkpoint 历史也会持续增长。
 
+WorkPilot 当前的摘要策略控制的是“最新 State 继续增长”的问题：`summarize_messages_node` 会把较早消息写入
+`conversation_summary`，并通过 `RemoveMessage` 从当前 `messages` channel 删除已被摘要覆盖的旧消息。
+本次 Graph 执行后保存的新 checkpoint，就会基于这个已经摘要和删除过的 State。
+
+这不会回头修改已经保存过的旧 checkpoint。也就是说，摘要发生之前的历史 checkpoint 里仍可能保留完整消息记录。
+但是下一轮对话恢复时，LangGraph 默认读取的是最新 checkpoint；只要最新 checkpoint 中的 `messages` 已经裁剪，
+后续新增 checkpoint 就会在这份较小的 State 基础上继续追加消息，而不是重新基于更早的完整历史追加。
+
+可以简化理解为：
+
+```text
+旧 checkpoint A：messages 很长
+-> 本轮执行 summarize_messages_node
+-> conversation_summary 保存较早内容
+-> RemoveMessage 删除当前 State 中已摘要的旧 messages
+-> 保存最新 checkpoint B：messages 变短，conversation_summary 存在
+
+下一轮 invoke
+-> 默认读取最新 checkpoint B
+-> 在较短 messages 基础上追加本轮消息
+-> 保存 checkpoint C
+```
+
+因此，摘要和删除消息主要用于阻止最新状态继续无限膨胀；历史 checkpoint 的存储体积仍需要依赖 TTL、归档或清理策略治理。
+
+Redis checkpointer 的 TTL 配置负责治理 checkpoint 的生命周期。WorkPilot 当前传入：
+
+```python
+ttl = {
+    "default_ttl": config.checkpoint_ttl_minutes,
+    "refresh_on_read": config.checkpoint_refresh_on_read,
+}
+```
+
+`default_ttl` 表示 Redis checkpoint 相关 key 的默认过期时间，单位是分钟。当前默认值为 `10080`，
+也就是 7 天。它会作用在 checkpoint、checkpoint write、latest pointer 以及相关 registry key 上。
+这不是“一个会话最多保存多少条 checkpoint”的数量限制，而是“每条 checkpoint 相关 key 最多保留多久”的时间限制。
+
+例如同一个 `thread_id` 下面可能存在多条历史 checkpoint：
+
+```text
+checkpoint A
+checkpoint B
+checkpoint C
+checkpoint D  # 最新
+```
+
+每条 checkpoint 相关 key 都会按写入或刷新时间拥有自己的 TTL。普通多轮对话下一次执行时，
+LangGraph 默认读取最新 checkpoint，例如 `D`。更早的 `A/B/C` 主要用于历史查看、调试、回放或分叉，
+如果之后不再被读取或刷新，会按各自 TTL 自然过期。
+
+`refresh_on_read=true` 表示读取 checkpoint 时刷新它以及相关 write/registry key 的 TTL。它的作用是让活跃会话续期：
+
+```text
+某会话 checkpoint 还剩 1 天过期
+-> 用户继续使用同一个 conversation_id
+-> LangGraph 读取该 thread 的最新 checkpoint
+-> 被读取的 checkpoint 及相关 key TTL 刷新回 default_ttl
+```
+
+因此可以简化理解为：
+
+```text
+default_ttl       -> 不活跃 checkpoint 到期自动清理
+refresh_on_read   -> 活跃会话读取时自动续期
+summarize_messages_node -> 最新 State 不继续无限变大
+```
+
+这三者互补，但职责不同。TTL 和读取续期控制 Redis 中 checkpoint key 的保留时间；
+摘要控制最新 State 里的 `messages` 大小；它们都不是 checkpoint 数量上限。如果需要严格限制某个会话保留多少条
+历史 checkpoint，还需要额外的清理、归档或 saver 层策略。
+
 治理手段包括：
 
 - 限制 thread 生命周期。
@@ -698,8 +786,9 @@ conversation_id
 - 使用 memory provider 时，同一 ai-service 进程内可以恢复 State，但服务重启后状态丢失。
 - 使用 Redis provider 时，只要 checkpoint 未过期，即使 ai-service 重启，相同 `conversation_id`
   仍会恢复此前 State。
-- 当前 `messages` 使用 `add_messages`，因此历史会随着对话持续追加。后续需要增加 Token 上限、
-  裁剪和摘要策略。
+- 当前 `messages` 使用 `add_messages`，历史会随着对话持续追加。WorkPilot 已接入两层治理：
+  `call_llm_node` 调用模型前会构建受控 LLM 输入窗口；`summarize_messages_node` 会把较早消息压缩到
+  `conversation_summary`，并用 `RemoveMessage` 删除最新 State 中被摘要覆盖的旧消息。
 
 ### 10.2 当前多轮 RAG
 
@@ -743,7 +832,7 @@ Redis checkpointer 已完成可配置运行时接入：
 1. 默认 `memory` provider 仅适用于开发和测试；生产环境应切换为 `redis`。
 2. Redis provider 已支持跨 ai-service 重启和多实例共享 checkpoint，但同一 `thread_id` 的并发写入仍需治理。
 3. Redis checkpoint 已配置 TTL 和读取续期，但尚未提供绑定用户身份的服务端清理接口。
-4. `messages` 尚未增加 Token 上限、裁剪或摘要。
+4. `messages` 已接入输入窗口裁剪和摘要删除策略，但仍需要 Redis 模式下的真实长对话、跨重启和前端联调验收。
 5. 当前没有跨 thread 的长期 Store。
 6. 前端“新建会话”会生成新 ID，但尚未提供服务端 checkpoint 清理接口。
 
@@ -751,9 +840,10 @@ Redis checkpointer 已完成可配置运行时接入：
 
 ### 短期
 
-1. 为 `messages` 增加 Token 上限、trim 和摘要策略。
-2. 设计绑定用户身份的 checkpoint 清理接口。
-3. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
+1. 用 Redis checkpointer 做真实长对话验收，确认摘要后的 `messages` 不再无限增长，且跨重启后 `conversation_summary` 可恢复。
+2. 用前端做真实长对话验收，覆盖普通对话、RAG 追问、最近知识片段复用和工具调用。
+3. 设计绑定用户身份的 checkpoint 清理接口。
+4. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
 
 ### 中期
 

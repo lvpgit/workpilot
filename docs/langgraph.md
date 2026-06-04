@@ -44,6 +44,7 @@ START
       -> 需要检索 -> rewrite_retrieval_query -> retrieve_knowledge
       -> 无需检索 -> prepare_prompt
   -> prepare_prompt
+  -> summarize_messages
   -> call_llm
       -> 普通文本回答 -> build_response -> record_conversation -> END
       -> tool_calls -> execute_tools
@@ -104,6 +105,8 @@ ai-service/app/agent/state.py
 | `recent_knowledge_context` | 同一会话最近一次有效检索到的知识片段，供后续追问复用 |
 | `conversation_history` | 最近若干轮精简问答历史，供检索路由和 query rewrite 使用 |
 | `messages` | LLM 对话消息列表 |
+| `conversation_summary` | 被摘要覆盖的较早对话内容 |
+| `summary_message_count` | 已被摘要节点删除的消息数量 |
 | `tool_rounds` | 已执行工具轮数 |
 | `retrieval_error` | 可容忍的知识库检索异常 |
 | `error` | 需要进入 fallback 的 LLM 或工具执行异常 |
@@ -122,6 +125,11 @@ retrieval_error=...
 ```
 
 其中 `retrieval_query` 只在进入检索链路并完成 query rewrite 后出现，`retrieval_error` 只在检索异常时出现。
+
+`summarize_messages_node` 会在 `prepare_prompt_node` 之后、`call_llm_node` 之前执行。当 `messages`
+超过 `AGENT_SUMMARY_TRIGGER_MESSAGES` 时，它会总结较早消息并返回 `RemoveMessage` 删除旧消息，
+同时把摘要写入 `conversation_summary`。`call_llm_node` 会在发送给模型前临时插入一条
+`SystemMessage("较早对话摘要：...")`，这条摘要消息不会写回 checkpoint。
 
 其中 `messages` 和 `conversation_history` 会跨请求保留。`messages` 用于回答 LLM 的短期对话记忆；
 `conversation_history` 默认只保存最近 5 轮精简问答，用于检索路由和 query rewrite。其余单轮状态会在
@@ -428,7 +436,8 @@ checkpointer 状态无限增长。
 普通边固定连接两个节点：
 
 ```python
-agent_builder.add_edge("prepare_prompt", "call_llm")
+agent_builder.add_edge("prepare_prompt", "summarize_messages")
+agent_builder.add_edge("summarize_messages", "call_llm")
 ```
 
 ### 条件边
@@ -521,7 +530,7 @@ call_llm -> execute_tools -> call_llm
 
 ## 13. 当前限制
 
-1. `messages` 会随着同一 thread 的对话轮次持续追加，尚未增加 Token 上限、裁剪或摘要。
+1. `messages` 已接入 LLM 输入窗口裁剪和较早消息摘要，但仍需要 Redis checkpointer 下的真实长对话、跨重启和前端联调验收。
 2. 代码和 `ai-service/.env.example` 默认 `CHECKPOINTER_PROVIDER=memory`；部署或本地 Redis 联调时，
    在 `ai-service/.env` 中切换为 `redis`。Redis 模式已支持跨进程恢复、TTL 和读取续期。
 3. query rewrite 当前使用通用 LLM，后续可根据延迟和成本切换为更轻量的模型。
@@ -533,8 +542,8 @@ call_llm -> execute_tools -> call_llm
 
 ### 短期
 
-1. 为 `messages` 增加 Token 上限、裁剪和摘要策略。
-2. 区分 checkpoint 保存状态、State 中保留消息和每次发送给 LLM 的上下文。
+1. 用 Redis checkpointer 做真实长对话验收，确认摘要后的 `messages` 不再无限增长，且跨重启后 `conversation_summary` 可恢复。
+2. 用前端验证摘要存在时普通对话、RAG 追问、最近知识片段复用和工具调用都能正常回答。
 3. 为状态图补充真实节点执行轨迹。
 4. 根据需要新增联网搜索等只读工具。
 

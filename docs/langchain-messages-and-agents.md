@@ -525,17 +525,19 @@ graph.invoke(...) 返回的是 state，不是 messages，也不是 AIMessage。
 
 ## 14. 设计上的启发
 
-对于 WorkPilot 继续做长对话上下文治理，要分清三件事：
+对于 WorkPilot 做长对话上下文治理，要分清三件事：
 
 1. checkpoint 里保存什么 state。
 2. state["messages"] 是否继续保留完整或治理后的历史。
 3. 每次真正传给 `model.invoke(...)` 的 `llm_messages` 是什么。
 
-阶段一上下文裁剪应该优先作用在第 3 点：
+当前已经分两层治理：
 
 ```text
-不急着删除 checkpoint 中的历史
-先限制每次发给 LLM 的 messages
+第一层：build_llm_context_window(...) 控制每次真正传给 LLM 的 llm_messages
+第二层：summarize_messages_node 将较早 messages 写入 conversation_summary，并用 RemoveMessage 删除最新 State 中的旧消息
 ```
 
-这样可以降低风险：Redis 短期记忆还在，但模型输入不会无限增长。
+第一层降低模型输入成本和噪声，不改变 checkpoint 中的 `messages`。
+第二层降低最新 checkpoint 的继续增长速度，但不会回头修改已经保存过的旧 checkpoint。
+后续验证重点是 Redis checkpointer 下的真实长对话、跨重启恢复和前端多轮联调。

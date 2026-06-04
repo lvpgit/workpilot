@@ -34,6 +34,8 @@ class AgentState(TypedDict, total=False):
     recent_knowledge_context: list[KnowledgeContextItem]
     conversation_history: Annotated[list[ConversationTurn], add_conversation_turns]
     messages: Annotated[list[AnyMessage], add_messages]
+    conversation_summary: str
+    summary_message_count: int
     citations: list[str]
     answer: str
     ticket_suggested: bool

@@ -1,6 +1,12 @@
 import logging
 
-from langchain_core.messages import AIMessage,SystemMessage,HumanMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    RemoveMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from pydantic import BaseModel, Field
 
 from app.agent.llm_client import SYSTEM_PROMPT, build_user_prompt, get_llm_model
@@ -253,7 +259,10 @@ def prepare_prompt_node(state: AgentState) -> dict:
 
 def call_llm_node(state: AgentState) -> dict:
     """调用 LLM 节点"""
-    messages = state.get("messages", [])
+    messages = _build_messages_with_summary(
+        state.get("messages", []),
+        state.get("conversation_summary", ""),
+    )
 
     # logger.info("call_llm_node 输入消息=%s", messages)
     if not messages:
@@ -285,7 +294,56 @@ def call_llm_node(state: AgentState) -> dict:
         logger.exception("LangGraph LLM 调用失败，异常类型=%s", type(error).__name__)
         return {"error": type(error).__name__}
 
+def summarize_messages_node(state: AgentState)->dict:
+    """压缩较早的对话消息，并用 RemoveMessage 从 checkpoint 中删除已摘要消息。"""
+    messages = state.get("messages", [])
 
+    if not messages or not config.AGENT_SUMMARY_ENABLED:
+        return {}
+
+    if len(messages) <= config.AGENT_SUMMARY_TRIGGER_MESSAGES:
+        return {}
+
+    split_index = _find_summary_split_index(
+        messages,
+        keep_messages=config.AGENT_SUMMARY_KEEP_MESSAGES,
+    )
+    need_summary_messages = _select_summary_candidates(messages[:split_index])
+    if not need_summary_messages:
+        return {}
+
+    try:
+        summary_text = summarize_messages(
+            need_summary_messages,
+            existing_summary=state.get("conversation_summary", ""),
+            max_chars=config.AGENT_SUMMARY_MAX_CHARS,
+        )
+    except Exception as error:
+        logger.exception(
+            "LangGraph 对话摘要失败，本轮跳过摘要，异常类型=%s",
+            type(error).__name__,
+        )
+        return {}
+    remove_messages = [
+        RemoveMessage(id=message.id)
+        for message in need_summary_messages
+        if getattr(message, "id", None)
+    ]
+    if not remove_messages:
+        return {}
+
+    logger.info(
+        "LangGraph 对话摘要完成，summaryMessages=%s，keptMessages=%s，summaryChars=%s",
+        len(remove_messages),
+        len(messages) - len(remove_messages),
+        len(summary_text),
+    )
+
+    return {
+        "messages": remove_messages,
+        "conversation_summary": summary_text,
+        "summary_message_count": state.get("summary_message_count", 0) + len(remove_messages),
+    }
 def execute_tools_node(state: AgentState) -> dict:
     """执行 LLM 请求的工具调用，并将结果追加到消息列表。"""
     messages = state.get("messages", [])
@@ -422,6 +480,140 @@ def _get_message_text(message: AIMessage) -> str:
     if not isinstance(content, str):
         return ""
     return content.strip()
+
+
+def summarize_messages(
+    messages: list[AnyMessage],
+    *,
+    existing_summary: str = "",
+    max_chars: int,
+) -> str:
+    """调用 LLM 将较早对话消息压缩为摘要文本。"""
+    if not messages:
+        return existing_summary.strip()[:max_chars]
+
+    summary_llm = get_llm_model()
+    response = summary_llm.invoke([
+        {
+            "role": "system",
+            "content": """你负责维护企业 Agent 的长期对话摘要。
+
+要求：
+- 不超过{max_chars}个字符。
+- 保留用户身份、偏好、目标、明确约束、未完成事项和关键结论。
+- 保留与企业制度、流程、排障步骤相关的事实。
+- 不要加入对话中没有出现的信息。
+- 用简洁中文输出摘要。
+- 不要输出标题、引用链接或多余说明。""".format(max_chars=max_chars),
+        },
+        {
+            "role": "user",
+            "content": _build_summary_prompt(
+                messages,
+                existing_summary,
+                max_chars,
+            ),
+        },
+    ])
+
+    summary = _get_message_text(response)
+    # 降级处理，如果 LLM 输出为空，则直接将消息列表格式化为纯文本。
+    if not summary:
+        summary = _format_messages_for_summary(messages)
+    return summary[:max_chars]
+
+
+def _build_summary_prompt(
+    messages: list[AnyMessage],
+    existing_summary: str,
+    max_chars: int,
+) -> str:
+    """构造对话摘要模型的输入 prompt。"""
+    previous_summary = existing_summary.strip() or "无"
+    return f"""已有较早对话摘要：
+{previous_summary}
+
+本次需要追加摘要的消息：
+{_format_messages_for_summary(messages)}
+
+请输出更新后的较早对话摘要，长度不超过 {max_chars} 个字符。"""
+
+
+def _format_messages_for_summary(messages: list[AnyMessage]) -> str:
+    """将消息列表格式化为摘要模型可读的角色文本。"""
+    return "\n\n".join(
+        "\n".join([
+            f"[{_message_role_name(message)}]",
+            _get_message_text(message) or _format_tool_calls(message),
+        ]).strip()
+        for message in messages
+    )
+
+
+def _message_role_name(message: AnyMessage) -> str:
+    """返回摘要文本中使用的消息角色名。"""
+    message_type = getattr(message, "type", "")
+    if message_type == "human":
+        return "用户"
+    if message_type == "ai":
+        return "助手"
+    if message_type == "tool":
+        return "工具"
+    if message_type == "system":
+        return "系统"
+    return message_type or type(message).__name__
+
+
+def _format_tool_calls(message: AnyMessage) -> str:
+    """格式化没有文本内容的工具调用消息。"""
+    tool_calls = getattr(message, "tool_calls", [])
+    if not tool_calls:
+        return ""
+    return f"工具调用：{tool_calls}"
+
+
+def _build_messages_with_summary(
+    messages: list[AnyMessage],
+    conversation_summary: str,
+) -> list[AnyMessage]:
+    """在发送给 LLM 前临时插入较早对话摘要，不写回 checkpoint。"""
+    summary = conversation_summary.strip()
+    if not summary:
+        return messages
+
+    summary_message = SystemMessage(content=f"较早对话摘要：\n{summary}")
+    if messages and getattr(messages[0], "type", "") == "system":
+        return [messages[0], summary_message, *messages[1:]]
+    return [summary_message, *messages]
+
+
+def _find_summary_split_index(
+    messages: list[AnyMessage],
+    *,
+    keep_messages: int,
+) -> int:
+    """计算可摘要消息和必须保留消息的分界点，并避免留下孤立 ToolMessage。
+        查看切分边界是否是ToolMessage，如果是，则继续向前寻找，直到找到非ToolMessage为止，确保ToolMessage和它之前的系统/用户/助手消息不会被分开，避免留下孤立的ToolMessage无法被正确理解。
+    """
+    split_index = max(0, len(messages) - keep_messages)
+    while split_index > 0 and split_index < len(messages):
+        first_kept = messages[split_index]
+        # 保证ToolMessage 及其前面的 system/user/ai 消息不会被分开，避免留下孤立的 ToolMessage 无法被正确理解
+        if not isinstance(first_kept, ToolMessage):
+            break
+        split_index -= 1
+    return split_index
+
+
+def _select_summary_candidates(messages: list[AnyMessage]) -> list[AnyMessage]:
+    """筛选真正可以从 checkpoint 删除并写入摘要的旧消息。"""
+    return [
+        message
+        for message in messages
+        if getattr(message, "id", None)
+        and getattr(message, "type", "") != "system"
+        and not isinstance(message, RemoveMessage)
+    ]
 
 
 def _format_recent_knowledge_context(recent_knowledge_context: list) -> str:
