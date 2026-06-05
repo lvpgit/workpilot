@@ -83,11 +83,12 @@
 - 已接入 `AgentRunService` 和 `AgentRunController`，跑通 `POST /api/agent/runs` 与 `GET /api/agent/runs/{runId}`
 - 已接入后台任务执行器，将 run 状态推进为 `RUNNING -> COMPLETED / FAILED`，并保存最终结果或失败信息
 - 已接入 `GET /api/agent/runs/{runId}/events?token=...`，通过短期 `sseToken` 订阅 SSE run 事件
-- 已新增独立 SSE 推送线程池，第一版通过轮询 `agent_runs` 推送 `run_status`、`run_started`、`step`、`completed`、`failed` 和 `heartbeat`
-- 第一版已能实时展示 Agent 执行状态和步骤增量，最终回答在 `completed` 事件中一次性返回
-- 前端已接入异步 run + SSE：提交 Agent 时调用 `POST /api/agent/runs`，随后用 `EventSource` 订阅 events；SSE 断线时会通过 `GET /api/agent/runs/{runId}` 轮询恢复终态
-- 已完成真实前端验证：运行 Agent 后前端状态会随 SSE 事件变化，并在任务结束后统一展示最终结果
-- 第二版目标：接入 LLM token/chunk streaming，通过 `answer_delta` 实现回答流式输出
+- 已新增 `AgentRunEventHub`，后台任务执行器可以把 `run_status`、`run_started`、`step`、`answer_delta`、`completed`、`failed` 等事件直接推给当前 SSE 连接，并缓存少量近期事件供订阅端恢复
+- 已能实时展示 Agent 执行状态和步骤增量，并已接入 LLM chunk streaming，通过 `answer_delta` 实现最终回答流式输出
+- ai-service 已新增 `/agent/chat/stream`，基于 LangGraph `stream_mode=["updates", "custom"]` 输出 SSE 事件；最终回答节点内部调用 LangChain ChatModel `stream(...)`，再通过 `get_stream_writer()` 主动写出 `answer_delta`
+- 前端已接入异步 run + SSE：提交 Agent 时调用 `POST /api/agent/runs`，随后用 `EventSource` 订阅 events；监听 `answer_delta` 实时追加回答，SSE 断线时会通过 `GET /api/agent/runs/{runId}` 轮询恢复终态
+- 前端已增加回答缓冲渲染层，先缓存后端不均匀到达的 chunk，再按短间隔平滑显示，避免一段一段跳出
+- 已完成真实前端验证：运行状态可以变化、步骤可以增量展示、最终回答可以流式输出并在结束后回到完整结果
 - 当前 SSE 鉴权采用短期 `sseToken`；后续可补充 token 刷新、断线补发和生产级网关配置
 
 ## 后续：Phase 8 Agent 工具调用增强

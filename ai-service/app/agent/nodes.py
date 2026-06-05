@@ -6,7 +6,9 @@ from langchain_core.messages import (
     RemoveMessage,
     SystemMessage,
     ToolMessage,
+    message_chunk_to_message,
 )
+from langgraph.config import get_stream_writer
 from pydantic import BaseModel, Field
 
 from app.agent.llm_client import SYSTEM_PROMPT, build_user_prompt, get_llm_model
@@ -275,19 +277,23 @@ def call_llm_node(state: AgentState) -> dict:
         max_chars=config.AGENT_CONTEXT_MAX_CHARS,
     ) # 构建 LLM 上下文窗口（本次调用要传给llm的消息，不会把全部消息都传给llm）
     logger.info(
-        "LangGraph LLM 上下文窗口构建完成，rawMessagesCount=%s，llmMessagesCount=%s，rawChars=%s，llmChars=%s，trimmed=%s，llm_messages=%s",
+        "LangGraph LLM 上下文窗口构建完成，rawMessagesCount=%s，llmMessagesCount=%s，rawChars=%s，llmChars=%s，trimmed=%s",
         len(messages),
         len(llm_messages),
         estimate_messages_chars(messages),
         estimate_messages_chars(llm_messages),
         len(llm_messages) != len(messages),
-        llm_messages,
+        # llm_messages,
     )
 
     
     try:
         llm_with_tools = get_llm_model().bind_tools(list_tools())
-        response = llm_with_tools.invoke(llm_messages)  #返回当前llm回复的结果，state中messages是我们自定义更新的，如下
+        stream_writer = _get_stream_writer_or_none() if state.get("stream_answer_enabled") else None
+        if stream_writer is None:
+            response = llm_with_tools.invoke(llm_messages)  #返回当前llm回复的结果，state中messages是我们自定义更新的，如下
+        else:
+            response = _stream_llm_response(llm_with_tools, llm_messages, stream_writer)
         # logger.info("call_llm_node 调用成功，消息=%s", response)
         return {"messages": [response], "error": None}
     except Exception as error:
@@ -423,6 +429,7 @@ def record_conversation_node(state: AgentState) -> dict:
             "user_message": normalized_message,
             "assistant_answer": answer,
         }],
+        "stream_answer_enabled": False,
     }
 
 
@@ -480,6 +487,45 @@ def _get_message_text(message: AIMessage) -> str:
     if not isinstance(content, str):
         return ""
     return content.strip()
+
+
+def _get_stream_writer_or_none():
+    """读取 LangGraph 自定义流 writer；非流式上下文中返回 None。"""
+    try:
+        return get_stream_writer()
+    except Exception:
+        return None
+
+
+def _stream_llm_response(llm_with_tools, llm_messages: list[AnyMessage], stream_writer):
+    """流式调用 LLM，将文本增量写入 LangGraph custom stream，并合并最终消息。"""
+    merged_chunk = None
+    for chunk in llm_with_tools.stream(llm_messages):
+        delta = _get_message_content_delta(chunk)
+        if delta:
+            stream_writer({
+                "type": "answer_delta",
+                "delta": delta,
+            })
+        merged_chunk = chunk if merged_chunk is None else merged_chunk + chunk
+
+    if merged_chunk is None:
+        raise ValueError("LLM 流式响应为空")
+    return message_chunk_to_message(merged_chunk)
+
+
+def _get_message_content_delta(message: AIMessage) -> str:
+    """提取流式消息块中的原始文本增量，保留空格和标点。"""
+    content = getattr(message, "content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    return ""
 
 
 def summarize_messages(

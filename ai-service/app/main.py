@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
+import json
 
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 
 from app.logging_config import configure_logging
 from app.observability import build_health_status
@@ -8,7 +10,13 @@ from app.schemas import AgentChatRequest, AgentChatResponse
 
 configure_logging()
 
-from app.agent.workflow import delete_agent_checkpoint, initialize_agent, run_agent, shutdown_agent
+from app.agent.workflow import (
+    delete_agent_checkpoint,
+    initialize_agent,
+    run_agent,
+    run_agent_stream,
+    shutdown_agent,
+)
 
 
 @asynccontextmanager
@@ -31,6 +39,29 @@ def health() -> dict[str, str | bool | int | float]:
 @app.post("/agent/chat", response_model=AgentChatResponse)
 def chat(request: AgentChatRequest) -> AgentChatResponse:
     return run_agent(request)
+
+
+def format_sse_event(event: dict) -> str:
+    """将 Agent 事件格式化为浏览器 EventSource 可消费的 SSE 文本。"""
+    event_type = event.get("type", "message")
+    data = json.dumps(event, ensure_ascii=False)
+    return f"event: {event_type}\ndata: {data}\n\n"
+
+
+@app.post("/agent/chat/stream")
+async def chat_stream(request: AgentChatRequest) -> StreamingResponse:
+    """启动 Agent 流式对话，并通过 SSE 推送执行步骤和回答增量。"""
+    def event_generator():
+        """逐条读取 Agent 流式事件并转成 SSE 文本块。"""
+        for event in run_agent_stream(request):  #返回的是python字典
+            yield format_sse_event(event)
+
+    # StreamingResponse 是 FastAPI 里实现“流式 HTTP 响应”的核心工具
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.delete("/agent/checkpoints/{conversation_id}")

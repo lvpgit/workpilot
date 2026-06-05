@@ -84,30 +84,30 @@ SSE 是服务端向浏览器持续推送事件的协议。
 浏览器打开一个 HTTP 连接，后端不立刻结束响应，而是持续写入事件：
 
 ```text
-Browser -> GET /api/agent/runs/123/events
-Backend -> event: step
-           data: {"message":"正在检索知识库"}
+Browser -> GET /events
+Backend -> event: progress
+           data: {"percent":10,"message":"任务已开始"}
 
-Backend -> event: answer_delta
-           data: {"delta":"根据当前知识库"}
+Backend -> event: message
+           data: {"text":"有一条新的系统通知"}
 
-Backend -> event: completed
-           data: {"answer":"完整答案..."}
+Backend -> event: done
+           data: {"status":"COMPLETED"}
 ```
 
 前端用 `EventSource` 接收：
 
 ```ts
-const source = new EventSource("/api/agent/runs/123/events")
+const source = new EventSource("/events")
 
-source.addEventListener("step", (event) => {
+source.addEventListener("progress", (event) => {
   const payload = JSON.parse(event.data)
-  steps.push(payload.message)
+  console.log(payload.percent, payload.message)
 })
 
-source.addEventListener("answer_delta", (event) => {
+source.addEventListener("message", (event) => {
   const payload = JSON.parse(event.data)
-  answer += payload.delta
+  console.log(payload.text)
 })
 ```
 
@@ -122,13 +122,13 @@ text/event-stream
 每个事件是文本格式：
 
 ```text
-event: step
-data: {"message":"正在检索知识库"}
+event: progress
+data: {"percent":10,"message":"任务已开始"}
 
-event: answer_delta
-data: {"delta":"支付失败率升高可能与"}
+event: message
+data: {"text":"有一条新的系统通知"}
 
-event: completed
+event: done
 data: {"status":"COMPLETED"}
 
 ```
@@ -146,7 +146,85 @@ retry: 浏览器重连间隔，单位毫秒
 
 如果不写 `event`，前端会收到默认的 `message` 事件。
 
-### 4.2 SSE 的连接特点
+### 4.2 SSE 的通用使用方式
+
+SSE 的使用可以分成三步：
+
+```text
+1. 前端发起一个 GET 请求，打开 SSE 连接。
+2. 服务端保持 HTTP 响应不关闭，持续写入 SSE 格式文本。
+3. 前端用 EventSource 监听不同事件类型，并读取 event.data。
+```
+
+服务端推送一条消息时，本质上就是向响应流写入一段文本：
+
+```text
+event: progress
+data: {"percent":30,"message":"处理中"}
+
+```
+
+推送多条消息时，继续向同一个响应流写入即可：
+
+```text
+event: progress
+data: {"percent":30,"message":"处理中"}
+
+event: progress
+data: {"percent":60,"message":"即将完成"}
+
+event: done
+data: {"status":"COMPLETED"}
+
+```
+
+前端监听方式：
+
+```ts
+const source = new EventSource("/events")
+
+source.addEventListener("progress", (event) => {
+  const payload = JSON.parse(event.data)
+  console.log("progress", payload.percent)
+})
+
+source.addEventListener("done", (event) => {
+  const payload = JSON.parse(event.data)
+  console.log("done", payload.status)
+  source.close()
+})
+
+source.onerror = () => {
+  console.log("SSE connection error")
+}
+```
+
+如果服务端不写 `event` 字段，前端就监听默认的 `message` 事件：
+
+```text
+data: {"text":"默认消息"}
+
+```
+
+```ts
+source.onmessage = (event) => {
+  const payload = JSON.parse(event.data)
+  console.log(payload.text)
+}
+```
+
+服务端一般还会设置这些响应头：
+
+```http
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Connection: keep-alive
+```
+
+不同语言和框架写法不同，但核心动作相同：设置 `text/event-stream`，保持连接，持续 `write` 或 `yield`
+符合 SSE 格式的文本块。
+
+### 4.3 SSE 的连接特点
 
 SSE 是单向的：
 
@@ -157,13 +235,13 @@ Backend -> Browser
 前端不能通过同一条 SSE 连接向后端发消息。如果前端要发新指令，需要再走普通 HTTP API，例如：
 
 ```text
-POST /api/agent/runs
-POST /api/agent/runs/{runId}/cancel
+POST /tasks
+POST /tasks/{taskId}/cancel
 ```
 
 SSE 本质上还是 HTTP 连接，只是这个响应会持续打开。
 
-### 4.3 EventSource 的自动重连
+### 4.4 EventSource 的自动重连
 
 浏览器原生 `EventSource` 有自动重连能力。
 
@@ -175,7 +253,7 @@ SSE 本质上还是 HTTP 连接，只是这个响应会持续打开。
 - 如果要严格不丢事件，需要服务端保存事件日志。
 - 如果不保存事件日志，断线后可以让前端调用 `GET /runs/{runId}` 查询最终状态兜底。
 
-### 4.4 EventSource 的限制
+### 4.5 EventSource 的限制
 
 浏览器原生 `EventSource` 主要限制：
 
@@ -184,26 +262,26 @@ SSE 本质上还是 HTTP 连接，只是这个响应会持续打开。
 - 不适合上传请求体。
 - 主要适合服务端向前端推送。
 
-因为 WorkPilot 当前认证依赖 `X-Session-Id`，如果直接使用原生 `EventSource`，需要处理认证问题：
+如果系统认证依赖自定义请求头，直接使用原生 `EventSource` 时需要额外处理认证问题：
 
 1. 改为 HttpOnly Cookie 会话，`EventSource` 自动携带 Cookie。
 2. 或在 SSE URL 上携带一次性订阅 token。
 3. 或不用原生 `EventSource`，改用 `fetch` 读取 stream，这样可以带 header。
 
-第一版如果继续使用 `X-Session-Id`，更稳的做法是：
+使用一次性订阅 token 时，常见流程是：
 
 ```text
-POST /api/agent/runs
--> 正常携带 X-Session-Id
--> 后端返回 runId 和 sseToken
+POST /tasks
+-> 正常携带登录态或自定义认证 header
+-> 后端创建任务，并返回 taskId 和 sseToken
 
-GET /api/agent/runs/{runId}/events?token=...
+GET /tasks/{taskId}/events?token=...
 -> SSE 订阅事件
 ```
 
-`sseToken` 应该短期有效，并绑定 run、用户和会话。
+`sseToken` 应该短期有效，并绑定任务、用户和权限范围。
 
-### 4.5 SSE 的部署注意点
+### 4.6 SSE 的部署注意点
 
 SSE 需要代理和网关支持流式响应。
 
@@ -291,7 +369,7 @@ POST /api/agent/chat/stream
 | fetch stream | 服务端 -> 前端 | 是 | 中高 | 中 | POST 流式响应、可带 header |
 | WebSocket | 双向 | 是 | 高 | 高 | 双向实时协作、高频交互 |
 
-## 8. WorkPilot 当前建议
+## 8. WorkPilot 当前实现
 
 WorkPilot 最终目标是：
 
@@ -313,26 +391,64 @@ GET /api/agent/runs/{runId}
 -> 查询最终状态，作为 SSE 断线兜底
 ```
 
-第一版先实现执行事件：
+当前已经完成：
 
 ```text
 run_started
+run_status
 step
+answer_delta
 completed
 failed
+heartbeat
 ```
 
-第二版再实现回答流式输出：
+当前链路：
 
 ```text
-answer_delta
+web
+-> POST /api/agent/runs 创建 run
+-> EventSource 订阅 /api/agent/runs/{runId}/events?token=...
+-> 监听 step 展示执行过程
+-> 监听 answer_delta 平滑追加回答
+-> 监听 completed 修正最终完整结果
+
+backend
+-> 后台线程执行 Agent run
+-> AgentRunEventHub 转发 run_status / step / answer_delta / completed / failed
+-> run 结束后写入 agent_runs，供刷新和断线兜底
+
+ai-service
+-> /agent/chat/stream
+-> LangGraph stream_mode=["updates", "custom"]
+-> call_llm_node 内部调用 ChatModel.stream(...)
+-> get_stream_writer() 写出 answer_delta
 ```
 
 这样做的原因：
 
-- 执行事件主要由我们自己的节点代码产生，风险较低。
-- token 级流式输出涉及 LangChain/LangGraph streaming、工具调用、最终消息聚合，复杂度更高。
+- 执行事件主要由我们自己的节点代码产生，可控、可脱敏。
+- `answer_delta` 只从最终回答节点产生，不把检索路由、追问改写、摘要等内部 LLM 输出暴露给前端。
 - 保留 `GET /runs/{runId}` 可以让前端在 SSE 断开时恢复最终结果。
+- 保留 `completed` 完整结果可以修正前端实时增量显示中的丢包、断线或重复问题。
+
+### 8.1 前端流式显示为什么需要缓冲
+
+SSE 是实时推送，但不保证每次到达的文本大小均匀。LLM provider、LangChain、FastAPI、backend
+代理和浏览器网络栈都可能把多个 token 合并成一个 chunk。
+
+如果前端收到 `answer_delta` 就立刻整段追加，视觉上会像“一段一段跳出来”。WorkPilot 当前做法是：
+
+```text
+answer_delta 到达
+-> 放入前端 buffer
+-> 用短定时器每次吐出少量字符
+-> buffer 堆积时自适应加快
+-> completed 到达后用完整 answer 修正最终结果
+```
+
+这个缓冲层只改变显示节奏，不改变协议语义；真实的最终答案仍以后端 `completed` 和
+`GET /api/agent/runs/{runId}` 返回的完整结果为准。
 
 ## 9. “思考过程”和“执行过程”的边界
 

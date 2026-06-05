@@ -43,3 +43,4 @@ class AgentState(TypedDict, total=False):
     tool_rounds: int
     retrieval_error: str | None
     error: str | None
+    stream_answer_enabled: bool

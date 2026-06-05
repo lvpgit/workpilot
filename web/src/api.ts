@@ -30,6 +30,12 @@ export interface AgentRunStatusResponse {
   updatedAt: string | null
 }
 
+export interface AgentRunAnswerDeltaEvent {
+  runId: number
+  conversationId: string
+  delta: string
+}
+
 export interface AgentConversation {
   conversationId: string
   title?: string | null

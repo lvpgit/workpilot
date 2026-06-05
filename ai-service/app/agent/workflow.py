@@ -1,6 +1,8 @@
 import logging
 import sys
+from collections.abc import Iterator
 from time import perf_counter
+from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
@@ -32,6 +34,20 @@ from app.config import config
 from app.schemas import AgentChatRequest, AgentChatResponse
 
 logger = logging.getLogger(__name__)
+
+STREAM_STEP_LABELS = {
+    "reset_turn": "初始化本轮状态",
+    "decide_retrieval": "判断是否需要检索知识库",
+    "rewrite_retrieval_query": "改写检索问题",
+    "retrieve_knowledge": "检索知识库",
+    "prepare_prompt": "准备模型输入",
+    "summarize_messages": "压缩较早对话上下文",
+    "call_llm": "生成回答",
+    "execute_tools": "执行工具调用",
+    "build_response": "整理 Agent 响应",
+    "fallback": "生成降级回答",
+    "record_conversation": "记录本轮对话",
+}
 
 
 def build_agent(checkpointer: BaseCheckpointSaver | None = None):
@@ -135,7 +151,10 @@ def run_agent(request: AgentChatRequest) -> AgentChatResponse:
         raise RuntimeError("Redis checkpointer 尚未初始化")
 
     graph_config = {"configurable": {"thread_id": request.conversation_id}}
-    response = agent.invoke({"request": request}, config=graph_config)
+    response = agent.invoke({
+        "request": request,
+        "stream_answer_enabled": False,
+    }, config=graph_config)
     return AgentChatResponse(
         conversation_id=request.conversation_id,
         answer=response["answer"],
@@ -143,6 +162,127 @@ def run_agent(request: AgentChatRequest) -> AgentChatResponse:
         citations=response["citations"],
         ticket_suggested=response["ticket_suggested"],
     )
+
+
+def _extract_stream_mode(chunk: Any) -> str | None:
+    """从 LangGraph stream 输出中提取当前数据所属的 stream mode。"""
+    if isinstance(chunk, tuple) and len(chunk) == 2 and isinstance(chunk[0], str):
+        return chunk[0]
+    if isinstance(chunk, dict) and isinstance(chunk.get("type"), str):
+        return chunk["type"]
+    return None
+
+
+def _extract_stream_data(chunk: Any) -> Any:
+    """从 LangGraph stream 输出中提取实际数据载荷。"""
+    if isinstance(chunk, tuple) and len(chunk) == 2 and isinstance(chunk[0], str):
+        return chunk[1]
+    if isinstance(chunk, dict) and "data" in chunk:
+        return chunk["data"]
+    return chunk
+
+
+def _extract_message_delta(data: Any) -> tuple[str | None, str]:
+    """从 messages stream 数据中提取节点名和文本增量。"""
+    if not isinstance(data, tuple) or len(data) != 2:
+        return None, ""
+
+    message_chunk, metadata = data
+    node_name = metadata.get("langgraph_node") if isinstance(metadata, dict) else None
+    content = getattr(message_chunk, "content", "")
+    if isinstance(content, str):
+        return node_name, content
+    if isinstance(content, list):
+        text_parts = [
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        ]
+        return node_name, "".join(text_parts)
+    return node_name, ""
+
+
+def _collect_final_payload(final_payload: dict[str, Any], update: Any) -> None:
+    """从 updates stream 的节点更新中收集最终响应字段。"""
+    if not isinstance(update, dict):
+        return
+
+    for field_name in ("answer", "steps", "citations", "ticket_suggested"):
+        if field_name in update:
+            final_payload[field_name] = update[field_name]
+
+
+def _build_completed_stream_event(
+    request: AgentChatRequest,
+    answer_parts: list[str],
+    final_payload: dict[str, Any],
+) -> dict[str, Any]:
+    """根据流式增量和最终节点状态构建 completed 事件。"""
+    answer = final_payload.get("answer") or "".join(answer_parts)
+    return {
+        "type": "completed",
+        "conversation_id": request.conversation_id,
+        "answer": answer,
+        "steps": final_payload.get("steps", []),
+        "citations": final_payload.get("citations", []),
+        "ticket_suggested": bool(final_payload.get("ticket_suggested", False)),
+    }
+
+
+def run_agent_stream(request: AgentChatRequest) -> Iterator[dict[str, Any]]:
+    """以事件流形式执行 LangGraph Agent，并输出步骤、回答增量和最终结果。"""
+    if config.checkpointer_provider == "redis" and _checkpointer_context is None:
+        raise RuntimeError("Redis checkpointer 尚未初始化")
+
+    graph_config = {"configurable": {"thread_id": request.conversation_id}}
+    answer_parts: list[str] = []
+    final_payload: dict[str, Any] = {}
+
+    try:
+        for chunk in agent.stream(
+            {
+                "request": request,
+                "stream_answer_enabled": True,
+            },
+            config=graph_config,
+            stream_mode=["updates", "custom"],
+        ):
+            stream_mode = _extract_stream_mode(chunk)
+            data = _extract_stream_data(chunk)
+
+            if stream_mode == "updates" and isinstance(data, dict):
+                for node_name, node_update in data.items():
+                    if node_name in STREAM_STEP_LABELS:
+                        yield {
+                            "type": "step",
+                            "conversation_id": request.conversation_id,
+                            "node": node_name,
+                            "message": STREAM_STEP_LABELS[node_name],
+                        }
+                    _collect_final_payload(final_payload, node_update)
+                continue
+
+            if stream_mode == "custom" and isinstance(data, dict):
+                if data.get("type") == "answer_delta":
+                    content = data.get("delta", "")
+                    if not isinstance(content, str) or not content:
+                        continue
+                    answer_parts.append(content)
+                    yield {
+                        "type": "answer_delta",
+                        "conversation_id": request.conversation_id,
+                        "delta": content,
+                    }
+
+        yield _build_completed_stream_event(request, answer_parts, final_payload)
+    except Exception as error:
+        logger.exception("LangGraph Agent 流式执行失败，conversationId=%s", request.conversation_id)
+        yield {
+            "type": "failed",
+            "conversation_id": request.conversation_id,
+            "error": type(error).__name__,
+            "message": str(error),
+        }
 
 
 def delete_agent_checkpoint(conversation_id: str) -> None:

@@ -326,6 +326,29 @@ button:disabled {
   line-height: 1.7;
 }
 
+.streaming-answer::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: #246bfe;
+  vertical-align: -2px;
+  animation: stream-caret 1s ease-in-out infinite;
+}
+
+@keyframes stream-caret {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

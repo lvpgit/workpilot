@@ -4,10 +4,50 @@ from unittest.mock import Mock, patch
 from langchain_core.messages import AIMessage, ToolMessage
 
 from app.agent import workflow
-from app.agent.workflow import delete_agent_checkpoint, run_agent
+from app.agent.workflow import delete_agent_checkpoint, run_agent, run_agent_stream
 from app.config import config
 from app.observability import get_llm_fallback_count
 from app.schemas import AgentChatRequest, KnowledgeContextItem
+
+
+class FakeMessageChunk:
+    """用于模拟 LangGraph messages stream 中的 LLM 消息增量。"""
+
+    def __init__(self, content):
+        self.content = content
+
+
+class FakeStreamingAgent:
+    """用于模拟会产生步骤、非回答 token、回答 token 和最终状态的 LangGraph Agent。"""
+
+    def __init__(self):
+        self.stream_input = None
+        self.stream_config = None
+        self.stream_mode = None
+
+    def stream(self, stream_input, config=None, stream_mode=None):
+        self.stream_input = stream_input
+        self.stream_config = config
+        self.stream_mode = stream_mode
+
+        yield ("updates", {"decide_retrieval": {"retrieval_route": "general"}})
+        yield ("custom", {"type": "router_debug", "delta": "不应推给前端"})
+        yield ("custom", {"type": "answer_delta", "delta": "你好"})
+        yield ("custom", {"type": "answer_delta", "delta": "，我是 WorkPilot。"})
+        yield ("updates", {"build_response": {
+            "answer": "你好，我是 WorkPilot。",
+            "steps": ["识别用户意图", "生成回答"],
+            "citations": [],
+            "ticket_suggested": False,
+        }})
+
+
+class FailingStreamingAgent:
+    """用于模拟 LangGraph 流式执行过程中抛出异常的 Agent。"""
+
+    def stream(self, *_args, **_kwargs):
+        raise RuntimeError("stream failed")
+        yield
 
 
 class WorkflowTest(TestCase):
@@ -463,6 +503,40 @@ class WorkflowTest(TestCase):
         with patch.object(workflow, "_checkpointer_context", None):
             with self.assertRaisesRegex(RuntimeError, "Redis checkpointer 尚未初始化"):
                 run_agent(self.request)
+
+    def test_run_agent_stream_emits_steps_deltas_and_completed_event(self):
+        fake_agent = FakeStreamingAgent()
+
+        with patch.object(workflow, "agent", fake_agent):
+            events = list(run_agent_stream(self.request))
+
+        self.assertEqual({
+            "request": self.request,
+            "stream_answer_enabled": True,
+        }, fake_agent.stream_input)
+        self.assertEqual(
+            {"configurable": {"thread_id": self.request.conversation_id}},
+            fake_agent.stream_config,
+        )
+        self.assertEqual(["updates", "custom"], fake_agent.stream_mode)
+        self.assertEqual("step", events[0]["type"])
+        self.assertEqual("decide_retrieval", events[0]["node"])
+        self.assertEqual(
+            ["你好", "，我是 WorkPilot。"],
+            [event["delta"] for event in events if event["type"] == "answer_delta"],
+        )
+        self.assertEqual("completed", events[-1]["type"])
+        self.assertEqual("你好，我是 WorkPilot。", events[-1]["answer"])
+        self.assertEqual(["识别用户意图", "生成回答"], events[-1]["steps"])
+
+    def test_run_agent_stream_emits_failed_event_when_graph_stream_fails(self):
+        with patch.object(workflow, "agent", FailingStreamingAgent()):
+            events = list(run_agent_stream(self.request))
+
+        self.assertEqual(1, len(events))
+        self.assertEqual("failed", events[0]["type"])
+        self.assertEqual("RuntimeError", events[0]["error"])
+        self.assertEqual("stream failed", events[0]["message"])
 
     def test_delete_agent_checkpoint_deletes_thread(self):
         checkpointer = Mock()

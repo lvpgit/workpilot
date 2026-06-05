@@ -170,18 +170,20 @@ citations 和 ticketSuggested；失败时保存 errorMessage。成功和失败�
 `GET /api/agent/runs/{runId}/events?token=...`
 
 订阅指定运行任务的 SSE 事件流。因为当前前端认证使用 `X-Session-Id`，原生 `EventSource`
-不方便携带自定义 header，所以第一版使用 `POST /api/agent/runs` 返回的短期 `sseToken`
+不方便携带自定义 header，所以当前使用 `POST /api/agent/runs` 返回的短期 `sseToken`
 完成订阅鉴权。
 
-该接口当前由后端 `SseEmitter` 实现。订阅成功后，后端会通过独立 SSE 推送线程池轮询
-`agent_runs` 最新状态，并向前端推送状态变化、步骤增量、心跳和最终结果。
+该接口当前由后端 `SseEmitter` 实现。订阅成功后，后台 Agent run 执行器会通过 `AgentRunEventHub`
+把运行状态、步骤增量、回答增量和最终结果推给当前 SSE 连接；run 结束后仍会把完整结果写入
+`agent_runs`，供刷新、断线兜底和历史查询使用。
 
-第一版事件类型：
+当前事件类型：
 
 ```text
 run_status
 run_started
 step
+answer_delta
 completed
 failed
 heartbeat
@@ -196,21 +198,18 @@ data: {"runId":123,"conversationId":"conversation-xxx","status":"RUNNING","updat
 event: step
 data: {"runId":123,"index":0,"message":"识别用户意图"}
 
+event: answer_delta
+data: {"runId":123,"conversationId":"conversation-xxx","delta":"支付失败率升高可能与"}
+
 event: completed
 data: {"runId":123,"conversationId":"conversation-xxx","status":"COMPLETED","answer":"...","steps":["..."],"citations":[]}
 ```
 
-第一版限制：
+当前限制：
 
-- 事件来源仍是 `agent_runs` 表中的状态和最终结果，不是 LangGraph 节点级事件队列。
-- 最终回答在 `completed` 事件中一次性返回。
+- `answer_delta` 只负责实时体验，不作为最终一致性来源。
+- `completed` 事件仍会返回完整 answer、steps、citations 和 ticketSuggested，前端应以它修正最终状态。
 - 暂未实现断线后基于 `Last-Event-ID` 的事件补发；断线时前端应调用 `GET /api/agent/runs/{runId}` 兜底恢复。
-
-后续回答流式输出会增加：
-
-```text
-answer_delta
-```
 
 `GET /api/agent/runs/{runId}`
 
@@ -418,6 +417,42 @@ Agent 对话
 
 `conversation_id` 会映射为 LangGraph `thread_id`。当 AI Service 使用 Redis checkpointer 时，
 相同 ID 会在调用 Graph 前自动恢复此前 checkpoint；不同 ID 的短期记忆相互隔离。
+
+`POST /agent/chat/stream`
+
+ai-service 内部流式 Agent 接口，主要供 backend `AgentClient.streamChat(...)` 调用，不直接暴露给前端。
+请求体与 `/agent/chat` 相同：
+
+```json
+{
+  "conversation_id": "conv-001",
+  "message": "订单支付失败率升高，帮我排查"
+}
+```
+
+响应类型为 `text/event-stream`。当前 ai-service 使用 LangGraph `agent.stream(...)`，
+`stream_mode=["updates", "custom"]`：
+
+- `updates` 用于观察节点完成后的状态更新，并映射为可展示的 `step` 或最终 `completed` / `failed`。
+- `custom` 用于最终回答节点主动写出的 `answer_delta`。
+- 最终回答节点内部调用 LangChain ChatModel `stream(...)`，把模型 chunk 聚合为最终 `AIMessage`，同时逐段写出 `answer_delta`。
+
+事件示例：
+
+```text
+event: step
+data: {"type":"step","message":"识别用户意图"}
+
+event: answer_delta
+data: {"type":"answer_delta","delta":"支付失败率升高可能与"}
+
+event: completed
+data: {"type":"completed","response":{"conversationId":"conv-001","answer":"...","steps":["..."],"citations":[]}}
+```
+
+注意：当前没有使用全局 `stream_mode="messages"` 直接把所有 LLM chunk 推给前端，因为 WorkPilot
+图中存在检索路由、追问改写、摘要、rerank 等内部 LLM 调用。只在最终回答节点写出 `answer_delta`，
+可以避免把内部结构化输出或调试内容暴露给前端。
 
 `DELETE /agent/checkpoints/{conversation_id}`
 

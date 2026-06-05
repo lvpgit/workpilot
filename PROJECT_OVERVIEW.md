@@ -20,8 +20,8 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪和较早消息摘要。
-后续重点是 Redis/前端真实长对话验收、会话归属校验、checkpoint 清理接口、受控写操作工具和并发治理。
+当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件和最终回答流式输出。
+后续重点是 SSE 断线补发、生产级网关配置、容量治理、受控写操作工具和执行轨迹落库。
 
 ### 知识库
 
@@ -132,18 +132,20 @@ web 请求 -> X-Session-Id -> RoleInterceptor -> @RequireRole
 ### Agent 对话链路
 
 ```text
-web -> backend /api/agent/chat -> ai-service /agent/chat
+web -> backend /api/agent/runs -> backend SSE events -> ai-service /agent/chat/stream
 ```
 
 执行过程：
 
 1. 用户在前端 Agent 工作台输入问题。
-2. 前端调用后端 `/api/agent/chat`。
-3. 后端通过 `AgentClient` 调用 AI 服务 `/agent/chat`。
-4. AI 服务返回回答、执行步骤、引用来源和是否建议创建工单。
-5. 后端将本次 Agent 运行记录写入 `agent_runs` 表。
-6. 前端展示 Agent 回答和执行轨迹。
-7. 如果 Agent 建议人工介入，前端可以一键创建真实工单。
+2. 前端调用后端 `POST /api/agent/runs` 创建异步 run，后端校验会话归属并抢占同一会话运行锁。
+3. 前端拿到 `runId` 和短期 `sseToken` 后，用 `EventSource` 订阅 `GET /api/agent/runs/{runId}/events?token=...`。
+4. 后端后台线程通过 `AgentClient.streamChat(...)` 调用 ai-service `/agent/chat/stream`。
+5. AI 服务通过 LangGraph / LangChain streaming 产出执行事件和 `answer_delta`。
+6. 后端通过 `AgentRunEventHub` 转发 `run_status`、`step`、`answer_delta`、`completed`、`failed` 等 SSE 事件。
+7. 前端实时展示执行轨迹，并用缓冲渲染层平滑显示最终回答增量。
+8. Agent 结束后，后端将完整回答、步骤、引用和工单建议写入 `agent_runs`，前端以 `completed` 完整结果修正最终状态。
+9. 如果 Agent 建议人工介入，前端可以一键创建真实工单。
 
 ### 工单链路
 
@@ -243,8 +245,9 @@ infra/mysql/init/001_schema.sql
 - 新增 `docs/langchain-messages-and-agents.md`，记录 LangChain messages、LangGraph state、`create_agent` 和 `invoke(...)` 返回结构的区别
 - 新增 `docs/realtime-protocols.md`，记录 Polling、SSE、WebSocket、fetch stream 的概念、区别、适用场景，以及 WorkPilot Agent 实时执行过程的推荐路线
 - Phase 7.1 已完成 Agent 异步 run 后台执行器：`agent_runs` 支持状态、步骤、引用、错误、SSE token 和运行时间字段，`AgentRunMapper`、提交/状态响应模型、`AgentRunService` 和 `AgentRunController` 已接入；提交 run 时先抢占运行锁，再由后台线程调用 ai-service，并将状态推进为 `RUNNING -> COMPLETED / FAILED`
-- Phase 7.2 已接入 SSE events 接口：`GET /api/agent/runs/{runId}/events?token=...` 使用短期 `sseToken` 鉴权，后端通过独立 SSE 推送线程池轮询 `agent_runs`，推送 `run_status`、`run_started`、`step`、`completed`、`failed` 和 `heartbeat`；最终回答第一版仍在 `completed` 事件中一次性返回
-- Phase 7.3 已完成前端接入并通过真实验证：Agent 工作台提交消息时调用 `POST /api/agent/runs` 创建 run，拿到 `runId` 和 `sseToken` 后通过 `EventSource` 订阅 events，实时更新运行状态和步骤；SSE 断线时通过 `GET /api/agent/runs/{runId}` 轮询恢复终态；用户验证结果为前端能够变化运行状态，并在结束后统一返回结果
+- Phase 7.2 已接入 SSE events 接口：`GET /api/agent/runs/{runId}/events?token=...` 使用短期 `sseToken` 鉴权，后端通过 `AgentRunEventHub` 转发后台执行事件，推送 `run_status`、`run_started`、`step`、`answer_delta`、`completed`、`failed` 和 `heartbeat`
+- Phase 7.3 已完成前端接入并通过真实验证：Agent 工作台提交消息时调用 `POST /api/agent/runs` 创建 run，拿到 `runId` 和 `sseToken` 后通过 `EventSource` 订阅 events，实时更新运行状态、步骤和回答增量；SSE 断线时通过 `GET /api/agent/runs/{runId}` 轮询恢复终态
+- Phase 7.4 已完成 ai-service / backend / frontend 回答流式输出链路：ai-service `/agent/chat/stream` 使用 LangGraph `stream_mode=["updates","custom"]`，最终回答节点内部调用 LangChain ChatModel `stream(...)` 并写出 `answer_delta`；backend `AgentClient.streamChat(...)` 代理事件；frontend 监听 `answer_delta` 并用缓冲层平滑渲染
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
@@ -290,16 +293,16 @@ infra/mysql/init/001_schema.sql
 
 ### 1. Agent 实时执行过程与流式输出
 
-- 基于 `docs/realtime-protocols.md` 先做 SSE 方案设计：创建 run、订阅 events、状态兜底查询。
+- 基于 `docs/realtime-protocols.md` 的 SSE 方案已完成：创建 run、订阅 events、状态兜底查询。
 - `docs/api-contract.md` 已补充 `POST /api/agent/runs`、`GET /api/agent/runs/{runId}/events`、
   `GET /api/agent/runs/{runId}` 的 Phase 7 计划契约。
 - `agent_runs` 已扩展为异步任务表底座，支持保存状态、最终结果、步骤、引用、错误信息、SSE token 和运行时间；
   `AgentRunMapper`、提交/状态响应模型、`AgentRunService`、`AgentRunController` 和后台任务执行器已准备好。
-- SSE events 接口已接入，前端已完成订阅和展示：提交 run 后用返回的 `sseToken` 创建 `EventSource`，监听事件并更新步骤列表、状态和最终回答。
-- 第一版已实现执行过程事件：`run_status`、`run_started`、`step`、`completed`、`failed`、`heartbeat`，前端可实时展示 Agent 正在做什么。
-- 已完成端到端前端验证：运行状态可以变化，Agent 结束后统一返回最终结果。
-- 下一步设计并接入第二版回答流式输出：从 ai-service / LangGraph / LangChain streaming 获取 token 或 chunk，
-  通过 `answer_delta` 推给前端。
+- SSE events 接口已接入，前端已完成订阅和展示：提交 run 后用返回的 `sseToken` 创建 `EventSource`，监听事件并更新步骤列表、状态和回答增量。
+- 已实现执行过程事件：`run_status`、`run_started`、`step`、`completed`、`failed`、`heartbeat`，前端可实时展示 Agent 正在做什么。
+- 已实现回答流式输出：从 ai-service / LangGraph / LangChain streaming 获取 chunk，通过 `answer_delta` 推给前端。
+- 前端已增加回答缓冲渲染层，避免后端 chunk 不均匀导致的“整段跳出”。
+- 已完成端到端前端验证：运行状态可以变化，步骤可以增量展示，最终回答可以流式输出。
 - SSE 鉴权当前采用短期 `sseToken`，因为原生 `EventSource` 不方便携带 `X-Session-Id` header。
 - 保留同一会话运行锁，确保实时化后仍不会并发写同一个 LangGraph checkpoint。
 

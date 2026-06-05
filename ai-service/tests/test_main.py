@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.config import config
-from app.main import app, lifespan
+from app.main import app, format_sse_event, lifespan
 
 
 class MainTest(IsolatedAsyncioTestCase):
@@ -44,3 +44,54 @@ class MainTest(IsolatedAsyncioTestCase):
             "deleted": True,
         }, response.json())
         delete_agent_checkpoint.assert_called_once_with("conv-delete")
+
+    async def test_format_sse_event_uses_event_type_and_utf8_json_data(self):
+        event_text = format_sse_event({
+            "type": "answer_delta",
+            "conversation_id": "conv-stream",
+            "delta": "你好",
+        })
+
+        self.assertEqual(
+            'event: answer_delta\ndata: {"type": "answer_delta", '
+            '"conversation_id": "conv-stream", "delta": "你好"}\n\n',
+            event_text,
+        )
+
+    @patch.object(config, "checkpointer_provider", "memory")
+    async def test_chat_stream_endpoint_returns_sse_events(self):
+        def fake_run_agent_stream(request):
+            """模拟 ai-service Agent 流式事件，避免接口测试依赖真实 LLM。"""
+            yield {
+                "type": "step",
+                "conversation_id": request.conversation_id,
+                "node": "call_llm",
+                "message": "生成回答",
+            }
+            yield {
+                "type": "answer_delta",
+                "conversation_id": request.conversation_id,
+                "delta": "你好",
+            }
+            yield {
+                "type": "completed",
+                "conversation_id": request.conversation_id,
+                "answer": "你好",
+                "steps": ["生成回答"],
+                "citations": [],
+                "ticket_suggested": False,
+            }
+
+        with patch("app.main.run_agent_stream", fake_run_agent_stream):
+            with TestClient(app) as client:
+                response = client.post("/agent/chat/stream", json={
+                    "conversation_id": "conv-stream",
+                    "message": "你是谁？",
+                })
+
+        self.assertEqual(200, response.status_code)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        self.assertIn("event: step", response.text)
+        self.assertIn("event: answer_delta", response.text)
+        self.assertIn('"delta": "你好"', response.text)
+        self.assertIn("event: completed", response.text)

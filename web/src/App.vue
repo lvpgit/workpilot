@@ -20,6 +20,7 @@ import {
   type AuditLog,
   type AgentConversation,
   type AgentChatResponse,
+  type AgentRunAnswerDeltaEvent,
   type AgentRunStatusResponse,
   type CurrentUser,
   type KnowledgeDocument,
@@ -60,6 +61,11 @@ const loading = ref(false)
 const agentRunning = ref(false)
 const error = ref('')
 let agentRunEventSource: EventSource | null = null
+let agentAnswerDeltaBuffer = ''
+let agentAnswerRenderTimer: number | null = null
+const AGENT_ANSWER_RENDER_INTERVAL_MS = 24
+const AGENT_ANSWER_MIN_CHARS_PER_TICK = 1
+const AGENT_ANSWER_MAX_CHARS_PER_TICK = 8
 
 type ParsedCitation = {
   raw: string
@@ -107,6 +113,7 @@ function persistConversationId(id: string) {
 
 function resetConversationState() {
   closeAgentRunEvents()
+  resetAgentAnswerStream()
   conversationId.value = ''
   conversations.value = []
   persistConversationId('')
@@ -128,6 +135,7 @@ function startNewConversation() {
 
 function setActiveConversation(id: string) {
   closeAgentRunEvents()
+  resetAgentAnswerStream()
   conversationId.value = id
   persistConversationId(id)
   agentResult.value = null
@@ -240,6 +248,7 @@ function submitLogin() {
 
 function logout() {
   closeAgentRunEvents()
+  resetAgentAnswerStream()
   clearCurrentSession()
   clearStoredCurrentUser()
   resetConversationState()
@@ -293,6 +302,7 @@ function runAgent() {
       createdAgentTicketId.value = null
       activeRunId.value = null
       agentRunStatus.value = ''
+      resetAgentAnswerStream()
       agentResult.value = createPendingAgentResult(conversationId.value)
 
       const submitted = await submitAgentRun(conversationId.value, message.value)
@@ -365,6 +375,13 @@ function waitForAgentRunEvents(runId: number, token: string): Promise<void> {
       }
     })
 
+    source.addEventListener('answer_delta', (event) => {
+      const payload = parseSseData<AgentRunAnswerDeltaEvent>(event)
+      if (payload) {
+        appendAgentAnswerDelta(payload)
+      }
+    })
+
     source.addEventListener('completed', (event) => {
       const payload = parseSseData<AgentRunStatusResponse>(event)
       if (payload) {
@@ -387,6 +404,56 @@ function waitForAgentRunEvents(runId: number, token: string): Promise<void> {
       })
     }
   })
+}
+
+/** 将后端实时推送的回答增量追加到当前 Agent 结果中。 */
+function appendAgentAnswerDelta(payload: AgentRunAnswerDeltaEvent) {
+  if (!payload.delta) return
+  if (!agentResult.value || agentResult.value.conversationId !== payload.conversationId) {
+    resetAgentAnswerStream()
+    agentResult.value = createPendingAgentResult(payload.conversationId)
+  }
+  agentAnswerDeltaBuffer += payload.delta
+  startAgentAnswerRenderLoop()
+}
+
+/** 启动回答渲染循环，把后端不均匀到达的 chunk 平滑显示成连续输出。 */
+function startAgentAnswerRenderLoop() {
+  if (agentAnswerRenderTimer !== null) return
+  agentAnswerRenderTimer = window.setInterval(renderBufferedAgentAnswer, AGENT_ANSWER_RENDER_INTERVAL_MS)
+}
+
+/** 从回答缓冲区取出少量字符追加到页面，缓冲越多时每帧吐出越多以避免明显滞后。 */
+function renderBufferedAgentAnswer() {
+  if (!agentResult.value || agentAnswerDeltaBuffer.length === 0) {
+    stopAgentAnswerRenderLoop()
+    return
+  }
+
+  const charsPerTick = Math.min(
+    AGENT_ANSWER_MAX_CHARS_PER_TICK,
+    Math.max(AGENT_ANSWER_MIN_CHARS_PER_TICK, Math.ceil(agentAnswerDeltaBuffer.length / 80))
+  )
+  const visibleText = agentAnswerDeltaBuffer.slice(0, charsPerTick)
+  agentAnswerDeltaBuffer = agentAnswerDeltaBuffer.slice(charsPerTick)
+  agentResult.value.answer += visibleText
+
+  if (agentAnswerDeltaBuffer.length === 0) {
+    stopAgentAnswerRenderLoop()
+  }
+}
+
+/** 停止回答渲染定时器，用于流结束、切换会话或断线兜底。 */
+function stopAgentAnswerRenderLoop() {
+  if (agentAnswerRenderTimer === null) return
+  window.clearInterval(agentAnswerRenderTimer)
+  agentAnswerRenderTimer = null
+}
+
+/** 清空尚未显示的回答增量，避免新会话或最终状态覆盖后继续追加旧内容。 */
+function resetAgentAnswerStream() {
+  stopAgentAnswerRenderLoop()
+  agentAnswerDeltaBuffer = ''
 }
 
 /** 将 SSE 文本事件解析为 JSON 对象；解析失败时返回 null。 */
@@ -416,6 +483,7 @@ async function waitForAgentRunByPolling(runId: number) {
 
 /** 将后端 run 状态响应应用到当前 Agent 结果面板。 */
 function applyAgentRunStatus(status: AgentRunStatusResponse) {
+  resetAgentAnswerStream()
   activeRunId.value = status.runId
   agentRunStatus.value = status.status
   agentResult.value = {
@@ -744,7 +812,9 @@ onUnmounted(() => {
         <div class="panel">
           <h2>执行结果</h2>
           <template v-if="agentResult">
-            <p class="answer">{{ agentResult.answer || (agentRunning ? '正在等待 Agent 返回最终回答...' : '暂无回答') }}</p>
+            <p class="answer" :class="{ 'streaming-answer': agentRunning && agentResult.answer }">
+              {{ agentResult.answer || (agentRunning ? '正在等待 Agent 返回最终回答...' : '暂无回答') }}
+            </p>
             <div class="meta-grid">
               <div>
                 <span>运行状态</span>

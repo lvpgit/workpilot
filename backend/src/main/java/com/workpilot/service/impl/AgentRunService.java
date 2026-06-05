@@ -7,10 +7,14 @@ import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
-import com.workpilot.pojo.vo.AgentChatResponse;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.service.impl.AgentConversationService.AgentRunLock;
+import com.workpilot.service.impl.AgentClient.AgentStreamCompletedEvent;
+import com.workpilot.service.impl.AgentClient.AgentStreamDeltaEvent;
+import com.workpilot.service.impl.AgentClient.AgentStreamEventHandler;
+import com.workpilot.service.impl.AgentClient.AgentStreamFailedEvent;
+import com.workpilot.service.impl.AgentClient.AgentStreamStepEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
@@ -40,8 +44,6 @@ public class AgentRunService {
     private static final String STATUS_FAILED = "FAILED";
     private static final int SSE_TOKEN_TTL_MINUTES = 10;
     private static final long SSE_TIMEOUT_MILLIS = 10 * 60 * 1000L;  // 10 分钟
-    private static final long SSE_POLL_INTERVAL_MILLIS = 1000L;
-    private static final long SSE_HEARTBEAT_INTERVAL_MILLIS = 15_000L;
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
     };
 
@@ -50,6 +52,7 @@ public class AgentRunService {
     private final AgentClient agentClient;
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
+    private final AgentRunEventHub agentRunEventHub;
     private final TaskExecutor agentRunTaskExecutor;
     private final TaskExecutor agentRunSseTaskExecutor;
 
@@ -59,6 +62,7 @@ public class AgentRunService {
             AgentClient agentClient,
             AuditLogService auditLogService,
             ObjectMapper objectMapper,
+            AgentRunEventHub agentRunEventHub,
             @Qualifier("agentRunTaskExecutor") TaskExecutor agentRunTaskExecutor,
             @Qualifier("agentRunSseTaskExecutor") TaskExecutor agentRunSseTaskExecutor
     ) {
@@ -67,6 +71,7 @@ public class AgentRunService {
         this.agentClient = agentClient;
         this.auditLogService = auditLogService;
         this.objectMapper = objectMapper;
+        this.agentRunEventHub = agentRunEventHub;
         this.agentRunTaskExecutor = agentRunTaskExecutor;
         this.agentRunSseTaskExecutor = agentRunSseTaskExecutor;
     }
@@ -130,10 +135,10 @@ public class AgentRunService {
     /** 创建 Agent run 的 SSE 订阅连接，并按状态变化向前端推送事件。 */
     public SseEmitter openRunEvents(Long runId, String token) {
         AgentRun initialRun = requireRunBySseToken(runId, token);
-        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
-        // 开始推送事件，在后台线程中持续推送事件到 前端
-        agentRunSseTaskExecutor.execute(() -> streamRunEvents(emitter, initialRun));
-        return emitter;
+        if (STATUS_COMPLETED.equals(initialRun.getStatus()) || STATUS_FAILED.equals(initialRun.getStatus())) {
+            return completedRunEmitter(initialRun);
+        }
+        return agentRunEventHub.open(initialRun.getId(), SSE_TIMEOUT_MILLIS);
     }
 
     /** 在后台执行 Agent run，负责推进状态、保存最终结果并释放会话运行锁。 */
@@ -144,34 +149,99 @@ public class AgentRunService {
             if (run == null) {
                 throw new IllegalStateException("Agent 运行任务不存在");
             }
-            AgentChatResponse response = agentClient.chat(new AgentChatRequest(
+            AgentRunStatusResponse runningStatus = toStatusResponse(run);
+            agentRunEventHub.publish(runId, "run_status", runStatusPayload(runningStatus));
+            agentRunEventHub.publish(runId, "run_started", runStatusPayload(runningStatus));
+
+            StreamRunAccumulator accumulator = new StreamRunAccumulator();
+            AgentChatRequest request = new AgentChatRequest(
                     run.getConversationId(),
                     run.getUserMessage()
-            ));
+            );
+            agentClient.streamChat(request, new AgentStreamEventHandler() {
+                /** 接收 ai-service step 事件，缓存步骤并实时推送给前端。 */
+                @Override
+                public void onStep(AgentStreamStepEvent event) {
+                    if (event.message() == null || event.message().isBlank()) {
+                        return;
+                    }
+                    int stepIndex = accumulator.steps().size();
+                    accumulator.steps().add(event.message());
+                    agentRunEventHub.publish(runId, "step", stepPayload(runId, stepIndex, event.message()));
+                }
+
+                /** 接收 ai-service answer_delta 事件，拼接回答并实时推送给前端。 */
+                @Override
+                public void onAnswerDelta(AgentStreamDeltaEvent event) {
+                    if (event.delta() == null || event.delta().isEmpty()) {
+                        return;
+                    }
+                    accumulator.answer().append(event.delta());
+                    agentRunEventHub.publish(runId, "answer_delta", answerDeltaPayload(runId, run.getConversationId(), event.delta()));
+                }
+
+                /** 接收 ai-service completed 事件，暂存最终响应，等待流结束后统一落库。 */
+                @Override
+                public void onCompleted(AgentStreamCompletedEvent event) {
+                    accumulator.completedEvent(event);
+                }
+
+                /** 接收 ai-service failed 事件，并转为运行异常交给统一失败流程处理。 */
+                @Override
+                public void onFailed(AgentStreamFailedEvent event) {
+                    String message = event.message();
+                    if (message == null || message.isBlank()) {
+                        message = "AI 服务流式执行失败：" + event.error();
+                    }
+                    throw new AgentStreamFailedException(message);
+                }
+            });
+            if (accumulator.completedEvent() == null) {
+                throw new IllegalStateException("AI 服务流式响应未返回 completed 事件");
+            }
+
+            //agent streaming 执行完成，更新数据库记录状态和结果
+            AgentStreamCompletedEvent completedEvent = accumulator.completedEvent();
+
+            String finalAnswer = completedEvent.answer() == null || completedEvent.answer().isBlank()
+                    ? accumulator.answer().toString()
+                    : completedEvent.answer();
+            List<String> finalSteps = completedEvent.steps().isEmpty()
+                    ? accumulator.steps()
+                    : completedEvent.steps();
+
             conversationService.touchConversation(runLock.conversationId(), runLock.ownerUsername());
             agentRunMapper.markCompleted(
                     runId,
                     ownerUsername,
-                    response.answer(),
-                    toJson(response.steps()),
-                    toJson(response.citations()),
-                    response.ticketSuggested()
+                    finalAnswer,
+                    toJson(finalSteps),
+                    toJson(completedEvent.citations()),
+                    completedEvent.ticketSuggested()
             );
+            agentRunEventHub.complete(runId, "completed", completedStatus(
+                    run,
+                    finalAnswer,
+                    finalSteps,
+                    completedEvent.citations(),
+                    completedEvent.ticketSuggested()
+            ));
             auditLogService.record(
                     "完成 Agent 任务",
                     "Agent 运行记录",
                     String.valueOf(runId),
                     "Agent 异步运行任务完成，会话 ID：%s".formatted(run.getConversationId())
-            );
+                );
         } catch (RuntimeException error) {
-            markRunFailed(runId, ownerUsername, error);
+            String errorMessage = markRunFailed(runId, ownerUsername, error);
+            agentRunEventHub.complete(runId, "failed", failedStatus(runId, runLock.conversationId(), errorMessage));
         } finally {
             conversationService.releaseRunLock(runLock);
         }
     }
 
     /** 将 Agent run 标记为失败，并记录可读错误信息。 */
-    private void markRunFailed(Long runId, String ownerUsername, RuntimeException error) {
+    private String markRunFailed(Long runId, String ownerUsername, RuntimeException error) {
         String message = error.getMessage();
         if (message == null || message.isBlank()) {
             message = "Agent 运行失败：" + error.getClass().getSimpleName();
@@ -183,62 +253,23 @@ public class AgentRunService {
                 error.getClass().getSimpleName(),
                 message
         );
+        return message;
     }
 
-    /** 持续读取 run 最新状态，将状态变化、步骤增量和最终结果转换为 SSE 事件。 */
-    private void streamRunEvents(SseEmitter emitter, AgentRun initialRun) {
-        Long runId = initialRun.getId();
-        String token = initialRun.getSseToken();
-        String lastStatus = null;
-        int sentStepCount = 0;
-        long lastHeartbeatAt = 0L;
-        long eventId = 1L;
-        try {
-            while (true) {
-                AgentRun run = loadRunBySseToken(runId, token);
+    /** 为已经结束的 run 创建一次性 SSE 响应，供页面刷新或断线后重新订阅时获取终态。 */
+    private SseEmitter completedRunEmitter(AgentRun run) {
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
+        agentRunSseTaskExecutor.execute(() -> {
+            try {
                 AgentRunStatusResponse status = toStatusResponse(run);
-
-                if (!status.status().equals(lastStatus)) {
-                    sendEvent(emitter, eventId++, "run_status", runStatusPayload(status));
-                    if (STATUS_RUNNING.equals(status.status())) {
-                        sendEvent(emitter, eventId++, "run_started", runStatusPayload(status));
-                    }
-                    lastStatus = status.status();
-                }
-
-                List<String> steps = status.steps();
-                while (sentStepCount < steps.size()) {
-                    sendEvent(emitter, eventId++, "step", stepPayload(runId, sentStepCount, steps.get(sentStepCount)));
-                    sentStepCount++;
-                }
-
-                if (STATUS_COMPLETED.equals(status.status())) {
-                    sendEvent(emitter, eventId, "completed", status);
-                    emitter.complete();
-                    return;
-                }
-                if (STATUS_FAILED.equals(status.status())) {
-                    sendEvent(emitter, eventId, "failed", status);
-                    emitter.complete();
-                    return;
-                }
-
-                // 发送心跳事件，保持连接活跃
-                long now = System.currentTimeMillis();
-                if (now - lastHeartbeatAt >= SSE_HEARTBEAT_INTERVAL_MILLIS) {
-                    sendEvent(emitter, eventId++, "heartbeat", runStatusPayload(status));
-                    lastHeartbeatAt = now;
-                }
-
-                // 轮询间隔，避免 SSE 推送过快
-                Thread.sleep(SSE_POLL_INTERVAL_MILLIS);
+                sendEvent(emitter, 1L, "run_status", runStatusPayload(status));
+                sendEvent(emitter, 2L, status.status().toLowerCase(), status);
+                emitter.complete();
+            } catch (IOException | RuntimeException error) {
+                emitter.completeWithError(error);
             }
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            emitter.completeWithError(error);
-        } catch (RuntimeException | IOException error) {
-            emitter.completeWithError(error);
-        }
+        });
+        return emitter;
     }
 
     /** 校验 SSE token 并返回对应 run；token 不存在或过期时拒绝订阅。 */
@@ -287,6 +318,57 @@ public class AgentRunService {
         payload.put("index", stepIndex);
         payload.put("message", message);
         return payload;
+    }
+
+    /** 构建回答文本增量事件载荷。 */
+    private Map<String, Object> answerDeltaPayload(Long runId, String conversationId, String delta) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("runId", runId);
+        payload.put("conversationId", conversationId);
+        payload.put("delta", delta);
+        return payload;
+    }
+
+    /** 构建 Agent 成功完成后的前端状态响应。 */
+    private AgentRunStatusResponse completedStatus(
+            AgentRun run,
+            String answer,
+            List<String> steps,
+            List<String> citations,
+            boolean ticketSuggested
+    ) {
+        return new AgentRunStatusResponse(
+                run.getId(),
+                run.getConversationId(),
+                STATUS_COMPLETED,
+                answer,
+                steps,
+                citations,
+                ticketSuggested,
+                null,
+                run.getCreatedAt(),
+                run.getStartedAt(),
+                LocalDateTime.now(),
+                LocalDateTime.now()
+        );
+    }
+
+    /** 构建 Agent 失败后的前端状态响应。 */
+    private AgentRunStatusResponse failedStatus(Long runId, String conversationId, String errorMessage) {
+        return new AgentRunStatusResponse(
+                runId,
+                conversationId,
+                STATUS_FAILED,
+                null,
+                List.of(),
+                List.of(),
+                false,
+                errorMessage,
+                null,
+                null,
+                LocalDateTime.now(),
+                LocalDateTime.now()
+        );
     }
 
     /** 将字符串列表序列化为 JSON，供 agent_runs 持久化 steps 和 citations。 */
@@ -340,5 +422,38 @@ public class AgentRunService {
             throw new IllegalArgumentException("当前用户不能为空");
         }
         return currentUsername.trim();
+    }
+
+    private static class StreamRunAccumulator {
+        private final List<String> steps = new java.util.ArrayList<>();
+        private final StringBuilder answer = new StringBuilder();
+        private AgentStreamCompletedEvent completedEvent;
+
+        /** 返回已收到的流式步骤列表。 */
+        List<String> steps() {
+            return steps;
+        }
+
+        /** 返回已拼接的回答增量。 */
+        StringBuilder answer() {
+            return answer;
+        }
+
+        /** 读取 ai-service completed 终态事件。 */
+        AgentStreamCompletedEvent completedEvent() {
+            return completedEvent;
+        }
+
+        /** 保存 ai-service completed 终态事件。 */
+        void completedEvent(AgentStreamCompletedEvent completedEvent) {
+            this.completedEvent = completedEvent;
+        }
+    }
+
+    private static class AgentStreamFailedException extends RuntimeException {
+        /** 创建 ai-service failed 事件对应的运行异常。 */
+        AgentStreamFailedException(String message) {
+            super(message);
+        }
     }
 }

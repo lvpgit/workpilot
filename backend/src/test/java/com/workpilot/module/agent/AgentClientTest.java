@@ -6,6 +6,11 @@ import com.workpilot.config.ThirdPartyClientConfig;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.vo.AgentChatResponse;
 import com.workpilot.service.impl.AgentClient;
+import com.workpilot.service.impl.AgentClient.AgentStreamCompletedEvent;
+import com.workpilot.service.impl.AgentClient.AgentStreamDeltaEvent;
+import com.workpilot.service.impl.AgentClient.AgentStreamEventHandler;
+import com.workpilot.service.impl.AgentClient.AgentStreamFailedEvent;
+import com.workpilot.service.impl.AgentClient.AgentStreamStepEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -13,6 +18,8 @@ import org.springframework.web.client.RestClient;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,6 +61,72 @@ class AgentClientTest {
 
         assertThat(response.conversationId()).isEqualTo("conv-001");
         assertThat(response.answer()).isEqualTo("ok");
+        server.verify();
+    }
+
+    @Test
+    void streamChatParsesAiServiceSseEvents() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://ai-service");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        AgentClient client = new AgentClient(builder.build());
+        List<String> steps = new ArrayList<>();
+        List<String> deltas = new ArrayList<>();
+        AtomicReference<AgentStreamCompletedEvent> completed = new AtomicReference<>();
+
+        server.expect(once(), requestTo("http://ai-service/agent/chat/stream"))
+                .andExpect(method(POST))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {
+                          "conversation_id": "conv-001",
+                          "message": "hello"
+                        }
+                        """))
+                .andRespond(withSuccess("""
+                        event: step
+                        data: {"type":"step","conversation_id":"conv-001","node":"call_llm","message":"生成回答"}
+
+                        event: answer_delta
+                        data: {"type":"answer_delta","conversation_id":"conv-001","delta":"你"}
+
+                        event: answer_delta
+                        data: {"type":"answer_delta","conversation_id":"conv-001","delta":"好"}
+
+                        event: completed
+                        data: {"type":"completed","conversation_id":"conv-001","answer":"你好","steps":["生成回答"],"citations":[],"ticket_suggested":false}
+
+                        """, MediaType.TEXT_EVENT_STREAM));
+
+        client.streamChat(new AgentChatRequest("conv-001", "hello"), new AgentStreamEventHandler() {
+            /** 收集 ai-service step 事件，便于断言 SSE 解析结果。 */
+            @Override
+            public void onStep(AgentStreamStepEvent event) {
+                steps.add(event.message());
+            }
+
+            /** 收集 ai-service answer_delta 事件，便于断言增量顺序。 */
+            @Override
+            public void onAnswerDelta(AgentStreamDeltaEvent event) {
+                deltas.add(event.delta());
+            }
+
+            /** 保存 ai-service completed 事件，便于断言最终响应。 */
+            @Override
+            public void onCompleted(AgentStreamCompletedEvent event) {
+                completed.set(event);
+            }
+
+            /** 测试样例不应收到 failed 事件。 */
+            @Override
+            public void onFailed(AgentStreamFailedEvent event) {
+                throw new AssertionError("不应收到 failed 事件");
+            }
+        });
+
+        assertThat(steps).containsExactly("生成回答");
+        assertThat(deltas).containsExactly("你", "好");
+        assertThat(completed.get().answer()).isEqualTo("你好");
+        assertThat(completed.get().steps()).containsExactly("生成回答");
         server.verify();
     }
 

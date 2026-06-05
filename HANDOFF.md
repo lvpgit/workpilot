@@ -227,10 +227,21 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 当前评估：路由准确率 `100%`，最终文档命中率 `94.74%`，query rewrite 准确率 `100%`
   - 已完成真实两轮联调：“临时权限怎么申请？” -> “最长可以申请几天？”
   - 第二轮检索问题成功改写为“临时权限最长可以申请几天？”，回答“不超过三十天”并返回知识库引用
-  - AI 服务测试当前为 `65` 项通过
+  - AI 服务测试当前为 `93` 项通过
 - 已知环境提示：
-  - 本地 `qdrant-client==1.17.1` 与 Qdrant 服务端 `1.12.4` 版本跨度过大
-  - 当前检索仍可运行，后续应升级 Qdrant 服务端或将 Python client 对齐到兼容版本
+  - Qdrant 服务端当前为 `qdrant/qdrant:v1.12.4`
+  - `ai-service/requirements.txt` 已将 Python `qdrant-client` 固定为 `1.12.1`，避免新环境自动安装到 `1.17.x` 后出现兼容性 warning
+  - 如果本地 `agent-dev` 环境已经安装了 `qdrant-client==1.17.1`，需要手动降级或重装依赖后 warning 才会消失
+- Phase 7 Agent 实时执行过程与回答流式输出：
+  - `POST /api/agent/runs` 已作为前端 Agent 主入口，创建异步 run、校验会话归属并抢占运行锁。
+  - `GET /api/agent/runs/{runId}/events?token=...` 已通过 `SseEmitter` 向前端推送事件。
+  - 后端已新增 `AgentRunEventHub`，后台任务执行器可以直接推送 `run_status`、`run_started`、`step`、`answer_delta`、`completed`、`failed` 等事件给 SSE 连接。
+  - backend `AgentClient.streamChat(...)` 已代理 ai-service `/agent/chat/stream`，解析上游 SSE 并转发给 `AgentRunService`。
+  - ai-service `/agent/chat/stream` 已接入 LangGraph streaming：当前使用同步 `agent.stream(...)` 和 `stream_mode=["updates", "custom"]`。
+  - `call_llm_node` 在流式运行时调用 `llm_with_tools.stream(...)`，通过 `get_stream_writer()` 写出 `answer_delta`，并聚合 chunk 生成最终 `AIMessage`。
+  - 当前没有直接使用全局 `stream_mode="messages"` 透传 LLM chunk，避免检索路由、追问改写、摘要、rerank 等内部结构化输出被推给前端或触发 Pydantic serializer warning。
+  - 前端已监听 `answer_delta` 并增加回答缓冲渲染层，将不均匀到达的 chunk 平滑显示。
+  - 用户已完成真实前端验证：状态变化、步骤展示、最终回答流式输出均有效。
 
 ## 重要入口
 
@@ -302,8 +313,22 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 52, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 53, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
+```
+
+AI 服务：
+
+```powershell
+cd ai-service
+conda run -n agent-dev python -m unittest discover -s tests
+```
+
+当前结果：
+
+```text
+Ran 93 tests
+OK
 ```
 
 前端：
@@ -317,7 +342,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：规划并接入第二版 `answer_delta` 回答流式输出。
+下一步建议做：Phase 7 流式链路稳定性和生产化边界。
 
 目标：
 
@@ -326,59 +351,35 @@ npm run build
 -> 后端创建 run 并校验会话归属
 -> 同一会话运行锁继续保护 checkpoint 写入
 -> 前端通过 SSE 实时看到 Agent 执行过程
--> 后续逐步接入 answer_delta，实现最终回答流式输出
+-> 前端通过 answer_delta 实时看到最终回答流式输出
+-> run 完成后仍以 completed / agent_runs 完整结果保证最终一致性
 ```
 
-建议实现顺序：
+当前完成情况：
 
-1. 已基于 `docs/realtime-protocols.md` 和 `docs/api-contract.md` 明确第一版协议：`POST /api/agent/runs` 创建任务，
-   `GET /api/agent/runs/{runId}/events` 订阅 SSE，`GET /api/agent/runs/{runId}` 作为断线兜底。
-2. 已完成 `agent_runs` 异步任务字段和响应模型底座：
-   - `agent_runs` 新增 `steps_json`、`citations_json`、`ticket_suggested`、`error_message`、
-     `sse_token`、`sse_token_expires_at`、`started_at`、`finished_at`、`updated_at`。
-   - `AgentRun` 实体已补齐上述字段。
-   - `AgentRunMapper` 已新增 `insertPending(...)`、`findOwnedById(...)`、`markRunning(...)`、
-     `markCompleted(...)`、`markFailed(...)` 和 `refreshSseToken(...)`。
-   - 已新增 `AgentRunSubmitResponse` 和 `AgentRunStatusResponse`。
-   - `AgentSchemaInitializer` 已支持为旧 `agent_runs` 表补齐异步任务字段。
-   - 已运行 backend `mvn test`：`Tests run: 43, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
-3. 已接入 `AgentRunService` 和 `AgentRunController`：
-   - `POST /api/agent/runs` 创建 `PENDING` run，返回 `runId` 和 `sseToken`。
-   - `GET /api/agent/runs/{runId}` 查询当前用户自己的 run 状态。
-   - 已接入后台任务执行器：提交 run 时先抢占运行锁，再把真正的 ai-service 调用交给后台线程。
-   - 后台任务会将状态推进为 `PENDING -> RUNNING -> COMPLETED / FAILED`。
-   - 成功时保存最终 answer、steps、citations、ticketSuggested。
-   - 失败时保存 errorMessage。
-   - 成功和失败都会释放同一会话运行锁。
-   - 已补充 `AgentRunServiceTest` 和 `AgentRunControllerTest`。
-   - 已运行 backend `mvn test`：`Tests run: 49, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
-4. 已接入 SSE events 接口：
-   - `GET /api/agent/runs/{runId}/events?token=...` 订阅 run 事件。
-   - `AgentRunMapper.findBySseToken(...)` 根据 `runId + sseToken` 查询 run，用于原生 `EventSource` token 鉴权。
-   - `AgentRunService.openRunEvents(...)` 返回 `SseEmitter`，通过独立 `agentRunSseTaskExecutor` 后台轮询 `agent_runs`。
-   - 第一版事件包含 `run_status`、`run_started`、`step`、`completed`、`failed` 和 `heartbeat`。
-   - 最终回答暂时在 `completed` 事件中一次性返回，不做 token 级 `answer_delta`。
-   - 已运行 backend `mvn test`：`Tests run: 52, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
-5. 已完成前端接入：
-   - 提交消息时改用 `POST /api/agent/runs`。
-   - 拿到 `runId` 和 `sseToken` 后创建 `new EventSource('/api/agent/runs/{runId}/events?token=...')`。
-   - 监听 `run_status` 更新运行状态，监听 `step` 追加执行步骤，监听 `completed` 写入最终回答，监听 `failed` 展示错误。
-   - SSE 断线或关闭时用 `GET /api/agent/runs/{runId}` 兜底恢复最终状态。
-   - 运行中结果面板会展示 run 状态、runId、步骤增量；最终回答在 `completed` 事件后填入。
-   - 已运行 web `npm run build`，结果为构建成功；本地 Vite dev server 已启动在 `http://127.0.0.1:5173`。
-6. 已完成真实前端验证：
-   - 用户已验证前端能够变化运行状态。
-   - Agent 结束后前端会统一返回最终结果。
-   - 第一版 SSE 执行过程可见链路已达到可继续演进的状态。
-7. 下一步第二版接入 LLM token/chunk streaming，把最终回答拆成 `answer_delta` 推给前端。
-8. 剩余风险先记录、后续升级：全局限流、用户级并发上限、生产级认证、SSE token 刷新、Nginx 流式配置和断线事件补发。
+1. 异步 run 主入口已完成：`POST /api/agent/runs` 创建 `PENDING` run，返回 `runId` 和 `sseToken`。
+2. 后台任务执行器已完成：提交 run 时先抢占运行锁，再调用 ai-service，并把状态推进为 `RUNNING -> COMPLETED / FAILED`。
+3. SSE events 接口已完成：`GET /api/agent/runs/{runId}/events?token=...` 使用短期 token 订阅事件。
+4. 后端事件桥接已完成：`AgentRunEventHub` 将后台执行器产生的事件推给当前 SSE 连接，并缓存少量近期事件。
+5. ai-service 流式接口已完成：`/agent/chat/stream` 输出 `step`、`answer_delta`、`completed`、`failed` 等 SSE 事件。
+6. LLM 回答流式已完成：`call_llm_node` 在流式运行时调用 `llm_with_tools.stream(...)`，并通过 `custom` 写出 `answer_delta`。
+7. 前端流式展示已完成：`EventSource` 监听 `answer_delta`，前端缓冲层平滑渲染回答。
+8. 已完成真实前端验证：运行状态、步骤变化和回答流式输出均有效。
+
+建议后续顺序：
+
+1. 补 SSE 稳定性：明确 EventHub 缓存上限、run 完成后事件清理策略、SSE 超时和 heartbeat 行为。
+2. 补断线恢复：评估是否实现 `Last-Event-ID` 事件补发；如果暂不实现，要在前端继续保留 `GET /api/agent/runs/{runId}` 兜底。
+3. 补容量治理：增加全局 Agent 并发上限、单用户并发上限和队列/拒绝策略，避免多用户同时请求压垮 LLM、Qdrant、Redis 或数据库。
+4. 补生产部署配置：记录 Nginx/网关对 SSE 的 `proxy_buffering off`、超时、连接数和心跳配置要求。
+5. 补执行轨迹落库：当前 `answer_delta` 只用于实时展示，后续可以把更细粒度节点事件做审计、回放或历史展示。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、docs/roadmap.md 和 docs/realtime-protocols.md，然后继续规划或实现 Agent SSE 实时执行过程与流式输出。
+请先阅读 HANDOFF.md、docs/roadmap.md、docs/realtime-protocols.md 和 docs/langchain-langgraph-streaming.md，然后继续规划 Agent SSE 稳定性、断线恢复和容量治理。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。

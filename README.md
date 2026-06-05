@@ -97,12 +97,13 @@ npm run build
 - Redis Session 登录态、权限校验和审计日志
 - 知识文档上传、解析、切分、Embedding 和 Qdrant 检索
 - LangGraph Agent、工具调用、RAG 路由、query rewrite 和 rerank
-- 基于 `conversation_id -> thread_id` 的短期多轮记忆
+- 基于 `conversation_id -> thread_id` 的短期多轮记忆、上下文窗口裁剪和较早消息摘要
 - 可配置 Redis checkpointer、7 天 TTL、读取续期和跨服务重启恢复
+- Agent 异步 run、SSE 执行事件和最终回答流式输出
 - 工单创建与状态流转
 - 前端工作台、知识库、工单和审计日志页面
 
-当前下一步：为持续增长的 `messages` 增加 Token 上限、裁剪和摘要策略。
+当前下一步：完善 SSE 断线恢复、事件清理、容量治理和生产网关配置。
 
 ## 关键文档
 
@@ -111,6 +112,8 @@ npm run build
 - [RAG 检索链路](docs/rag.md)
 - [LangGraph 工作流](docs/langgraph.md)
 - [LangGraph 记忆机制](docs/langgraph-memory.md)
+- [实时通信协议](docs/realtime-protocols.md)
+- [LangChain / LangGraph Streaming](docs/langchain-langgraph-streaming.md)
 - [开发路线图](docs/roadmap.md)
 
 ## 后续演进

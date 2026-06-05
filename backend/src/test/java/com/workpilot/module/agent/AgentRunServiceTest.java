@@ -5,12 +5,16 @@ import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
-import com.workpilot.pojo.vo.AgentChatResponse;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.service.impl.AgentClient;
+import com.workpilot.service.impl.AgentClient.AgentStreamCompletedEvent;
+import com.workpilot.service.impl.AgentClient.AgentStreamDeltaEvent;
+import com.workpilot.service.impl.AgentClient.AgentStreamEventHandler;
+import com.workpilot.service.impl.AgentClient.AgentStreamStepEvent;
 import com.workpilot.service.impl.AgentConversationService;
 import com.workpilot.service.impl.AgentConversationService.AgentRunLock;
+import com.workpilot.service.impl.AgentRunEventHub;
 import com.workpilot.service.impl.AgentRunService;
 import com.workpilot.service.impl.AuditLogService;
 import org.junit.jupiter.api.Test;
@@ -28,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
@@ -55,6 +60,7 @@ class AgentRunServiceTest {
                 agentClient,
                 auditLogService,
                 new ObjectMapper(),
+                new AgentRunEventHub(),
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -75,13 +81,20 @@ class AgentRunServiceTest {
                 .userMessage("Payment failures increased")
                 .status("RUNNING")
                 .build());
-        when(agentClient.chat(request)).thenReturn(new AgentChatResponse(
-                "conv-001",
-                "Create a high priority ticket.",
-                java.util.List.of("step-1", "step-2"),
-                java.util.List.of("knowledge://document/1/chunk/2"),
-                true
-        ));
+        doAnswer(invocation -> {
+            AgentStreamEventHandler handler = invocation.getArgument(1);
+            handler.onStep(new AgentStreamStepEvent("conv-001", "decide_retrieval", "step-1"));
+            handler.onAnswerDelta(new AgentStreamDeltaEvent("conv-001", "Create a "));
+            handler.onAnswerDelta(new AgentStreamDeltaEvent("conv-001", "high priority ticket."));
+            handler.onCompleted(new AgentStreamCompletedEvent(
+                    "conv-001",
+                    "Create a high priority ticket.",
+                    java.util.List.of("step-1", "step-2"),
+                    java.util.List.of("knowledge://document/1/chunk/2"),
+                    true
+            ));
+            return null;
+        }).when(agentClient).streamChat(eq(request), any(AgentStreamEventHandler.class));
 
         AgentRunSubmitResponse response = service.submitRun(request, "operator");
 
@@ -99,7 +112,7 @@ class AgentRunServiceTest {
         assertThat(response.status()).isEqualTo("PENDING");
         assertThat(response.sseToken()).isEqualTo(persisted.getSseToken());
         verify(agentRunMapper).markRunning(12L, "operator");
-        verify(agentClient).chat(request);
+        verify(agentClient).streamChat(eq(request), any(AgentStreamEventHandler.class));
         verify(conversationService).touchConversation("conv-001", "operator");
         verify(agentRunMapper).markCompleted(
                 eq(12L),
@@ -126,6 +139,7 @@ class AgentRunServiceTest {
                 agentClient,
                 auditLogService,
                 new ObjectMapper(),
+                new AgentRunEventHub(),
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -164,6 +178,7 @@ class AgentRunServiceTest {
                 agentClient,
                 auditLogService,
                 new ObjectMapper(),
+                new AgentRunEventHub(),
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -182,6 +197,7 @@ class AgentRunServiceTest {
                 agentClient,
                 auditLogService,
                 new ObjectMapper(),
+                new AgentRunEventHub(),
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -202,7 +218,9 @@ class AgentRunServiceTest {
                 .userMessage("Payment failures increased")
                 .status("RUNNING")
                 .build());
-        when(agentClient.chat(request)).thenThrow(new IllegalStateException("ai-service unavailable"));
+        doThrow(new IllegalStateException("ai-service unavailable"))
+                .when(agentClient)
+                .streamChat(eq(request), any(AgentStreamEventHandler.class));
 
         service.submitRun(request, "operator");
 
@@ -218,6 +236,7 @@ class AgentRunServiceTest {
                 agentClient,
                 auditLogService,
                 new ObjectMapper(),
+                new AgentRunEventHub(),
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -239,7 +258,7 @@ class AgentRunServiceTest {
 
         assertThat(service.openRunEvents(12L, "token-1")).isNotNull();
 
-        verify(agentRunMapper, times(2)).findBySseToken(12L, "token-1");
+        verify(agentRunMapper, times(1)).findBySseToken(12L, "token-1");
     }
 
     @Test
@@ -250,6 +269,7 @@ class AgentRunServiceTest {
                 agentClient,
                 auditLogService,
                 new ObjectMapper(),
+                new AgentRunEventHub(),
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );

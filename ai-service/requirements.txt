@@ -4,6 +4,6 @@ pydantic-settings
 python-dotenv
 langchain
 langchain-openai
-qdrant-client
+qdrant-client==1.12.1
 langgraph
 langgraph-checkpoint-redis==0.4.1
