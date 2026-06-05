@@ -87,6 +87,9 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
 `POST /api/agent/chat`
 
+同步 Agent 对话接口。该接口当前仍保留，但 Phase 7 实时执行过程会新增异步 run + SSE 接口，
+前端后续会优先切换到异步接口。
+
 ```json
 {
   "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
@@ -126,6 +129,147 @@ knowledge://document/1/chunk/10 score=0.9100
 {
   "conversation_id": "conv-001",
   "message": "订单支付失败率升高，帮我排查"
+}
+```
+
+### Agent 异步运行与 SSE 事件流
+
+以下接口为 Phase 7 Agent 实时执行过程协议。当前已接入 `POST /api/agent/runs`、
+`GET /api/agent/runs/{runId}` 和 `GET /api/agent/runs/{runId}/events?token=...`，
+并已接入后台执行器。
+
+`POST /api/agent/runs`
+
+创建 Agent 异步运行任务。当前版本会校验当前用户是否拥有 `conversationId`，抢占当前会话运行锁，
+创建 `PENDING` 状态的 `agent_runs` 记录，返回 `runId` 和短期 `sseToken`，并把真正的 Agent 调用提交到
+后台线程池执行。
+
+后台任务会将 run 状态推进为 `RUNNING -> COMPLETED / FAILED`。成功时保存最终 answer、steps、
+citations 和 ticketSuggested；失败时保存 errorMessage。成功和失败都会释放当前会话运行锁。
+
+请求：
+
+```json
+{
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "message": "订单支付失败率升高，帮我排查"
+}
+```
+
+返回：
+
+```json
+{
+  "runId": 123,
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "status": "PENDING",
+  "sseToken": "短期订阅 token"
+}
+```
+
+`GET /api/agent/runs/{runId}/events?token=...`
+
+订阅指定运行任务的 SSE 事件流。因为当前前端认证使用 `X-Session-Id`，原生 `EventSource`
+不方便携带自定义 header，所以第一版使用 `POST /api/agent/runs` 返回的短期 `sseToken`
+完成订阅鉴权。
+
+该接口当前由后端 `SseEmitter` 实现。订阅成功后，后端会通过独立 SSE 推送线程池轮询
+`agent_runs` 最新状态，并向前端推送状态变化、步骤增量、心跳和最终结果。
+
+第一版事件类型：
+
+```text
+run_status
+run_started
+step
+completed
+failed
+heartbeat
+```
+
+事件示例：
+
+```text
+event: run_status
+data: {"runId":123,"conversationId":"conversation-xxx","status":"RUNNING","updatedAt":"2026-06-05T15:30:00"}
+
+event: step
+data: {"runId":123,"index":0,"message":"识别用户意图"}
+
+event: completed
+data: {"runId":123,"conversationId":"conversation-xxx","status":"COMPLETED","answer":"...","steps":["..."],"citations":[]}
+```
+
+第一版限制：
+
+- 事件来源仍是 `agent_runs` 表中的状态和最终结果，不是 LangGraph 节点级事件队列。
+- 最终回答在 `completed` 事件中一次性返回。
+- 暂未实现断线后基于 `Last-Event-ID` 的事件补发；断线时前端应调用 `GET /api/agent/runs/{runId}` 兜底恢复。
+
+后续回答流式输出会增加：
+
+```text
+answer_delta
+```
+
+`GET /api/agent/runs/{runId}`
+
+查询指定运行任务状态，用于前端兜底恢复或 SSE 断线后查询最终结果。当前用户只能查询自己的 run。
+
+运行中返回：
+
+```json
+{
+  "runId": 123,
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "status": "RUNNING",
+  "answer": null,
+  "steps": ["已创建任务", "正在调用 Agent"],
+  "citations": [],
+  "ticketSuggested": false,
+  "errorMessage": null,
+  "createdAt": "2026-06-05T10:00:00",
+  "startedAt": "2026-06-05T10:00:01",
+  "finishedAt": null,
+  "updatedAt": "2026-06-05T10:00:02"
+}
+```
+
+完成后返回：
+
+```json
+{
+  "runId": 123,
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "status": "COMPLETED",
+  "answer": "支付失败率升高可能与网关超时、风控拦截或下游渠道异常有关...",
+  "steps": ["已创建任务", "已检索知识库", "已生成回答"],
+  "citations": ["knowledge://document/1/chunk/10?score=0.9100"],
+  "ticketSuggested": true,
+  "errorMessage": null,
+  "createdAt": "2026-06-05T10:00:00",
+  "startedAt": "2026-06-05T10:00:01",
+  "finishedAt": "2026-06-05T10:00:08",
+  "updatedAt": "2026-06-05T10:00:08"
+}
+```
+
+失败后返回：
+
+```json
+{
+  "runId": 123,
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "status": "FAILED",
+  "answer": null,
+  "steps": ["已创建任务", "调用 Agent 失败"],
+  "citations": [],
+  "ticketSuggested": false,
+  "errorMessage": "LLM 服务暂时不可用",
+  "createdAt": "2026-06-05T10:00:00",
+  "startedAt": "2026-06-05T10:00:01",
+  "finishedAt": "2026-06-05T10:00:03",
+  "updatedAt": "2026-06-05T10:00:03"
 }
 ```
 

@@ -20,9 +20,7 @@ public class AgentSchemaInitializer implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         conversationMapper.ensureTable();
         ensureAgentConversationRunLockColumns();
-        if (agentRunMapper.countColumn("owner_username") == 0) {
-            agentRunMapper.addOwnerUsernameColumn();
-        }
+        ensureAgentRunAsyncColumns();
     }
 
     /** 为旧 agent_conversations 表补齐 Agent 运行锁相关字段。 */
@@ -38,6 +36,40 @@ public class AgentSchemaInitializer implements ApplicationRunner {
         }
         if (conversationMapper.countColumn("running_started_at") == 0) {
             conversationMapper.addRunningStartedAtColumn();
+        }
+    }
+
+    /** 为旧 agent_runs 表补齐异步 Agent 任务和 SSE 结果相关字段。 */
+    private void ensureAgentRunAsyncColumns() {
+        if (agentRunMapper.countColumn("owner_username") == 0) {
+            agentRunMapper.addOwnerUsernameColumn();
+        }
+        if (agentRunMapper.countColumn("steps_json") == 0) {
+            agentRunMapper.addStepsJsonColumn();
+        }
+        if (agentRunMapper.countColumn("citations_json") == 0) {
+            agentRunMapper.addCitationsJsonColumn();
+        }
+        if (agentRunMapper.countColumn("ticket_suggested") == 0) {
+            agentRunMapper.addTicketSuggestedColumn();
+        }
+        if (agentRunMapper.countColumn("error_message") == 0) {
+            agentRunMapper.addErrorMessageColumn();
+        }
+        if (agentRunMapper.countColumn("sse_token") == 0) {
+            agentRunMapper.addSseTokenColumn();
+        }
+        if (agentRunMapper.countColumn("sse_token_expires_at") == 0) {
+            agentRunMapper.addSseTokenExpiresAtColumn();
+        }
+        if (agentRunMapper.countColumn("started_at") == 0) {
+            agentRunMapper.addStartedAtColumn();
+        }
+        if (agentRunMapper.countColumn("finished_at") == 0) {
+            agentRunMapper.addFinishedAtColumn();
+        }
+        if (agentRunMapper.countColumn("updated_at") == 0) {
+            agentRunMapper.addUpdatedAtColumn();
         }
     }
 }

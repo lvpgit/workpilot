@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import {
-  chatWithAgent,
+  agentRunEventsUrl,
   createAgentConversation,
   createTicket,
   deleteAgentConversation,
+  getAgentRunStatus,
   listAuditLogs,
   listAgentConversations,
   listDocuments,
@@ -12,12 +13,14 @@ import {
   login,
   clearCurrentSession,
   setCurrentSession,
+  submitAgentRun,
   uploadDocument,
   updateTicketStatus,
   ApiError,
   type AuditLog,
   type AgentConversation,
   type AgentChatResponse,
+  type AgentRunStatusResponse,
   type CurrentUser,
   type KnowledgeDocument,
   type Ticket
@@ -36,6 +39,8 @@ const loginForm = ref({
 })
 const message = ref('线上订单支付失败率升高，帮我查一下可能原因')
 const agentResult = ref<AgentChatResponse | null>(null)
+const activeRunId = ref<number | null>(null)
+const agentRunStatus = ref('')
 const createdAgentTicketId = ref<number | null>(null)
 const tickets = ref<Ticket[]>([])
 const documents = ref<KnowledgeDocument[]>([])
@@ -54,6 +59,7 @@ const documentFileInput = ref<HTMLInputElement | null>(null)
 const loading = ref(false)
 const agentRunning = ref(false)
 const error = ref('')
+let agentRunEventSource: EventSource | null = null
 
 type ParsedCitation = {
   raw: string
@@ -100,10 +106,13 @@ function persistConversationId(id: string) {
 }
 
 function resetConversationState() {
+  closeAgentRunEvents()
   conversationId.value = ''
   conversations.value = []
   persistConversationId('')
   agentResult.value = null
+  activeRunId.value = null
+  agentRunStatus.value = ''
   createdAgentTicketId.value = null
 }
 
@@ -118,9 +127,12 @@ function startNewConversation() {
 }
 
 function setActiveConversation(id: string) {
+  closeAgentRunEvents()
   conversationId.value = id
   persistConversationId(id)
   agentResult.value = null
+  activeRunId.value = null
+  agentRunStatus.value = ''
   createdAgentTicketId.value = null
 }
 
@@ -227,6 +239,7 @@ function submitLogin() {
 }
 
 function logout() {
+  closeAgentRunEvents()
   clearCurrentSession()
   clearStoredCurrentUser()
   resetConversationState()
@@ -278,12 +291,145 @@ function runAgent() {
         throw new Error('请先创建 Agent 会话')
       }
       createdAgentTicketId.value = null
-      agentResult.value = await chatWithAgent(conversationId.value, message.value)
+      activeRunId.value = null
+      agentRunStatus.value = ''
+      agentResult.value = createPendingAgentResult(conversationId.value)
+
+      const submitted = await submitAgentRun(conversationId.value, message.value)
+      activeRunId.value = submitted.runId
+      agentRunStatus.value = submitted.status
+      agentResult.value = createPendingAgentResult(submitted.conversationId)
+
+      await waitForAgentRunEvents(submitted.runId, submitted.sseToken)
       auditLogs.value = await listAuditLogs()
     } finally {
+      closeAgentRunEvents()
       agentRunning.value = false
     }
   })
+}
+
+/** 关闭当前 Agent run 的 SSE 订阅，避免切换会话或退出后仍保留长连接。 */
+function closeAgentRunEvents() {
+  if (agentRunEventSource) {
+    agentRunEventSource.close()
+    agentRunEventSource = null
+  }
+}
+
+/** 初始化运行中的 Agent 结果对象，右侧结果面板可以立即展示状态和步骤。 */
+function createPendingAgentResult(currentConversationId: string): AgentChatResponse {
+  return {
+    conversationId: currentConversationId,
+    answer: '',
+    steps: [],
+    citations: [],
+    ticketSuggested: false
+  }
+}
+
+/** 订阅后端 SSE 事件；连接异常时切换到状态查询兜底，直到 run 结束。 */
+function waitForAgentRunEvents(runId: number, token: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    closeAgentRunEvents()
+    const source = new EventSource(agentRunEventsUrl(runId, token))
+    agentRunEventSource = source
+    let settled = false
+
+    const finish = (callback: () => void) => {
+      if (settled) return
+      settled = true
+      source.close()
+      if (agentRunEventSource === source) {
+        agentRunEventSource = null
+      }
+      callback()
+    }
+
+    source.addEventListener('run_status', (event) => {
+      const payload = parseSseData<{ status?: string }>(event)
+      if (payload?.status) {
+        agentRunStatus.value = payload.status
+      }
+    })
+
+    source.addEventListener('run_started', (event) => {
+      const payload = parseSseData<{ status?: string }>(event)
+      agentRunStatus.value = payload?.status || 'RUNNING'
+    })
+
+    source.addEventListener('step', (event) => {
+      const payload = parseSseData<{ message?: string }>(event)
+      if (payload?.message && agentResult.value && !agentResult.value.steps.includes(payload.message)) {
+        agentResult.value.steps = [...agentResult.value.steps, payload.message]
+      }
+    })
+
+    source.addEventListener('completed', (event) => {
+      const payload = parseSseData<AgentRunStatusResponse>(event)
+      if (payload) {
+        applyAgentRunStatus(payload)
+      }
+      finish(resolve)
+    })
+
+    source.addEventListener('failed', (event) => {
+      const payload = parseSseData<AgentRunStatusResponse>(event)
+      if (payload) {
+        applyAgentRunStatus(payload)
+      }
+      finish(() => reject(new Error(payload?.errorMessage || 'Agent 运行失败')))
+    })
+
+    source.onerror = () => {
+      finish(() => {
+        waitForAgentRunByPolling(runId).then(resolve).catch(reject)
+      })
+    }
+  })
+}
+
+/** 将 SSE 文本事件解析为 JSON 对象；解析失败时返回 null。 */
+function parseSseData<T>(event: Event): T | null {
+  const messageEvent = event as MessageEvent<string>
+  try {
+    return JSON.parse(messageEvent.data) as T
+  } catch {
+    return null
+  }
+}
+
+/** SSE 断线后的兜底查询：定时读取 run 状态，直到 COMPLETED 或 FAILED。 */
+async function waitForAgentRunByPolling(runId: number) {
+  while (true) {
+    const status = await getAgentRunStatus(runId)
+    applyAgentRunStatus(status)
+    if (status.status === 'COMPLETED') {
+      return
+    }
+    if (status.status === 'FAILED') {
+      throw new Error(status.errorMessage || 'Agent 运行失败')
+    }
+    await sleep(1500)
+  }
+}
+
+/** 将后端 run 状态响应应用到当前 Agent 结果面板。 */
+function applyAgentRunStatus(status: AgentRunStatusResponse) {
+  activeRunId.value = status.runId
+  agentRunStatus.value = status.status
+  agentResult.value = {
+    conversationId: status.conversationId,
+    answer: status.answer || '',
+    steps: status.steps || [],
+    citations: status.citations || [],
+    ticketSuggested: status.ticketSuggested
+  }
+}
+
+/** 等待指定毫秒，用于 SSE 断线后的轮询兜底。 */
+function sleep(milliseconds: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds))
 }
 
 function submitTicket() {
@@ -345,6 +491,16 @@ function statusLabel(status: string) {
     CLOSED: '已关闭'
   }
   return labels[status] ?? status
+}
+
+function agentRunStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    PENDING: '排队中',
+    RUNNING: '运行中',
+    COMPLETED: '已完成',
+    FAILED: '失败'
+  }
+  return labels[status] ?? (status || '未开始')
 }
 
 function changeTicketStatus(ticket: Ticket, status: string) {
@@ -414,6 +570,7 @@ function citationScoreLabel(score?: string) {
 
 function createTicketFromAgent() {
   if (!agentResult.value) return
+  if (agentRunStatus.value && agentRunStatus.value !== 'COMPLETED') return
   if (!canCreateTicket()) return
 
   safeRun(async () => {
@@ -587,8 +744,16 @@ onUnmounted(() => {
         <div class="panel">
           <h2>执行结果</h2>
           <template v-if="agentResult">
-            <p class="answer">{{ agentResult.answer }}</p>
+            <p class="answer">{{ agentResult.answer || (agentRunning ? '正在等待 Agent 返回最终回答...' : '暂无回答') }}</p>
             <div class="meta-grid">
+              <div>
+                <span>运行状态</span>
+                <strong>{{ agentRunStatusLabel(agentRunStatus) }}</strong>
+              </div>
+              <div>
+                <span>Run ID</span>
+                <strong>{{ activeRunId || '-' }}</strong>
+              </div>
               <div>
                 <span>建议创建工单</span>
                 <strong>{{ agentResult.ticketSuggested ? '是' : '否' }}</strong>
@@ -598,19 +763,20 @@ onUnmounted(() => {
                 <strong>{{ agentResult.conversationId }}</strong>
               </div>
             </div>
-            <div v-if="agentResult.ticketSuggested" class="agent-action">
+            <div v-if="agentResult.ticketSuggested && agentRunStatus === 'COMPLETED'" class="agent-action">
               <button
                 class="primary"
-                :disabled="loading || createdAgentTicketId !== null || !canCreateTicket()"
+                :disabled="loading || agentRunning || createdAgentTicketId !== null || !canCreateTicket()"
                 @click="createTicketFromAgent"
               >
                 {{ createdAgentTicketId ? `已创建工单 #${createdAgentTicketId}` : '创建工单' }}
               </button>
             </div>
             <h3>执行轨迹</h3>
-            <ol class="steps">
+            <ol v-if="agentResult.steps.length > 0" class="steps">
               <li v-for="step in agentResult.steps" :key="step">{{ step }}</li>
             </ol>
+            <p v-else class="empty">{{ agentRunning ? '等待执行事件...' : '暂无执行轨迹。' }}</p>
             <h3>引用来源</h3>
             <div v-if="agentResult.citations.length > 0" class="citation-list">
               <article v-for="citation in agentResult.citations" :key="citation" class="citation-card">

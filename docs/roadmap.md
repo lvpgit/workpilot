@@ -36,7 +36,7 @@
 - 7 天 TTL、读取续期、跨 ai-service 重启恢复和会话隔离
 - `/health` 暴露 checkpointer provider 与 ready 状态
 
-## 当前收尾：Phase 5 长对话上下文治理
+## 已完成：Phase 5 长对话上下文治理
 
 - 已完成阶段一：`call_llm_node` 调用 LLM 前构建受控上下文窗口，避免完整 `messages` 无限发送给模型
 - 已完成阶段一：保留首条 system prompt、当前用户问题、最近消息和尾部工具调用链
@@ -48,9 +48,8 @@
 - 已完成阶段二：`call_llm_node` 会在 LLM 输入中临时注入较早对话摘要，不把摘要写回 `messages`
 - 已完成阶段二：`/health` 暴露摘要开关、触发阈值、保留消息数和摘要最大长度
 - 已完成阶段二：`docs/langgraph-memory.md` 已记录 checkpointer 创建/复用时机，以及摘要只影响最新 State 和后续 checkpoint 的原理
-- 待验证：前端多轮 RAG 追问下的最近知识片段复用命中率和误复用率
-- 待验证：开启 Redis checkpointer 后做真实长对话跨重启验收
-- 待验证：摘要后的普通对话、RAG 追问和工具调用真实联调
+- 已完成普通对话和 RAG 追问前端联调，最近知识片段复用能够减少重复检索
+- 已完成 Redis checkpointer 下的跨重启恢复、会话隔离、TTL 和读取续期验证
 
 ## 已完成：Phase 6 会话安全与 checkpoint 清理
 
@@ -65,7 +64,7 @@
 - 前端已新增删除/清除会话入口，删除后会自动切换或新建会话
 - 已完成真实联调：创建/选择会话、运行 Agent、归属校验、删除业务会话和 checkpoint 清理流程均已通过
 
-## 当前：Phase 6.5 并发治理
+## 已完成：Phase 6.5 并发治理
 
 - 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制
 - 已完成底座：`agent_conversations` 新增运行锁字段，启动时可为旧表补字段，Mapper 已提供抢锁和释放锁的原子 SQL
@@ -74,14 +73,31 @@
 - 已完成前端接入：`409 CONFLICT` 会展示会话处理中提示，Agent 运行中禁用会话切换、新建和删除
 - 已完成真实多标签页联调：同一会话同时发起两个 Agent 请求时，第二个请求会被服务端运行锁拦截，并在前端展示处理中提示
 
-## 后续：Phase 7 Agent 工具调用增强
+## 当前：Phase 7 Agent 实时执行过程与流式输出
+
+- 已新增 `docs/realtime-protocols.md`，记录 Polling、SSE、WebSocket、fetch stream 的区别和 WorkPilot 推荐路线
+- 推荐采用 `POST /api/agent/runs` 创建运行任务，`GET /api/agent/runs/{runId}/events` 使用 SSE 推送事件，
+  `GET /api/agent/runs/{runId}` 作为断线兜底
+- 已在 `docs/api-contract.md` 补充异步 run 与 SSE 事件流接口契约
+- 已完成 `agent_runs` 异步任务字段、旧表补字段逻辑、Mapper 底座和提交/状态响应模型
+- 已接入 `AgentRunService` 和 `AgentRunController`，跑通 `POST /api/agent/runs` 与 `GET /api/agent/runs/{runId}`
+- 已接入后台任务执行器，将 run 状态推进为 `RUNNING -> COMPLETED / FAILED`，并保存最终结果或失败信息
+- 已接入 `GET /api/agent/runs/{runId}/events?token=...`，通过短期 `sseToken` 订阅 SSE run 事件
+- 已新增独立 SSE 推送线程池，第一版通过轮询 `agent_runs` 推送 `run_status`、`run_started`、`step`、`completed`、`failed` 和 `heartbeat`
+- 第一版已能实时展示 Agent 执行状态和步骤增量，最终回答在 `completed` 事件中一次性返回
+- 前端已接入异步 run + SSE：提交 Agent 时调用 `POST /api/agent/runs`，随后用 `EventSource` 订阅 events；SSE 断线时会通过 `GET /api/agent/runs/{runId}` 轮询恢复终态
+- 已完成真实前端验证：运行 Agent 后前端状态会随 SSE 事件变化，并在任务结束后统一展示最终结果
+- 第二版目标：接入 LLM token/chunk streaming，通过 `answer_delta` 实现回答流式输出
+- 当前 SSE 鉴权采用短期 `sseToken`；后续可补充 token 刷新、断线补发和生产级网关配置
+
+## 后续：Phase 8 Agent 工具调用增强
 
 - 扩充联网搜索、工单查询等只读工具
 - 为写操作工具增加权限控制、审计和幂等
 - 人工确认节点
 - 真实 Agent 节点执行轨迹落库
 
-## 后续：Phase 8 项目作品化
+## 后续：Phase 9 项目作品化
 
 - 完整部署文档
 - 架构图、流程图、数据库设计

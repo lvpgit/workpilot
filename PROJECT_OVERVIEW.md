@@ -241,6 +241,10 @@ infra/mysql/init/001_schema.sql
 - Agent 已支持 LangChain 原生工具调用：当前提供 `get_current_time`，并通过白名单执行器限制可调用工具；无知识命中时仍会进入 LLM 工具选择；时间工具已完成真实联调
 - 新增 `docs/langchain-tool-calling.md`，记录当前手写工具调用循环的底层原理和后续演进方向
 - 新增 `docs/langchain-messages-and-agents.md`，记录 LangChain messages、LangGraph state、`create_agent` 和 `invoke(...)` 返回结构的区别
+- 新增 `docs/realtime-protocols.md`，记录 Polling、SSE、WebSocket、fetch stream 的概念、区别、适用场景，以及 WorkPilot Agent 实时执行过程的推荐路线
+- Phase 7.1 已完成 Agent 异步 run 后台执行器：`agent_runs` 支持状态、步骤、引用、错误、SSE token 和运行时间字段，`AgentRunMapper`、提交/状态响应模型、`AgentRunService` 和 `AgentRunController` 已接入；提交 run 时先抢占运行锁，再由后台线程调用 ai-service，并将状态推进为 `RUNNING -> COMPLETED / FAILED`
+- Phase 7.2 已接入 SSE events 接口：`GET /api/agent/runs/{runId}/events?token=...` 使用短期 `sseToken` 鉴权，后端通过独立 SSE 推送线程池轮询 `agent_runs`，推送 `run_status`、`run_started`、`step`、`completed`、`failed` 和 `heartbeat`；最终回答第一版仍在 `completed` 事件中一次性返回
+- Phase 7.3 已完成前端接入并通过真实验证：Agent 工作台提交消息时调用 `POST /api/agent/runs` 创建 run，拿到 `runId` 和 `sseToken` 后通过 `EventSource` 订阅 events，实时更新运行状态和步骤；SSE 断线时通过 `GET /api/agent/runs/{runId}` 轮询恢复终态；用户验证结果为前端能够变化运行状态，并在结束后统一返回结果
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
@@ -284,23 +288,34 @@ infra/mysql/init/001_schema.sql
 
 ## 下一步计划
 
-### 1. RAG 能力
+### 1. Agent 实时执行过程与流式输出
 
-- 扩充 RAG 离线评估集
-- 将通用 LLM rerank 替换为专用 rerank 模型
-- 根据评估结果增加 metadata filter、混合检索和 context compression
-- 前端多轮 RAG 追问验证最近知识片段复用的命中率和误复用率
+- 基于 `docs/realtime-protocols.md` 先做 SSE 方案设计：创建 run、订阅 events、状态兜底查询。
+- `docs/api-contract.md` 已补充 `POST /api/agent/runs`、`GET /api/agent/runs/{runId}/events`、
+  `GET /api/agent/runs/{runId}` 的 Phase 7 计划契约。
+- `agent_runs` 已扩展为异步任务表底座，支持保存状态、最终结果、步骤、引用、错误信息、SSE token 和运行时间；
+  `AgentRunMapper`、提交/状态响应模型、`AgentRunService`、`AgentRunController` 和后台任务执行器已准备好。
+- SSE events 接口已接入，前端已完成订阅和展示：提交 run 后用返回的 `sseToken` 创建 `EventSource`，监听事件并更新步骤列表、状态和最终回答。
+- 第一版已实现执行过程事件：`run_status`、`run_started`、`step`、`completed`、`failed`、`heartbeat`，前端可实时展示 Agent 正在做什么。
+- 已完成端到端前端验证：运行状态可以变化，Agent 结束后统一返回最终结果。
+- 下一步设计并接入第二版回答流式输出：从 ai-service / LangGraph / LangChain streaming 获取 token 或 chunk，
+  通过 `answer_delta` 推给前端。
+- SSE 鉴权当前采用短期 `sseToken`，因为原生 `EventSource` 不方便携带 `X-Session-Id` header。
+- 保留同一会话运行锁，确保实时化后仍不会并发写同一个 LangGraph checkpoint。
 
-### 2. Agent 记忆与工具调用
+### 2. 剩余风险和容量治理
 
-- 用 Redis checkpointer 做真实长对话验收，确认摘要后的 `messages` 不再无限增长，且跨重启后 `conversation_summary` 可恢复
-- 用前端做真实长对话验收，覆盖普通对话、RAG 追问、最近知识片段复用和工具调用
-- 将用户身份与 `conversation_id` 绑定，并增加服务端 checkpoint 清理接口
-- 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制
-- 根据业务需要增加联网搜索、工单查询等工具
-- 为写操作工具增加权限、审计和人工确认
-- 人工确认节点
-- Agent 执行轨迹落库
+- 记录并后续实现全局 Agent 并发上限、单用户并发上限和排队策略。
+- 长耗时文档解析、embedding、Qdrant 批量索引后续可独立异步化；Redis checkpoint 读写、普通 Qdrant 查询和小文件上传暂不需要单独异步化。
+- 生产级认证后续从 MVP `X-Session-Id` 升级为更安全的 Cookie/JWT 方案。
+- 部署 SSE 时需要补充 Nginx/网关流式响应配置、heartbeat 和断线恢复策略。
+
+### 3. 后续能力增强
+
+- 扩充 RAG 离线评估集，并评估专用 rerank、metadata filter、混合检索和 context compression。
+- 根据业务需要增加联网搜索、工单查询等只读工具。
+- 为写操作工具增加权限、审计、幂等和人工确认节点。
+- 完善 Agent 执行轨迹落库，用于审计、回放和前端历史展示。
 
 ## 本地启动顺序
 

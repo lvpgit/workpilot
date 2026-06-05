@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -15,5 +17,15 @@ public class AgentRun {
     private String ownerUsername;
     private String userMessage;
     private String finalAnswer;
+    private String stepsJson;
+    private String citationsJson;
+    private Boolean ticketSuggested;
+    private String errorMessage;
+    private String sseToken;
+    private LocalDateTime sseTokenExpiresAt;
     private String status;
+    private LocalDateTime startedAt;
+    private LocalDateTime finishedAt;
+    private LocalDateTime updatedAt;
+    private LocalDateTime createdAt;
 }

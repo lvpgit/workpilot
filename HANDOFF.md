@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-06-03
+更新时间：2026-06-05
 
 ## 当前项目位置
 
@@ -278,6 +278,12 @@ docs/langgraph.md
 docs/langgraph-memory.md
 ```
 
+### 实时通信协议
+
+```text
+docs/realtime-protocols.md
+```
+
 ### 数据库初始化脚本
 
 ```text
@@ -296,7 +302,7 @@ mvn test
 当前结果：
 
 ```text
-Tests run: 24, Failures: 0, Errors: 0
+Tests run: 52, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
@@ -311,34 +317,68 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：验证 Redis 短期记忆下的长对话摘要与前端真实多轮效果。
+下一步建议做：规划并接入第二版 `answer_delta` 回答流式输出。
 
 目标：
 
 ```text
-持续增长的 messages
--> 已通过 LLM 输入窗口控制发送给模型的上下文
--> 已通过 summarize_messages_node 将较早消息压缩到 conversation_summary
--> 已通过 RemoveMessage 删除最新 State 中被摘要覆盖的旧 messages
--> 明天验证 Redis checkpoint、前端多轮 RAG 和普通对话真实效果
+用户点击运行 Agent
+-> 后端创建 run 并校验会话归属
+-> 同一会话运行锁继续保护 checkpoint 写入
+-> 前端通过 SSE 实时看到 Agent 执行过程
+-> 后续逐步接入 answer_delta，实现最终回答流式输出
 ```
 
 建议实现顺序：
 
-1. 用 Redis checkpointer 做真实长对话验收，确认摘要后的 `messages` 不再无限增长，且跨重启后 `conversation_summary` 可恢复。
-2. 用前端做真实长对话验收，覆盖普通对话、RAG 追问、最近知识片段复用和工具调用。
-3. 将用户身份与 `conversation_id` 绑定，再增加安全的服务端 checkpoint 清理接口。
-4. 在多标签页、自动重试或多实例部署前，为同一 `thread_id` 增加串行化或并发控制。
-5. 扩充 RAG 评估集，并将通用 LLM rerank 替换为专用 rerank 模型。
-6. 后续根据业务需要新增联网搜索、工单查询等工具。
-7. 写操作工具再增加权限、审计和人工确认策略。
+1. 已基于 `docs/realtime-protocols.md` 和 `docs/api-contract.md` 明确第一版协议：`POST /api/agent/runs` 创建任务，
+   `GET /api/agent/runs/{runId}/events` 订阅 SSE，`GET /api/agent/runs/{runId}` 作为断线兜底。
+2. 已完成 `agent_runs` 异步任务字段和响应模型底座：
+   - `agent_runs` 新增 `steps_json`、`citations_json`、`ticket_suggested`、`error_message`、
+     `sse_token`、`sse_token_expires_at`、`started_at`、`finished_at`、`updated_at`。
+   - `AgentRun` 实体已补齐上述字段。
+   - `AgentRunMapper` 已新增 `insertPending(...)`、`findOwnedById(...)`、`markRunning(...)`、
+     `markCompleted(...)`、`markFailed(...)` 和 `refreshSseToken(...)`。
+   - 已新增 `AgentRunSubmitResponse` 和 `AgentRunStatusResponse`。
+   - `AgentSchemaInitializer` 已支持为旧 `agent_runs` 表补齐异步任务字段。
+   - 已运行 backend `mvn test`：`Tests run: 43, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
+3. 已接入 `AgentRunService` 和 `AgentRunController`：
+   - `POST /api/agent/runs` 创建 `PENDING` run，返回 `runId` 和 `sseToken`。
+   - `GET /api/agent/runs/{runId}` 查询当前用户自己的 run 状态。
+   - 已接入后台任务执行器：提交 run 时先抢占运行锁，再把真正的 ai-service 调用交给后台线程。
+   - 后台任务会将状态推进为 `PENDING -> RUNNING -> COMPLETED / FAILED`。
+   - 成功时保存最终 answer、steps、citations、ticketSuggested。
+   - 失败时保存 errorMessage。
+   - 成功和失败都会释放同一会话运行锁。
+   - 已补充 `AgentRunServiceTest` 和 `AgentRunControllerTest`。
+   - 已运行 backend `mvn test`：`Tests run: 49, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
+4. 已接入 SSE events 接口：
+   - `GET /api/agent/runs/{runId}/events?token=...` 订阅 run 事件。
+   - `AgentRunMapper.findBySseToken(...)` 根据 `runId + sseToken` 查询 run，用于原生 `EventSource` token 鉴权。
+   - `AgentRunService.openRunEvents(...)` 返回 `SseEmitter`，通过独立 `agentRunSseTaskExecutor` 后台轮询 `agent_runs`。
+   - 第一版事件包含 `run_status`、`run_started`、`step`、`completed`、`failed` 和 `heartbeat`。
+   - 最终回答暂时在 `completed` 事件中一次性返回，不做 token 级 `answer_delta`。
+   - 已运行 backend `mvn test`：`Tests run: 52, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
+5. 已完成前端接入：
+   - 提交消息时改用 `POST /api/agent/runs`。
+   - 拿到 `runId` 和 `sseToken` 后创建 `new EventSource('/api/agent/runs/{runId}/events?token=...')`。
+   - 监听 `run_status` 更新运行状态，监听 `step` 追加执行步骤，监听 `completed` 写入最终回答，监听 `failed` 展示错误。
+   - SSE 断线或关闭时用 `GET /api/agent/runs/{runId}` 兜底恢复最终状态。
+   - 运行中结果面板会展示 run 状态、runId、步骤增量；最终回答在 `completed` 事件后填入。
+   - 已运行 web `npm run build`，结果为构建成功；本地 Vite dev server 已启动在 `http://127.0.0.1:5173`。
+6. 已完成真实前端验证：
+   - 用户已验证前端能够变化运行状态。
+   - Agent 结束后前端会统一返回最终结果。
+   - 第一版 SSE 执行过程可见链路已达到可继续演进的状态。
+7. 下一步第二版接入 LLM token/chunk streaming，把最终回答拆成 `answer_delta` 推给前端。
+8. 剩余风险先记录、后续升级：全局限流、用户级并发上限、生产级认证、SSE token 刷新、Nginx 流式配置和断线事件补发。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、docs/rag.md、docs/langgraph.md 和 docs/langgraph-memory.md，然后继续做多轮对话记忆方案。
+请先阅读 HANDOFF.md、docs/roadmap.md 和 docs/realtime-protocols.md，然后继续规划或实现 Agent SSE 实时执行过程与流式输出。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。
@@ -497,5 +537,7 @@ npm run build
    - 已运行 web `npm run build`，结果为构建成功；本地 dev server 首页返回 HTTP 200。
    - 已完成真实多标签页联调：同一会话同时发起两个 Agent 请求时，第二个请求会被后端运行锁拦截，
      前端会展示“当前会话正在处理中”提示。
-2. 阶段 6.5 并发治理主线已完成，下一步可进入 Phase 7 Agent 工具调用增强。
-3. 可选补充一份手工验收清单或端到端脚本，固化阶段六的创建、选择、聊天、删除、checkpoint 清理和并发锁流程。
+2. 阶段 6.5 并发治理主线已完成，下一步进入 Phase 7 Agent 实时执行过程与流式输出。
+3. 已新增 `docs/realtime-protocols.md`，用于记录 Polling、SSE、WebSocket、fetch stream 的概念、区别、
+   适用场景，以及 WorkPilot Agent 实时执行过程和流式输出的推荐路线；后续协议相关知识可以继续追加到该文档。
+4. 可选补充一份手工验收清单或端到端脚本，固化阶段六的创建、选择、聊天、删除、checkpoint 清理和并发锁流程。

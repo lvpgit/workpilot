@@ -1,0 +1,278 @@
+package com.workpilot.module.agent;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workpilot.mapper.AgentRunMapper;
+import com.workpilot.pojo.dto.AgentChatRequest;
+import com.workpilot.pojo.entity.AgentConversation;
+import com.workpilot.pojo.entity.AgentRun;
+import com.workpilot.pojo.vo.AgentChatResponse;
+import com.workpilot.pojo.vo.AgentRunStatusResponse;
+import com.workpilot.pojo.vo.AgentRunSubmitResponse;
+import com.workpilot.service.impl.AgentClient;
+import com.workpilot.service.impl.AgentConversationService;
+import com.workpilot.service.impl.AgentConversationService.AgentRunLock;
+import com.workpilot.service.impl.AgentRunService;
+import com.workpilot.service.impl.AuditLogService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.core.task.SyncTaskExecutor;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.when;
+
+/** AgentRunService 单元测试：验证异步 run 创建和状态查询的业务行为。 */
+@ExtendWith(MockitoExtension.class)
+class AgentRunServiceTest {
+    @Mock
+    private AgentRunMapper agentRunMapper;
+
+    @Mock
+    private AgentConversationService conversationService;
+
+    @Mock
+    private AgentClient agentClient;
+
+    @Mock
+    private AuditLogService auditLogService;
+
+    @Test
+    void submitRunPersistsPendingRunAndCompletesInBackground() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        AgentChatRequest request = new AgentChatRequest("conv-001", "Payment failures increased");
+        when(conversationService.requireOwnedActiveConversation("conv-001", "operator"))
+                .thenReturn(ownedConversation("conv-001", "operator"));
+        AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
+        when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
+        doAnswer(invocation -> {
+            AgentRun run = invocation.getArgument(0);
+            run.setId(12L);
+            return null;
+        }).when(agentRunMapper).insertPending(any(AgentRun.class));
+        when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(AgentRun.builder()
+                .id(12L)
+                .conversationId("conv-001")
+                .ownerUsername("operator")
+                .userMessage("Payment failures increased")
+                .status("RUNNING")
+                .build());
+        when(agentClient.chat(request)).thenReturn(new AgentChatResponse(
+                "conv-001",
+                "Create a high priority ticket.",
+                java.util.List.of("step-1", "step-2"),
+                java.util.List.of("knowledge://document/1/chunk/2"),
+                true
+        ));
+
+        AgentRunSubmitResponse response = service.submitRun(request, "operator");
+
+        ArgumentCaptor<AgentRun> captor = ArgumentCaptor.forClass(AgentRun.class);
+        verify(agentRunMapper).insertPending(captor.capture());
+        AgentRun persisted = captor.getValue();
+        assertThat(persisted.getConversationId()).isEqualTo("conv-001");
+        assertThat(persisted.getOwnerUsername()).isEqualTo("operator");
+        assertThat(persisted.getUserMessage()).isEqualTo("Payment failures increased");
+        assertThat(persisted.getStatus()).isEqualTo("PENDING");
+        assertThat(persisted.getSseToken()).isNotBlank();
+        assertThat(persisted.getSseTokenExpiresAt()).isAfter(LocalDateTime.now());
+        assertThat(response.runId()).isEqualTo(12L);
+        assertThat(response.conversationId()).isEqualTo("conv-001");
+        assertThat(response.status()).isEqualTo("PENDING");
+        assertThat(response.sseToken()).isEqualTo(persisted.getSseToken());
+        verify(agentRunMapper).markRunning(12L, "operator");
+        verify(agentClient).chat(request);
+        verify(conversationService).touchConversation("conv-001", "operator");
+        verify(agentRunMapper).markCompleted(
+                eq(12L),
+                eq("operator"),
+                eq("Create a high priority ticket."),
+                eq("[\"step-1\",\"step-2\"]"),
+                eq("[\"knowledge://document/1/chunk/2\"]"),
+                eq(true)
+        );
+        verify(conversationService).releaseRunLock(lock);
+        verify(auditLogService).record(
+                eq("提交 Agent 任务"),
+                eq("Agent 运行记录"),
+                eq("12"),
+                eq("提交 Agent 异步运行任务，会话 ID：conv-001")
+        );
+    }
+
+    @Test
+    void getRunStatusReturnsOwnedRunWithParsedJsonFields() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        AgentRun run = AgentRun.builder()
+                .id(12L)
+                .conversationId("conv-001")
+                .ownerUsername("operator")
+                .status("COMPLETED")
+                .finalAnswer("Done")
+                .stepsJson("[\"step-1\",\"step-2\"]")
+                .citationsJson("[\"knowledge://document/1/chunk/2\"]")
+                .ticketSuggested(true)
+                .createdAt(LocalDateTime.now().minusSeconds(5))
+                .startedAt(LocalDateTime.now().minusSeconds(4))
+                .finishedAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
+        when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(run);
+
+        AgentRunStatusResponse response = service.getRunStatus(12L, " operator ");
+
+        assertThat(response.runId()).isEqualTo(12L);
+        assertThat(response.conversationId()).isEqualTo("conv-001");
+        assertThat(response.status()).isEqualTo("COMPLETED");
+        assertThat(response.answer()).isEqualTo("Done");
+        assertThat(response.steps()).containsExactly("step-1", "step-2");
+        assertThat(response.citations()).containsExactly("knowledge://document/1/chunk/2");
+        assertThat(response.ticketSuggested()).isTrue();
+    }
+
+    @Test
+    void getRunStatusRejectsMissingOrOtherOwnerRun() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        when(agentRunMapper.findOwnedById(404L, "operator")).thenReturn(null);
+
+        assertThatThrownBy(() -> service.getRunStatus(404L, "operator"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Agent 运行任务不存在");
+    }
+
+    @Test
+    void submitRunMarksFailedAndReleasesLockWhenBackgroundExecutionFails() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        AgentChatRequest request = new AgentChatRequest("conv-001", "Payment failures increased");
+        when(conversationService.requireOwnedActiveConversation("conv-001", "operator"))
+                .thenReturn(ownedConversation("conv-001", "operator"));
+        AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
+        when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
+        doAnswer(invocation -> {
+            AgentRun run = invocation.getArgument(0);
+            run.setId(12L);
+            return null;
+        }).when(agentRunMapper).insertPending(any(AgentRun.class));
+        when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(AgentRun.builder()
+                .id(12L)
+                .conversationId("conv-001")
+                .ownerUsername("operator")
+                .userMessage("Payment failures increased")
+                .status("RUNNING")
+                .build());
+        when(agentClient.chat(request)).thenThrow(new IllegalStateException("ai-service unavailable"));
+
+        service.submitRun(request, "operator");
+
+        verify(agentRunMapper).markFailed(12L, "operator", "ai-service unavailable");
+        verify(conversationService).releaseRunLock(lock);
+    }
+
+    @Test
+    void openRunEventsAcceptsValidSseTokenAndCompletesFinishedRun() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        AgentRun run = AgentRun.builder()
+                .id(12L)
+                .conversationId("conv-001")
+                .ownerUsername("operator")
+                .status("COMPLETED")
+                .finalAnswer("Done")
+                .stepsJson("[\"step-1\"]")
+                .citationsJson("[]")
+                .ticketSuggested(false)
+                .sseToken("token-1")
+                .sseTokenExpiresAt(LocalDateTime.now().plusMinutes(1))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
+        when(agentRunMapper.findBySseToken(12L, "token-1")).thenReturn(run);
+
+        assertThat(service.openRunEvents(12L, "token-1")).isNotNull();
+
+        verify(agentRunMapper, times(2)).findBySseToken(12L, "token-1");
+    }
+
+    @Test
+    void openRunEventsRejectsExpiredSseToken() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        AgentRun run = AgentRun.builder()
+                .id(12L)
+                .conversationId("conv-001")
+                .ownerUsername("operator")
+                .status("RUNNING")
+                .sseToken("token-1")
+                .sseTokenExpiresAt(LocalDateTime.now().minusSeconds(1))
+                .build();
+        when(agentRunMapper.findBySseToken(12L, "token-1")).thenReturn(run);
+
+        assertThatThrownBy(() -> service.openRunEvents(12L, "token-1"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("SSE 订阅 token 已过期");
+    }
+
+    private AgentConversation ownedConversation(String conversationId, String ownerUsername) {
+        return AgentConversation.builder()
+                .conversationId(conversationId)
+                .ownerUsername(ownerUsername)
+                .status("ACTIVE")
+                .build();
+    }
+}

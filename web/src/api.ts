@@ -8,6 +8,28 @@ export interface AgentChatResponse {
   ticketSuggested: boolean
 }
 
+export interface AgentRunSubmitResponse {
+  runId: number
+  conversationId: string
+  status: string
+  sseToken: string
+}
+
+export interface AgentRunStatusResponse {
+  runId: number
+  conversationId: string
+  status: string
+  answer: string | null
+  steps: string[]
+  citations: string[]
+  ticketSuggested: boolean
+  errorMessage: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  updatedAt: string | null
+}
+
 export interface AgentConversation {
   conversationId: string
   title?: string | null
@@ -110,6 +132,24 @@ export function chatWithAgent(conversationId: string, message: string): Promise<
       message
     })
   })
+}
+
+export function submitAgentRun(conversationId: string, message: string): Promise<AgentRunSubmitResponse> {
+  return request('/agent/runs', {
+    method: 'POST',
+    body: JSON.stringify({
+      conversationId,
+      message
+    })
+  })
+}
+
+export function getAgentRunStatus(runId: number): Promise<AgentRunStatusResponse> {
+  return request(`/agent/runs/${runId}`)
+}
+
+export function agentRunEventsUrl(runId: number, token: string) {
+  return `${API_BASE}/agent/runs/${runId}/events?token=${encodeURIComponent(token)}`
 }
 
 export function createAgentConversation(): Promise<AgentConversation> {

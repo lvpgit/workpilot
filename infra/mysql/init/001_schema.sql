@@ -50,10 +50,20 @@ CREATE TABLE IF NOT EXISTS agent_runs
     owner_username  VARCHAR(64),
     user_message    TEXT        NOT NULL,
     final_answer    TEXT,
+    steps_json      TEXT,
+    citations_json  TEXT,
+    ticket_suggested TINYINT(1) NOT NULL DEFAULT 0,
+    error_message   TEXT,
+    sse_token       VARCHAR(128),
+    sse_token_expires_at TIMESTAMP NULL,
     status          VARCHAR(32) NOT NULL,
+    started_at      TIMESTAMP   NULL,
+    finished_at     TIMESTAMP   NULL,
+    updated_at      TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     created_at      TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_agent_runs_conversation_id (conversation_id),
-    INDEX idx_agent_runs_owner_username (owner_username)
+    INDEX idx_agent_runs_owner_username (owner_username),
+    INDEX idx_agent_runs_status (status)
 );
 
 ALTER TABLE agent_runs
