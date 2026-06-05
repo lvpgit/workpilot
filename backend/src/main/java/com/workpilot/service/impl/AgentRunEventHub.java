@@ -1,6 +1,8 @@
 package com.workpilot.service.impl;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -17,14 +19,32 @@ import java.util.concurrent.CopyOnWriteArrayList;  //线程安全的 List，适�
 @Component
 @Slf4j
 public class AgentRunEventHub {
+    private static final int DEFAULT_MAX_BUFFERED_EVENTS = 1000;
+
     private final Map<Long, RunEventStream> streams = new ConcurrentHashMap<>();
+    private final int maxBufferedEvents;
+
+    /**
+     * 创建 Agent run 事件中心，并限制单个 run 可缓存的最大 SSE 事件数。
+     */
+    @Autowired
+    public AgentRunEventHub(@Value("${workpilot.agent-run-event.max-buffered-events:1000}") int maxBufferedEvents) {
+        this.maxBufferedEvents = Math.max(1, maxBufferedEvents);
+    }
+
+    /**
+     * 创建使用默认缓存上限的事件中心，供直接构造场景使用。
+     */
+    public AgentRunEventHub() {
+        this(DEFAULT_MAX_BUFFERED_EVENTS);
+    }
 
     /**
      * 打开指定 run 的 SSE 连接，并回放该 run 已经产生但尚未发送给当前连接的事件。
      */
     public SseEmitter open(Long runId, long timeoutMillis) {
         //computeIfAbsent：如果不存在则创建一个新值，并返回该值。若存在则返回该值。
-        RunEventStream stream = streams.computeIfAbsent(runId, ignored -> new RunEventStream());
+        RunEventStream stream = streams.computeIfAbsent(runId, ignored -> new RunEventStream(maxBufferedEvents));
         SseEmitter emitter = new SseEmitter(timeoutMillis);
         stream.addEmitter(emitter);
         emitter.onCompletion(() -> stream.removeEmitter(emitter));
@@ -41,7 +61,7 @@ public class AgentRunEventHub {
      * 发布一个普通 SSE 事件；若前端稍后才连接，会先缓存在当前 run 的内存事件流中。
      */
     public void publish(Long runId, String eventName, Object payload) {
-        streams.computeIfAbsent(runId, ignored -> new RunEventStream())
+        streams.computeIfAbsent(runId, ignored -> new RunEventStream(maxBufferedEvents))
                 .publish(eventName, payload);
     }
 
@@ -49,7 +69,7 @@ public class AgentRunEventHub {
      * 发布终态 SSE 事件并关闭当前 run 的所有前端订阅连接。
      */
     public void complete(Long runId, String eventName, Object payload) {
-        RunEventStream stream = streams.computeIfAbsent(runId, ignored -> new RunEventStream());
+        RunEventStream stream = streams.computeIfAbsent(runId, ignored -> new RunEventStream(maxBufferedEvents));
         stream.publish(eventName, payload);
         stream.complete();
         streams.remove(runId);
@@ -62,7 +82,15 @@ public class AgentRunEventHub {
     private static class RunEventStream {
         private final List<BufferedEvent> bufferedEvents = new ArrayList<>();
         private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>(); //CopyOnWriteArrayList：线程安全的 List，适合读多写少的场景
+        private final int maxBufferedEvents;
         private long nextEventId = 1L;
+
+        /**
+         * 创建单个 run 的内存事件流，并设置该 run 的事件回放缓存上限。
+         */
+        RunEventStream(int maxBufferedEvents) {
+            this.maxBufferedEvents = maxBufferedEvents;
+        }
 
         /**
          * 注册一个前端 SSE 连接。
@@ -99,6 +127,9 @@ public class AgentRunEventHub {
             synchronized (this) {
                 event = new BufferedEvent(nextEventId++, eventName, payload);
                 bufferedEvents.add(event);
+                while (bufferedEvents.size() > maxBufferedEvents) {
+                    bufferedEvents.remove(0);
+                }
             }
             for (SseEmitter emitter : emitters) {
                 send(emitter, event);
