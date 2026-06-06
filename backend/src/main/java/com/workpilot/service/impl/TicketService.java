@@ -9,13 +9,20 @@ import com.workpilot.pojo.entity.Ticket;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Service
 public class TicketService {
+    private static final int DEFAULT_SEARCH_LIMIT = 10;
+    private static final int MAX_SEARCH_LIMIT = 50;
+    private static final Set<String> SUPPORTED_PRIORITIES = Set.of("LOW", "MEDIUM", "HIGH", "URGENT");
+
     private final TicketMapper ticketMapper;
     private final AuditLogService auditLogService;
 
@@ -26,6 +33,34 @@ public class TicketService {
 
     public List<TicketResponse> findAll() {
         return ticketMapper.findAll();
+    }
+
+    /**
+     * 按关键词、状态和优先级查询工单，供 Agent 只读工具和后续管理筛选复用。
+     */
+    public List<TicketResponse> search(String keyword, String status, String priority, Integer limit) {
+        List<Ticket> tickets = ticketMapper.search(
+                normalizeKeyword(keyword),
+                normalizeStatus(status),
+                normalizePriority(priority),
+                normalizeLimit(limit)
+        );
+        List<TicketResponse> responses = new ArrayList<>();
+        for (Ticket ticket : tickets) {
+            responses.add(new TicketResponse(
+                            ticket.getId(),
+                            ticket.getTitle(),
+                            ticket.getDescription(),
+                            ticket.getPriority(),
+                            ticket.getStatus(),
+                            ticket.getAssignee(),
+                            ticket.getCreatedAt(),
+                            ticket.getUpdatedAt()
+                    )
+            );
+        }
+
+        return responses;
     }
 
     public Long create(CreateTicketRequest request) {
@@ -81,5 +116,49 @@ public class TicketService {
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(BAD_REQUEST, "不支持的工单状态：" + status);
         }
+    }
+
+    /**
+     * 归一化关键词，空白字符串不参与查询。
+     */
+    private String normalizeKeyword(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
+        }
+        return keyword.trim();
+    }
+
+    /**
+     * 校验并归一化工单状态，避免 Agent 工具传入不受支持的状态值。
+     */
+    private String normalizeStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        return parseStatus(status.trim()).name();
+    }
+
+    /**
+     * 校验并归一化工单优先级，当前允许本项目已使用和预留的优先级枚举。
+     */
+    private String normalizePriority(String priority) {
+        if (priority == null || priority.isBlank()) {
+            return null;
+        }
+        String normalized = priority.trim().toUpperCase(Locale.ROOT);
+        if (!SUPPORTED_PRIORITIES.contains(normalized)) {
+            throw new ResponseStatusException(BAD_REQUEST, "不支持的工单优先级：" + priority);
+        }
+        return normalized;
+    }
+
+    /**
+     * 归一化查询数量上限，防止工具一次性拉取过多工单。
+     */
+    private int normalizeLimit(Integer limit) {
+        if (limit == null || limit <= 0) {
+            return DEFAULT_SEARCH_LIMIT;
+        }
+        return Math.min(limit, MAX_SEARCH_LIMIT);
     }
 }

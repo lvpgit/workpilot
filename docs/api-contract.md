@@ -330,6 +330,46 @@ RESOLVED -> CLOSED / IN_PROGRESS
 CLOSED -> 不可再流转
 ```
 
+### 内部 Agent 工具接口
+
+`GET /api/internal/agent-tools/tickets/search`
+
+供 ai-service 的 `search_tickets` 工具调用，不直接提供给前端。该接口使用内部共享 token 鉴权：
+
+```http
+X-Internal-Agent-Token: dev-agent-tool-token
+```
+
+查询参数：
+
+```text
+keyword: 可选，匹配工单标题或描述
+status: 可选，OPEN / IN_PROGRESS / RESOLVED / CLOSED
+priority: 可选，LOW / MEDIUM / HIGH / URGENT
+limit: 可选，默认 10，最大 50
+```
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1,
+      "title": "支付失败",
+      "description": "支付网关超时",
+      "priority": "HIGH",
+      "status": "OPEN",
+      "assignee": null,
+      "createdAt": "2026-06-06T19:30:00",
+      "updatedAt": "2026-06-06T19:30:00"
+    }
+  ],
+  "message": "ok"
+}
+```
+
 ### 知识库
 
 `GET /api/knowledge/documents`

@@ -29,6 +29,8 @@ mybatis:
 
 workpilot:
   ai-service-base-url: ${AI_SERVICE_BASE_URL:http://localhost:8001}
+  agent-tool:
+    internal-token: ${AGENT_TOOL_INTERNAL_TOKEN:dev-agent-tool-token}
   agent-run-event:
     max-buffered-events: ${AGENT_RUN_EVENT_MAX_BUFFERED_EVENTS:1000}
   minio:

@@ -20,6 +20,37 @@ public interface TicketMapper {
             """)
     List<TicketResponse> findAll();
 
+    /**
+     * 按 Agent 工具传入的过滤条件搜索工单，使用参数化 SQL 避免拼接查询条件。
+     */
+    @Select("""
+            <script>
+            SELECT id, title, description, priority, status, assignee, created_at, updated_at
+            FROM tickets
+            WHERE 1 = 1
+            <if test="keyword != null and keyword != ''">
+              AND (
+                title LIKE CONCAT('%', #{keyword}, '%')
+                OR description LIKE CONCAT('%', #{keyword}, '%')
+              )
+            </if>
+            <if test="status != null and status != ''">
+              AND status = #{status}
+            </if>
+            <if test="priority != null and priority != ''">
+              AND priority = #{priority}
+            </if>
+            ORDER BY id DESC
+            LIMIT #{limit}
+            </script>
+            """)
+    List<Ticket> search(
+            @Param("keyword") String keyword,
+            @Param("status") String status,
+            @Param("priority") String priority,
+            @Param("limit") int limit
+    );
+
     @Insert("""
             INSERT INTO tickets(title, description, priority, status)
             VALUES(#{title}, #{description}, #{priority}, 'OPEN')

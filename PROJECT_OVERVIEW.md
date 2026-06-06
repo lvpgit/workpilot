@@ -20,8 +20,8 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示和历史回答转工单。
-后续重点是 Agent 工具能力扩展，优先实现只读工单查询工具 `search_tickets`；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
+当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单和只读工单查询工具 `search_tickets`。
+后续重点是继续扩展 Agent 只读业务工具，优先考虑工单详情查询和知识文档查询；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
 
 ### 知识库
 
@@ -252,6 +252,11 @@ infra/mysql/init/001_schema.sql
 - Phase 7.6 已完成会话标题自动填充：Agent run 创建后会用用户首个问题补齐空标题，运行结束后前端刷新会话列表并展示可读标题
 - Phase 7.7 已完成历史回答转工单：历史 run 建议人工介入时，前端可以基于历史问题和回答创建真实工单
 - `AgentRunEventHub` 已增加单 run 最大缓存事件数配置，当前不继续扩展 EventHub 边界，后续重点回到功能增强
+- Phase 8.1 已完成只读工单查询工具 `search_tickets`：
+  - backend 新增内部 Agent 工具接口 `GET /api/internal/agent-tools/tickets/search`，使用 `X-Internal-Agent-Token` 鉴权
+  - `TicketService.search(...)` 支持 `keyword`、`status`、`priority`、`limit`，并做状态、优先级和 limit 归一化
+  - ai-service `search_tickets` 工具通过 backend 内部接口查询工单，不再直接连接 MySQL
+  - `search_tickets` 已注册到 `AGENT_TOOLS`，可被 LLM `bind_tools(...)` 发现和调用
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
@@ -297,10 +302,9 @@ infra/mysql/init/001_schema.sql
 
 ### 1. Agent 工具能力扩展
 
-- 优先实现只读工单查询工具 `search_tickets`。
-- 工具入参建议先支持 `keyword`、`status`、`priority`、`limit`，输出工单 ID、标题、状态、优先级、创建时间和摘要。
-- ai-service 通过工具调用查询 backend 业务接口或专用内部接口，让 Agent 能回答“最近有哪些高优先级工单”“某类问题是否已经建过工单”等问题。
-- 第一版只做查询，不修改业务状态，不触发写操作。
+- `search_tickets` 已完成第一版：只读查询，不修改业务状态，不触发写操作。
+- 下一步优先考虑工单详情查询工具，让 Agent 可以基于指定工单 ID 查询更完整的上下文。
+- 继续增加知识文档查询等只读业务工具，让 Agent 能通过工具补充业务数据，而不是只依赖 RAG 片段。
 
 ### 2. 后续业务工具
 

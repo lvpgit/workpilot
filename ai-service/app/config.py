@@ -28,7 +28,17 @@ class Config(BaseSettings):
 
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "workpilot_knowledge_chunks_v2"
-    
+
+    backend_base_url: str = "http://localhost:8080/api"
+    backend_request_timeout_seconds: int = Field(default=10, ge=1)
+    agent_tool_internal_token: str = "dev-agent-tool-token"
+
+    db_name: str = "workpilot"
+    db_host: str = "localhost"
+    db_port: int = 3306
+    db_user: str = "lvpin"
+    db_password: str = "123456"
+
     rag_top_k: int = 5
     rag_score_threshold: float = 0.65
     rag_rerank_enabled: bool = True

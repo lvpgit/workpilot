@@ -1,0 +1,53 @@
+package com.workpilot.module.agent;
+
+import com.workpilot.controller.InternalAgentToolController;
+import com.workpilot.pojo.vo.TicketResponse;
+import com.workpilot.service.impl.TicketService;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** InternalAgentToolController 单元测试：验证内部 token 鉴权和只读工单查询参数传递。 */
+class InternalAgentToolControllerTest {
+    private final TicketService ticketService = mock(TicketService.class);
+    private final InternalAgentToolController controller = new InternalAgentToolController(
+            ticketService,
+            "token-1"
+    );
+
+    @Test
+    void searchTicketsRequiresInternalToken() {
+        assertThatThrownBy(() -> controller.searchTickets("wrong", "支付", "OPEN", "HIGH", 5))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("内部 Agent 工具 token 无效");
+    }
+
+    @Test
+    void searchTicketsReturnsServiceResult() {
+        TicketResponse ticket = new TicketResponse(
+                1L,
+                "支付失败",
+                "支付网关超时",
+                "HIGH",
+                "OPEN",
+                null,
+                LocalDateTime.now(),
+                LocalDateTime.now()
+        );
+        when(ticketService.search("支付", "OPEN", "HIGH", 5)).thenReturn(List.of(ticket));
+
+        List<TicketResponse> result = controller.searchTickets("token-1", "支付", "OPEN", "HIGH", 5).data();
+
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().title()).isEqualTo("支付失败");
+        verify(ticketService).search("支付", "OPEN", "HIGH", 5);
+    }
+}

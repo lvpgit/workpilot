@@ -248,6 +248,12 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 会话标题已支持自动填充：空标题会在运行后使用用户首个问题生成可读标题。
   - 历史 run 建议人工介入时，前端可以基于历史问题和回答创建真实工单。
   - `AgentRunEventHub` 已增加单 run 最大缓存事件数配置；EventHub 边界暂不继续扩展，当前重点转向功能增强。
+- Phase 8 Agent 只读工具增强：
+  - `search_tickets` 已完成第一版，支持 `keyword`、`status`、`priority`、`limit` 查询工单。
+  - backend 已新增内部接口 `GET /api/internal/agent-tools/tickets/search`，通过 `X-Internal-Agent-Token` 鉴权。
+  - ai-service `search_tickets` 工具已改为调用 backend 内部接口，不再直接连接 MySQL。
+  - `search_tickets` 已注册到 `AGENT_TOOLS`，LLM 可以通过 `bind_tools(...)` 看到该工具。
+  - 工具调用失败时会返回结构化错误，避免整个 Agent 直接进入通用 fallback。
 
 ## 重要入口
 
@@ -348,7 +354,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：Phase 8 Agent 工具能力扩展，优先实现只读工单查询工具 `search_tickets`。
+下一步建议做：继续 Phase 8 Agent 工具能力扩展，优先考虑工单详情查询和知识文档查询等只读工具。
 
 当前完成情况：
 
@@ -358,14 +364,14 @@ npm run build
 4. 会话标题自动填充已完成，运行后可显示更可读的会话标题。
 5. 历史回答转工单已完成，建议人工介入的历史 run 可以创建真实工单。
 6. `AgentRunEventHub` 已增加单 run 最大缓存事件数配置；更深的断线补发、容量治理和生产网关配置先作为后续系统治理项记录。
+7. 只读工单查询工具 `search_tickets` 已接入 backend 内部接口，并已通过 backend 与 ai-service 测试。
 
 建议后续顺序：
 
-1. 定义 `search_tickets` 工具契约：入参先支持 `keyword`、`status`、`priority`、`limit`。
-2. 检查后端现有工单列表接口是否满足过滤需求；如果不足，补一个只读查询接口或 service 方法。
-3. 在 ai-service 增加调用 backend 的只读工具封装，并加入现有工具白名单执行器。
-4. 让 Agent 能通过工具回答“最近有哪些高优先级工单”“某类问题是否已经建过工单”等问题。
-5. 完成后再规划下一批只读工具，例如工单详情、知识文档查询；写操作工具放到权限、审计、幂等和人工确认节点明确后再做。
+1. 做一次真实联调：在前端询问“最近有哪些高优先级工单”，确认 LLM 会触发 `search_tickets`。
+2. 增加工单详情查询工具，让 Agent 可以按工单 ID 查询更完整的描述、状态和处理信息。
+3. 增加知识文档查询等只读业务工具，继续扩展 Agent 可访问的业务数据范围。
+4. 写操作工具暂缓，等权限、审计、幂等和人工确认节点明确后再做。
 
 暂缓项：
 
@@ -379,7 +385,7 @@ npm run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md 和 docs/roadmap.md，然后规划或实现 Phase 8 只读工单查询工具 search_tickets。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md 和 docs/roadmap.md，然后继续规划 Phase 8 Agent 只读业务工具扩展。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。
@@ -529,4 +535,4 @@ npm run build
 1. 阶段 6.5 并发治理主线已完成并通过真实多标签页联调。
 2. Phase 7 Agent 实时执行过程、SSE 流式输出、历史会话展示、会话标题自动填充和历史回答转工单均已完成。
 3. 已新增 `docs/realtime-protocols.md`，用于记录 Polling、SSE、WebSocket、fetch stream 的概念、区别和适用场景；后续协议相关知识可以继续追加到该文档。
-4. 当前进入 Phase 8 Agent 工具能力扩展，优先实现只读工单查询工具 `search_tickets`。
+4. 当前进入 Phase 8 Agent 工具能力扩展；`search_tickets` 已完成，下一步继续扩展工单详情查询和知识文档查询等只读工具。

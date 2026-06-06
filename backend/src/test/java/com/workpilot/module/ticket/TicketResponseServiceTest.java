@@ -14,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -59,6 +60,23 @@ class TicketResponseServiceTest {
         assertThatThrownBy(() -> ticketService.updateStatus(1L, new UpdateTicketStatusRequest("RESOLVED")))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("不能从 OPEN 流转到 RESOLVED");
+    }
+
+    @Test
+    void searchNormalizesFiltersAndClampsLimit() {
+        when(ticketMapper.search("支付", "RESOLVED", "HIGH", 50)).thenReturn(List.of(ticket("RESOLVED")));
+
+        List<TicketResponse> result = ticketService.search(" 支付 ", "resolved", "high", 100);
+
+        assertThat(result).hasSize(1);
+        verify(ticketMapper).search("支付", "RESOLVED", "HIGH", 50);
+    }
+
+    @Test
+    void searchRejectsUnsupportedPriority() {
+        assertThatThrownBy(() -> ticketService.search(null, null, "P0", 10))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("不支持的工单优先级");
     }
 
     private TicketResponse ticket(String status) {
