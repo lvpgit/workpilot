@@ -446,6 +446,95 @@ button:disabled {
   white-space: nowrap;
 }
 
+.history-list {
+  display: grid;
+  gap: 12px;
+}
+
+.history-card {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #dbe6f3;
+  border-radius: 8px;
+  background: #fbfdff;
+  padding: 12px;
+}
+
+.history-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.history-message {
+  display: grid;
+  gap: 4px;
+}
+
+.history-message strong {
+  color: #1f2937;
+  font-size: 13px;
+}
+
+.history-message p {
+  color: #475569;
+  line-height: 1.7;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.history-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-flags span {
+  border-radius: 999px;
+  background: #edf5ff;
+  color: #1d4f91;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 9px;
+}
+
+.history-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.history-actions button {
+  min-height: 32px;
+}
+
+.history-details {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 8px;
+}
+
+.history-details summary {
+  color: #24446f;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.history-steps {
+  margin-top: 8px;
+}
+
+.history-citation-list {
+  margin-top: 8px;
+}
+
+.history-citation-card {
+  background: #ffffff;
+  padding: 10px;
+}
+
 .section-title {
   display: flex;
   align-items: center;

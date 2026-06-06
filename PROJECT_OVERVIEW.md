@@ -20,8 +20,8 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件和最终回答流式输出。
-后续重点是 SSE 断线补发、生产级网关配置、容量治理、受控写操作工具和执行轨迹落库。
+当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示和历史回答转工单。
+后续重点是 Agent 工具能力扩展，优先实现只读工单查询工具 `search_tickets`；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
 
 ### 知识库
 
@@ -248,6 +248,10 @@ infra/mysql/init/001_schema.sql
 - Phase 7.2 已接入 SSE events 接口：`GET /api/agent/runs/{runId}/events?token=...` 使用短期 `sseToken` 鉴权，后端通过 `AgentRunEventHub` 转发后台执行事件，推送 `run_status`、`run_started`、`step`、`answer_delta`、`completed`、`failed` 和 `heartbeat`
 - Phase 7.3 已完成前端接入并通过真实验证：Agent 工作台提交消息时调用 `POST /api/agent/runs` 创建 run，拿到 `runId` 和 `sseToken` 后通过 `EventSource` 订阅 events，实时更新运行状态、步骤和回答增量；SSE 断线时通过 `GET /api/agent/runs/{runId}` 轮询恢复终态
 - Phase 7.4 已完成 ai-service / backend / frontend 回答流式输出链路：ai-service `/agent/chat/stream` 使用 LangGraph `stream_mode=["updates","custom"]`，最终回答节点内部调用 LangChain ChatModel `stream(...)` 并写出 `answer_delta`；backend `AgentClient.streamChat(...)` 代理事件；frontend 监听 `answer_delta` 并用缓冲层平滑渲染
+- Phase 7.5 已完成历史会话展示：后端提供 `GET /api/agent/conversations/{conversationId}/runs?limit=50`，前端按会话展示历史问题、回答、状态、步骤、引用和异常信息
+- Phase 7.6 已完成会话标题自动填充：Agent run 创建后会用用户首个问题补齐空标题，运行结束后前端刷新会话列表并展示可读标题
+- Phase 7.7 已完成历史回答转工单：历史 run 建议人工介入时，前端可以基于历史问题和回答创建真实工单
+- `AgentRunEventHub` 已增加单 run 最大缓存事件数配置，当前不继续扩展 EventHub 边界，后续重点回到功能增强
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
@@ -291,34 +295,25 @@ infra/mysql/init/001_schema.sql
 
 ## 下一步计划
 
-### 1. Agent 实时执行过程与流式输出
+### 1. Agent 工具能力扩展
 
-- 基于 `docs/realtime-protocols.md` 的 SSE 方案已完成：创建 run、订阅 events、状态兜底查询。
-- `docs/api-contract.md` 已补充 `POST /api/agent/runs`、`GET /api/agent/runs/{runId}/events`、
-  `GET /api/agent/runs/{runId}` 的 Phase 7 计划契约。
-- `agent_runs` 已扩展为异步任务表底座，支持保存状态、最终结果、步骤、引用、错误信息、SSE token 和运行时间；
-  `AgentRunMapper`、提交/状态响应模型、`AgentRunService`、`AgentRunController` 和后台任务执行器已准备好。
-- SSE events 接口已接入，前端已完成订阅和展示：提交 run 后用返回的 `sseToken` 创建 `EventSource`，监听事件并更新步骤列表、状态和回答增量。
-- 已实现执行过程事件：`run_status`、`run_started`、`step`、`completed`、`failed`、`heartbeat`，前端可实时展示 Agent 正在做什么。
-- 已实现回答流式输出：从 ai-service / LangGraph / LangChain streaming 获取 chunk，通过 `answer_delta` 推给前端。
-- 前端已增加回答缓冲渲染层，避免后端 chunk 不均匀导致的“整段跳出”。
-- 已完成端到端前端验证：运行状态可以变化，步骤可以增量展示，最终回答可以流式输出。
-- SSE 鉴权当前采用短期 `sseToken`，因为原生 `EventSource` 不方便携带 `X-Session-Id` header。
-- 保留同一会话运行锁，确保实时化后仍不会并发写同一个 LangGraph checkpoint。
+- 优先实现只读工单查询工具 `search_tickets`。
+- 工具入参建议先支持 `keyword`、`status`、`priority`、`limit`，输出工单 ID、标题、状态、优先级、创建时间和摘要。
+- ai-service 通过工具调用查询 backend 业务接口或专用内部接口，让 Agent 能回答“最近有哪些高优先级工单”“某类问题是否已经建过工单”等问题。
+- 第一版只做查询，不修改业务状态，不触发写操作。
 
-### 2. 剩余风险和容量治理
+### 2. 后续业务工具
 
-- 记录并后续实现全局 Agent 并发上限、单用户并发上限和排队策略。
+- 增加工单详情、知识文档查询等只读业务工具。
+- 需要写操作时，再补权限校验、审计、幂等、人工确认节点和失败补偿。
+- 工具结果应进入 Agent steps 或后续执行轨迹，便于前端解释“Agent 查了什么、为什么这么回答”。
+
+### 3. 后续系统治理
+
+- SSE token 刷新、`Last-Event-ID` 断线补发、生产网关配置和 heartbeat 策略。
+- 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。
 - 长耗时文档解析、embedding、Qdrant 批量索引后续可独立异步化；Redis checkpoint 读写、普通 Qdrant 查询和小文件上传暂不需要单独异步化。
-- 生产级认证后续从 MVP `X-Session-Id` 升级为更安全的 Cookie/JWT 方案。
-- 部署 SSE 时需要补充 Nginx/网关流式响应配置、heartbeat 和断线恢复策略。
-
-### 3. 后续能力增强
-
 - 扩充 RAG 离线评估集，并评估专用 rerank、metadata filter、混合检索和 context compression。
-- 根据业务需要增加联网搜索、工单查询等只读工具。
-- 为写操作工具增加权限、审计、幂等和人工确认节点。
-- 完善 Agent 执行轨迹落库，用于审计、回放和前端历史展示。
 
 ## 本地启动顺序
 

@@ -66,6 +66,33 @@ X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 查询当前登录用户的 ACTIVE Agent 会话列表，不会返回其他用户的会话，也不会暴露 `ownerUsername`。
 
+`GET /api/agent/conversations/{conversationId}/runs?limit=50`
+
+查询当前登录用户在指定 Agent 会话下的历史 run 记录。后端会先校验会话归属，只返回当前用户自己的
+`agent_runs`。`limit` 可选，默认 50，服务端会限制最大值。返回结果按创建时间正序排列，前端可以直接渲染为历史对话。
+
+返回：
+
+```json
+[
+  {
+    "runId": 123,
+    "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+    "userMessage": "订单支付失败率升高，帮我排查",
+    "status": "COMPLETED",
+    "answer": "支付失败率升高可能与网关超时、风控拦截或下游渠道异常有关...",
+    "steps": ["识别用户意图", "检索知识库", "生成回答"],
+    "citations": ["knowledge://document/1/chunk/10?score=0.9100"],
+    "ticketSuggested": true,
+    "errorMessage": null,
+    "createdAt": "2026-06-06T15:00:00",
+    "startedAt": "2026-06-06T15:00:01",
+    "finishedAt": "2026-06-06T15:00:08",
+    "updatedAt": "2026-06-06T15:00:08"
+  }
+]
+```
+
 `DELETE /api/agent/conversations/{conversationId}`
 
 删除当前登录用户的 Agent 会话。后端会先校验会话归属，再将业务会话软删除，并调用 ai-service 清理对应
@@ -87,8 +114,7 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
 `POST /api/agent/chat`
 
-同步 Agent 对话接口。该接口当前仍保留，但 Phase 7 实时执行过程会新增异步 run + SSE 接口，
-前端后续会优先切换到异步接口。
+同步 Agent 对话接口。该接口当前仍保留，用于兼容和调试；前端主聊天入口已切换为异步 run + SSE 接口。
 
 ```json
 {
@@ -136,7 +162,7 @@ knowledge://document/1/chunk/10 score=0.9100
 
 以下接口为 Phase 7 Agent 实时执行过程协议。当前已接入 `POST /api/agent/runs`、
 `GET /api/agent/runs/{runId}` 和 `GET /api/agent/runs/{runId}/events?token=...`，
-并已接入后台执行器。
+并已接入后台执行器、ai-service 流式代理和前端流式展示。
 
 `POST /api/agent/runs`
 
@@ -146,6 +172,7 @@ knowledge://document/1/chunk/10 score=0.9100
 
 后台任务会将 run 状态推进为 `RUNNING -> COMPLETED / FAILED`。成功时保存最终 answer、steps、
 citations 和 ticketSuggested；失败时保存 errorMessage。成功和失败都会释放当前会话运行锁。
+如果会话标题仍为空，后端会使用本次用户问题生成一个较短的可读标题，供会话列表展示。
 
 请求：
 

@@ -99,11 +99,12 @@ npm run build
 - LangGraph Agent、工具调用、RAG 路由、query rewrite 和 rerank
 - 基于 `conversation_id -> thread_id` 的短期多轮记忆、上下文窗口裁剪和较早消息摘要
 - 可配置 Redis checkpointer、7 天 TTL、读取续期和跨服务重启恢复
-- Agent 异步 run、SSE 执行事件和最终回答流式输出
+- Agent 异步 run、SSE 执行事件、最终回答流式输出和会话历史展示
+- Agent 会话标题自动填充、历史 run 详情展示和历史回答一键创建工单
 - 工单创建与状态流转
 - 前端工作台、知识库、工单和审计日志页面
 
-当前下一步：完善 SSE 断线恢复、事件清理、容量治理和生产网关配置。
+当前下一步：进入 Agent 工具能力扩展，优先实现只读工单查询工具 `search_tickets`。
 
 ## 关键文档
 

@@ -76,7 +76,9 @@ public class AgentRunService {
         this.agentRunSseTaskExecutor = agentRunSseTaskExecutor;
     }
 
-    /** 创建 PENDING 状态的 Agent 异步运行任务，并返回后续 SSE 订阅所需的 token。 */
+    /**
+     * 创建 PENDING 状态的 Agent 异步运行任务，并返回后续 SSE 订阅所需的 token。
+     */
     public AgentRunSubmitResponse submitRun(AgentChatRequest request, String currentUsername) {
         // 检查会话状态，确保会话存在且属于当前用户
         AgentConversation conversation = conversationService.requireOwnedActiveConversation(
@@ -96,6 +98,11 @@ public class AgentRunService {
                 .build();
         try {
             agentRunMapper.insertPending(run);
+            conversationService.fillConversationTitleIfBlank(
+                    run.getConversationId(),
+                    run.getOwnerUsername(),
+                    run.getUserMessage()
+            );
         } catch (RuntimeException error) {
             conversationService.releaseRunLock(runLock);
             throw error;
@@ -123,7 +130,9 @@ public class AgentRunService {
         );
     }
 
-    /** 查询当前用户拥有的 Agent 异步运行任务状态。 */
+    /**
+     * 查询当前用户拥有的 Agent 异步运行任务状态。
+     */
     public AgentRunStatusResponse getRunStatus(Long runId, String currentUsername) {
         AgentRun run = agentRunMapper.findOwnedById(runId, requireUsername(currentUsername));
         if (run == null) {
@@ -132,7 +141,9 @@ public class AgentRunService {
         return toStatusResponse(run);
     }
 
-    /** 创建 Agent run 的 SSE 订阅连接，并按状态变化向前端推送事件。 */
+    /**
+     * 创建 Agent run 的 SSE 订阅连接，并按状态变化向前端推送事件。
+     */
     public SseEmitter openRunEvents(Long runId, String token) {
         AgentRun initialRun = requireRunBySseToken(runId, token);
         if (STATUS_COMPLETED.equals(initialRun.getStatus()) || STATUS_FAILED.equals(initialRun.getStatus())) {
@@ -141,7 +152,9 @@ public class AgentRunService {
         return agentRunEventHub.open(initialRun.getId(), SSE_TIMEOUT_MILLIS);
     }
 
-    /** 在后台执行 Agent run，负责推进状态、保存最终结果并释放会话运行锁。 */
+    /**
+     * 在后台执行 Agent run，负责推进状态、保存最终结果并释放会话运行锁。
+     */
     private void executeRun(Long runId, String ownerUsername, AgentRunLock runLock) {
         try {
             agentRunMapper.markRunning(runId, ownerUsername);
@@ -231,7 +244,7 @@ public class AgentRunService {
                     "Agent 运行记录",
                     String.valueOf(runId),
                     "Agent 异步运行任务完成，会话 ID：%s".formatted(run.getConversationId())
-                );
+            );
         } catch (RuntimeException error) {
             String errorMessage = markRunFailed(runId, ownerUsername, error);
             agentRunEventHub.complete(runId, "failed", failedStatus(runId, runLock.conversationId(), errorMessage));
@@ -240,7 +253,9 @@ public class AgentRunService {
         }
     }
 
-    /** 将 Agent run 标记为失败，并记录可读错误信息。 */
+    /**
+     * 将 Agent run 标记为失败，并记录可读错误信息。
+     */
     private String markRunFailed(Long runId, String ownerUsername, RuntimeException error) {
         String message = error.getMessage();
         if (message == null || message.isBlank()) {
@@ -256,7 +271,9 @@ public class AgentRunService {
         return message;
     }
 
-    /** 为已经结束的 run 创建一次性 SSE 响应，供页面刷新或断线后重新订阅时获取终态。 */
+    /**
+     * 为已经结束的 run 创建一次性 SSE 响应，供页面刷新或断线后重新订阅时获取终态。
+     */
     private SseEmitter completedRunEmitter(AgentRun run) {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
         agentRunSseTaskExecutor.execute(() -> {
@@ -272,7 +289,9 @@ public class AgentRunService {
         return emitter;
     }
 
-    /** 校验 SSE token 并返回对应 run；token 不存在或过期时拒绝订阅。 */
+    /**
+     * 校验 SSE token 并返回对应 run；token 不存在或过期时拒绝订阅。
+     */
     private AgentRun requireRunBySseToken(Long runId, String token) {
         if (token == null || token.isBlank()) {
             throw new ResponseStatusException(UNAUTHORIZED, "SSE 订阅 token 不能为空");
@@ -284,7 +303,9 @@ public class AgentRunService {
         return run;
     }
 
-    /** 按 runId 和 SSE token 读取 run；连接建立后复用该查询获取最新状态。 */
+    /**
+     * 按 runId 和 SSE token 读取 run；连接建立后复用该查询获取最新状态。
+     */
     private AgentRun loadRunBySseToken(Long runId, String token) {
         AgentRun run = agentRunMapper.findBySseToken(runId, token);
         if (run == null) {
@@ -293,7 +314,9 @@ public class AgentRunService {
         return run;
     }
 
-    /** 向 SSE 连接写入一个具名事件。 */
+    /**
+     * 向 SSE 连接写入一个具名事件。
+     */
     private void sendEvent(SseEmitter emitter, long eventId, String eventName, Object payload) throws IOException {
         emitter.send(SseEmitter.event()
                 .id(String.valueOf(eventId))
@@ -301,7 +324,9 @@ public class AgentRunService {
                 .data(payload));
     }
 
-    /** 构建 run 状态事件载荷，供 run_status、run_started 和 heartbeat 复用。 */
+    /**
+     * 构建 run 状态事件载荷，供 run_status、run_started 和 heartbeat 复用。
+     */
     private Map<String, Object> runStatusPayload(AgentRunStatusResponse status) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("runId", status.runId());
@@ -311,7 +336,9 @@ public class AgentRunService {
         return payload;
     }
 
-    /** 构建单条执行步骤事件载荷。 */
+    /**
+     * 构建单条执行步骤事件载荷。
+     */
     private Map<String, Object> stepPayload(Long runId, int stepIndex, String message) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("runId", runId);
@@ -320,7 +347,9 @@ public class AgentRunService {
         return payload;
     }
 
-    /** 构建回答文本增量事件载荷。 */
+    /**
+     * 构建回答文本增量事件载荷。
+     */
     private Map<String, Object> answerDeltaPayload(Long runId, String conversationId, String delta) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("runId", runId);
@@ -329,7 +358,9 @@ public class AgentRunService {
         return payload;
     }
 
-    /** 构建 Agent 成功完成后的前端状态响应。 */
+    /**
+     * 构建 Agent 成功完成后的前端状态响应。
+     */
     private AgentRunStatusResponse completedStatus(
             AgentRun run,
             String answer,
@@ -353,7 +384,9 @@ public class AgentRunService {
         );
     }
 
-    /** 构建 Agent 失败后的前端状态响应。 */
+    /**
+     * 构建 Agent 失败后的前端状态响应。
+     */
     private AgentRunStatusResponse failedStatus(Long runId, String conversationId, String errorMessage) {
         return new AgentRunStatusResponse(
                 runId,
@@ -371,7 +404,9 @@ public class AgentRunService {
         );
     }
 
-    /** 将字符串列表序列化为 JSON，供 agent_runs 持久化 steps 和 citations。 */
+    /**
+     * 将字符串列表序列化为 JSON，供 agent_runs 持久化 steps 和 citations。
+     */
     private String toJson(List<String> values) {
         try {
             return objectMapper.writeValueAsString(values == null ? List.of() : values);
@@ -380,7 +415,9 @@ public class AgentRunService {
         }
     }
 
-    /** 将 agent_runs 记录转换为前端状态响应。 */
+    /**
+     * 将 agent_runs 记录转换为前端状态响应。
+     */
     private AgentRunStatusResponse toStatusResponse(AgentRun run) {
         return new AgentRunStatusResponse(
                 run.getId(),
@@ -398,7 +435,9 @@ public class AgentRunService {
         );
     }
 
-    /** 将 JSON 字符串解析为字符串列表；空值返回空列表，解析失败时记录日志并返回空列表。 */
+    /**
+     * 将 JSON 字符串解析为字符串列表；空值返回空列表，解析失败时记录日志并返回空列表。
+     */
     private List<String> parseStringList(String rawJson, Long runId, String fieldName) {
         if (rawJson == null || rawJson.isBlank()) {
             return List.of();
@@ -411,12 +450,16 @@ public class AgentRunService {
         }
     }
 
-    /** 生成短期 SSE 订阅 token。 */
+    /**
+     * 生成短期 SSE 订阅 token。
+     */
     private String createSseToken() {
         return UUID.randomUUID().toString().replace("-", "");
     }
 
-    /** 校验并规范化当前用户名。 */
+    /**
+     * 校验并规范化当前用户名。
+     */
     private String requireUsername(String currentUsername) {
         if (currentUsername == null || currentUsername.isBlank()) {
             throw new IllegalArgumentException("当前用户不能为空");
@@ -429,29 +472,39 @@ public class AgentRunService {
         private final StringBuilder answer = new StringBuilder();
         private AgentStreamCompletedEvent completedEvent;
 
-        /** 返回已收到的流式步骤列表。 */
+        /**
+         * 返回已收到的流式步骤列表。
+         */
         List<String> steps() {
             return steps;
         }
 
-        /** 返回已拼接的回答增量。 */
+        /**
+         * 返回已拼接的回答增量。
+         */
         StringBuilder answer() {
             return answer;
         }
 
-        /** 读取 ai-service completed 终态事件。 */
+        /**
+         * 读取 ai-service completed 终态事件。
+         */
         AgentStreamCompletedEvent completedEvent() {
             return completedEvent;
         }
 
-        /** 保存 ai-service completed 终态事件。 */
+        /**
+         * 保存 ai-service completed 终态事件。
+         */
         void completedEvent(AgentStreamCompletedEvent completedEvent) {
             this.completedEvent = completedEvent;
         }
     }
 
     private static class AgentStreamFailedException extends RuntimeException {
-        /** 创建 ai-service failed 事件对应的运行异常。 */
+        /**
+         * 创建 ai-service failed 事件对应的运行异常。
+         */
         AgentStreamFailedException(String message) {
             super(message);
         }

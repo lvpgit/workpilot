@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-06-05
+更新时间：2026-06-06
 
 ## 当前项目位置
 
@@ -242,6 +242,12 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 当前没有直接使用全局 `stream_mode="messages"` 透传 LLM chunk，避免检索路由、追问改写、摘要、rerank 等内部结构化输出被推给前端或触发 Pydantic serializer warning。
   - 前端已监听 `answer_delta` 并增加回答缓冲渲染层，将不均匀到达的 chunk 平滑显示。
   - 用户已完成真实前端验证：状态变化、步骤展示、最终回答流式输出均有效。
+- Phase 7 历史会话与前端体验增强：
+  - `GET /api/agent/conversations/{conversationId}/runs?limit=50` 已用于查询指定会话历史 run。
+  - 前端已展示历史问题、回答、状态、步骤、引用和异常信息。
+  - 会话标题已支持自动填充：空标题会在运行后使用用户首个问题生成可读标题。
+  - 历史 run 建议人工介入时，前端可以基于历史问题和回答创建真实工单。
+  - `AgentRunEventHub` 已增加单 run 最大缓存事件数配置；EventHub 边界暂不继续扩展，当前重点转向功能增强。
 
 ## 重要入口
 
@@ -342,44 +348,38 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：Phase 7 流式链路稳定性和生产化边界。
-
-目标：
-
-```text
-用户点击运行 Agent
--> 后端创建 run 并校验会话归属
--> 同一会话运行锁继续保护 checkpoint 写入
--> 前端通过 SSE 实时看到 Agent 执行过程
--> 前端通过 answer_delta 实时看到最终回答流式输出
--> run 完成后仍以 completed / agent_runs 完整结果保证最终一致性
-```
+下一步建议做：Phase 8 Agent 工具能力扩展，优先实现只读工单查询工具 `search_tickets`。
 
 当前完成情况：
 
-1. 异步 run 主入口已完成：`POST /api/agent/runs` 创建 `PENDING` run，返回 `runId` 和 `sseToken`。
-2. 后台任务执行器已完成：提交 run 时先抢占运行锁，再调用 ai-service，并把状态推进为 `RUNNING -> COMPLETED / FAILED`。
-3. SSE events 接口已完成：`GET /api/agent/runs/{runId}/events?token=...` 使用短期 token 订阅事件。
-4. 后端事件桥接已完成：`AgentRunEventHub` 将后台执行器产生的事件推给当前 SSE 连接，并缓存少量近期事件。
-5. ai-service 流式接口已完成：`/agent/chat/stream` 输出 `step`、`answer_delta`、`completed`、`failed` 等 SSE 事件。
-6. LLM 回答流式已完成：`call_llm_node` 在流式运行时调用 `llm_with_tools.stream(...)`，并通过 `custom` 写出 `answer_delta`。
-7. 前端流式展示已完成：`EventSource` 监听 `answer_delta`，前端缓冲层平滑渲染回答。
-8. 已完成真实前端验证：运行状态、步骤变化和回答流式输出均有效。
+1. Phase 7 异步 run、SSE events、后台任务执行器、ai-service `/agent/chat/stream`、`answer_delta` 和前端平滑流式展示均已完成。
+2. 同一会话运行锁仍保护 LangGraph checkpoint 写入，避免并发 run 写同一个 `thread_id`。
+3. 会话历史展示已完成，前端可以查看历史问题、回答、步骤、引用和异常信息。
+4. 会话标题自动填充已完成，运行后可显示更可读的会话标题。
+5. 历史回答转工单已完成，建议人工介入的历史 run 可以创建真实工单。
+6. `AgentRunEventHub` 已增加单 run 最大缓存事件数配置；更深的断线补发、容量治理和生产网关配置先作为后续系统治理项记录。
 
 建议后续顺序：
 
-1. 补 SSE 稳定性：明确 EventHub 缓存上限、run 完成后事件清理策略、SSE 超时和 heartbeat 行为。
-2. 补断线恢复：评估是否实现 `Last-Event-ID` 事件补发；如果暂不实现，要在前端继续保留 `GET /api/agent/runs/{runId}` 兜底。
-3. 补容量治理：增加全局 Agent 并发上限、单用户并发上限和队列/拒绝策略，避免多用户同时请求压垮 LLM、Qdrant、Redis 或数据库。
-4. 补生产部署配置：记录 Nginx/网关对 SSE 的 `proxy_buffering off`、超时、连接数和心跳配置要求。
-5. 补执行轨迹落库：当前 `answer_delta` 只用于实时展示，后续可以把更细粒度节点事件做审计、回放或历史展示。
+1. 定义 `search_tickets` 工具契约：入参先支持 `keyword`、`status`、`priority`、`limit`。
+2. 检查后端现有工单列表接口是否满足过滤需求；如果不足，补一个只读查询接口或 service 方法。
+3. 在 ai-service 增加调用 backend 的只读工具封装，并加入现有工具白名单执行器。
+4. 让 Agent 能通过工具回答“最近有哪些高优先级工单”“某类问题是否已经建过工单”等问题。
+5. 完成后再规划下一批只读工具，例如工单详情、知识文档查询；写操作工具放到权限、审计、幂等和人工确认节点明确后再做。
+
+暂缓项：
+
+- SSE token 刷新、`Last-Event-ID` 断线补发、生产网关配置和 heartbeat 策略。
+- 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。
+- 长耗时文档解析、embedding、Qdrant 批量索引等任务的独立异步化。
+- 更完整的执行轨迹落库、审计回放和容量监控。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、docs/roadmap.md、docs/realtime-protocols.md 和 docs/langchain-langgraph-streaming.md，然后继续规划 Agent SSE 稳定性、断线恢复和容量治理。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md 和 docs/roadmap.md，然后规划或实现 Phase 8 只读工单查询工具 search_tickets。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。
@@ -524,21 +524,9 @@ npm run build
     `agent_runs.owner_username` 正常写入。
   - 已完成删除会话真实联调：业务会话软删除、ai-service checkpoint 清理、前端自动切换或新建会话均符合预期。
 
-下一步：
+当前接续状态：
 
-1. 阶段 6.5 并发治理已完成服务端接入：
-   - `agent_conversations` 已新增 `running`、`run_lock_token`、`run_lock_expires_at`、`running_started_at` 字段。
-   - 启动时 schema initializer 会为旧表补齐上述字段。
-   - `AgentConversationMapper` 已新增 `acquireRunLock(...)` 和 `releaseRunLock(...)` 原子更新方法。
-   - `AgentConversationService` 已新增运行锁凭证、抢锁和释放锁方法；抢锁失败返回 `409 CONFLICT`。
-   - `AgentService.chat(...)` 已用运行锁包裹 ai-service 调用，成功和异常都会在 `finally` 中释放锁。
-   - 删除运行中的会话会返回 `409 CONFLICT`，避免运行请求继续写入已删除会话的 checkpoint。
-   - 已运行 backend `mvn test`：`Tests run: 43, Failures: 0, Errors: 0, Skipped: 0`，结果为 `BUILD SUCCESS`。
-   - 前端已接入 `409 CONFLICT` 提示，并在 Agent 运行中禁用会话切换、新建和删除。
-   - 已运行 web `npm run build`，结果为构建成功；本地 dev server 首页返回 HTTP 200。
-   - 已完成真实多标签页联调：同一会话同时发起两个 Agent 请求时，第二个请求会被后端运行锁拦截，
-     前端会展示“当前会话正在处理中”提示。
-2. 阶段 6.5 并发治理主线已完成，下一步进入 Phase 7 Agent 实时执行过程与流式输出。
-3. 已新增 `docs/realtime-protocols.md`，用于记录 Polling、SSE、WebSocket、fetch stream 的概念、区别、
-   适用场景，以及 WorkPilot Agent 实时执行过程和流式输出的推荐路线；后续协议相关知识可以继续追加到该文档。
-4. 可选补充一份手工验收清单或端到端脚本，固化阶段六的创建、选择、聊天、删除、checkpoint 清理和并发锁流程。
+1. 阶段 6.5 并发治理主线已完成并通过真实多标签页联调。
+2. Phase 7 Agent 实时执行过程、SSE 流式输出、历史会话展示、会话标题自动填充和历史回答转工单均已完成。
+3. 已新增 `docs/realtime-protocols.md`，用于记录 Polling、SSE、WebSocket、fetch stream 的概念、区别和适用场景；后续协议相关知识可以继续追加到该文档。
+4. 当前进入 Phase 8 Agent 工具能力扩展，优先实现只读工单查询工具 `search_tickets`。

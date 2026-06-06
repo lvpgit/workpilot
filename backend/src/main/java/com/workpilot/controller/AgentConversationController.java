@@ -4,17 +4,13 @@ import com.workpilot.common.ApiResponse;
 import com.workpilot.common.RequireRole;
 import com.workpilot.common.RoleInterceptor;
 import com.workpilot.pojo.vo.AgentConversationResponse;
+import com.workpilot.pojo.vo.AgentRunHistoryResponse;
 import com.workpilot.pojo.vo.AuthSession;
 import com.workpilot.service.impl.AgentConversationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -62,7 +58,25 @@ public class AgentConversationController {
         return ApiResponse.ok(Map.of("deleted", true));
     }
 
-    /** 从权限拦截器写入的 request attribute 中读取当前登录会话。 */
+    /**
+     * 列出当前用户的历史会话记录。
+     */
+    @GetMapping("/{conversationId}/runs")
+    @Operation(summary = "列出当前用户历史会话记录")
+    public ApiResponse<List<AgentRunHistoryResponse>> listHistoryRuns(
+            @PathVariable String conversationId,
+            @RequestParam(defaultValue = "50") int limit,
+            HttpServletRequest request
+    ) {
+        AuthSession session = currentSession(request);
+        return ApiResponse.ok(
+                conversationService.listHistoryRuns(conversationId, session.username(), limit)
+        );
+    }
+
+    /**
+     * 从权限拦截器写入的 request attribute 中读取当前登录会话。
+     */
     private AuthSession currentSession(HttpServletRequest request) {
         Object session = request.getAttribute(RoleInterceptor.CURRENT_SESSION_ATTRIBUTE);
         if (session instanceof AuthSession authSession) {

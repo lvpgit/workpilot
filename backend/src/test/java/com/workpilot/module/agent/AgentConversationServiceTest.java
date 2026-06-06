@@ -1,6 +1,8 @@
 package com.workpilot.module.agent;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.mapper.AgentConversationMapper;
+import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.service.impl.AgentClient;
 import com.workpilot.service.impl.AgentConversationService;
@@ -33,9 +35,14 @@ class AgentConversationServiceTest {
     @Mock
     private AgentClient agentClient;
 
+    @Mock
+    private AgentRunMapper agentRunMapper;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
     @Test
     void createConversationPersistsActiveConversation() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         whenInsertSetsId(11L);
 
         AgentConversation result = service.createConversation(" operator ");
@@ -57,7 +64,7 @@ class AgentConversationServiceTest {
 
     @Test
     void listActiveConversationsDelegatesToMapper() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         List<AgentConversation> conversations = List.of(ownedConversation("conv-1", "operator"));
         when(conversationMapper.findActiveByOwner("operator")).thenReturn(conversations);
 
@@ -66,7 +73,7 @@ class AgentConversationServiceTest {
 
     @Test
     void requireOwnedActiveConversationReturnsConversationWhenOwnerMatches() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         AgentConversation conversation = ownedConversation("conv-1", "operator");
         when(conversationMapper.findByConversationId("conv-1")).thenReturn(conversation);
 
@@ -75,7 +82,7 @@ class AgentConversationServiceTest {
 
     @Test
     void requireOwnedActiveConversationRejectsMissingConversation() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
 
         assertThatThrownBy(() -> service.requireOwnedActiveConversation("conv-404", "operator"))
                 .isInstanceOf(ResponseStatusException.class)
@@ -84,7 +91,7 @@ class AgentConversationServiceTest {
 
     @Test
     void requireOwnedActiveConversationRejectsOtherOwner() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         when(conversationMapper.findByConversationId("conv-1")).thenReturn(ownedConversation("conv-1", "admin"));
 
         assertThatThrownBy(() -> service.requireOwnedActiveConversation("conv-1", "operator"))
@@ -94,7 +101,7 @@ class AgentConversationServiceTest {
 
     @Test
     void touchConversationUpdatesActiveConversation() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         when(conversationMapper.findByConversationId("conv-1")).thenReturn(ownedConversation("conv-1", "operator"));
 
         service.touchConversation("conv-1", "operator");
@@ -104,7 +111,7 @@ class AgentConversationServiceTest {
 
     @Test
     void acquireRunLockReturnsLockWhenMapperUpdatesRow() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         when(conversationMapper.findByConversationId("conv-1")).thenReturn(ownedConversation("conv-1", "operator"));
         when(conversationMapper.acquireRunLock(
                 eq("conv-1"),
@@ -122,7 +129,7 @@ class AgentConversationServiceTest {
 
     @Test
     void acquireRunLockRejectsWhenConversationIsAlreadyRunning() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         when(conversationMapper.findByConversationId("conv-1")).thenReturn(ownedConversation("conv-1", "operator"));
         when(conversationMapper.acquireRunLock(
                 eq("conv-1"),
@@ -138,7 +145,7 @@ class AgentConversationServiceTest {
 
     @Test
     void releaseRunLockDelegatesToMapperWithToken() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         AgentConversationService.AgentRunLock lock = new AgentConversationService.AgentRunLock(
                 "conv-1",
                 "operator",
@@ -153,7 +160,7 @@ class AgentConversationServiceTest {
 
     @Test
     void deleteConversationRejectsActiveRunLock() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         AgentConversation conversation = ownedConversation("conv-1", "operator");
         conversation.setRunning(true);
         conversation.setRunLockExpiresAt(LocalDateTime.now().plusMinutes(5));
@@ -166,7 +173,7 @@ class AgentConversationServiceTest {
 
     @Test
     void deleteConversationMarksConversationDeletedAndAudits() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         when(conversationMapper.findByConversationId("conv-1")).thenReturn(ownedConversation("conv-1", "operator"));
         when(agentClient.deleteCheckpoint("conv-1")).thenReturn(true);
 
@@ -184,7 +191,7 @@ class AgentConversationServiceTest {
 
     @Test
     void deleteConversationDoesNotFailWhenCheckpointCleanupFails() {
-        AgentConversationService service = new AgentConversationService(conversationMapper, auditLogService, agentClient);
+        AgentConversationService service = service();
         when(conversationMapper.findByConversationId("conv-1")).thenReturn(ownedConversation("conv-1", "operator"));
         when(agentClient.deleteCheckpoint("conv-1")).thenReturn(false);
 
@@ -206,6 +213,16 @@ class AgentConversationServiceTest {
             conversation.setId(id);
             return null;
         }).when(conversationMapper).insert(any(AgentConversation.class));
+    }
+
+    private AgentConversationService service() {
+        return new AgentConversationService(
+                conversationMapper,
+                auditLogService,
+                agentClient,
+                agentRunMapper,
+                objectMapper
+        );
     }
 
     private AgentConversation ownedConversation(String conversationId, String ownerUsername) {

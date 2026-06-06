@@ -97,6 +97,22 @@ public interface AgentConversationMapper {
             """)
     int touchActive(@Param("conversationId") String conversationId, @Param("ownerUsername") String ownerUsername);
 
+    /** 首次运行 Agent 时填充会话标题；已有标题时不会覆盖用户已经看到的标题。 */
+    @Update("""
+            UPDATE agent_conversations
+            SET title = #{title},
+                updated_at = CURRENT_TIMESTAMP
+            WHERE conversation_id = #{conversationId}
+              AND owner_username = #{ownerUsername}
+              AND status = 'ACTIVE'
+              AND (title IS NULL OR title = '')
+            """)
+    int fillTitleIfBlank(
+            @Param("conversationId") String conversationId,
+            @Param("ownerUsername") String ownerUsername,
+            @Param("title") String title
+    );
+
     @Update("""
             UPDATE agent_conversations
             SET status = 'DELETED',

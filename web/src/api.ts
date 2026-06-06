@@ -36,6 +36,22 @@ export interface AgentRunAnswerDeltaEvent {
   delta: string
 }
 
+export interface AgentRunHistoryItem {
+  runId: number
+  conversationId: string
+  userMessage: string
+  status: string
+  answer: string | null
+  steps: string[]
+  citations: string[]
+  ticketSuggested: boolean
+  errorMessage: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  updatedAt: string | null
+}
+
 export interface AgentConversation {
   conversationId: string
   title?: string | null
@@ -166,6 +182,10 @@ export function createAgentConversation(): Promise<AgentConversation> {
 
 export function listAgentConversations(): Promise<AgentConversation[]> {
   return request('/agent/conversations')
+}
+
+export function listAgentConversationRuns(conversationId: string, limit = 50): Promise<AgentRunHistoryItem[]> {
+  return request(`/agent/conversations/${encodeURIComponent(conversationId)}/runs?limit=${limit}`)
 }
 
 export function deleteAgentConversation(conversationId: string): Promise<{ deleted: boolean }> {

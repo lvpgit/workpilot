@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   agentRunEventsUrl,
   createAgentConversation,
@@ -7,6 +7,7 @@ import {
   deleteAgentConversation,
   getAgentRunStatus,
   listAuditLogs,
+  listAgentConversationRuns,
   listAgentConversations,
   listDocuments,
   listTickets,
@@ -21,6 +22,7 @@ import {
   type AgentConversation,
   type AgentChatResponse,
   type AgentRunAnswerDeltaEvent,
+  type AgentRunHistoryItem,
   type AgentRunStatusResponse,
   type CurrentUser,
   type KnowledgeDocument,
@@ -40,9 +42,11 @@ const loginForm = ref({
 })
 const message = ref('线上订单支付失败率升高，帮我查一下可能原因')
 const agentResult = ref<AgentChatResponse | null>(null)
+const agentRunHistory = ref<AgentRunHistoryItem[]>([])
 const activeRunId = ref<number | null>(null)
 const agentRunStatus = ref('')
 const createdAgentTicketId = ref<number | null>(null)
+const createdHistoryTicketIds = ref<Record<number, number>>({})
 const tickets = ref<Ticket[]>([])
 const documents = ref<KnowledgeDocument[]>([])
 const auditLogs = ref<AuditLog[]>([])
@@ -66,6 +70,11 @@ let agentAnswerRenderTimer: number | null = null
 const AGENT_ANSWER_RENDER_INTERVAL_MS = 24
 const AGENT_ANSWER_MIN_CHARS_PER_TICK = 1
 const AGENT_ANSWER_MAX_CHARS_PER_TICK = 8
+
+const displayedAgentRunHistory = computed(() => {
+  if (!activeRunId.value) return agentRunHistory.value
+  return agentRunHistory.value.filter((run) => run.runId !== activeRunId.value)
+})
 
 type ParsedCitation = {
   raw: string
@@ -118,9 +127,11 @@ function resetConversationState() {
   conversations.value = []
   persistConversationId('')
   agentResult.value = null
+  agentRunHistory.value = []
   activeRunId.value = null
   agentRunStatus.value = ''
   createdAgentTicketId.value = null
+  createdHistoryTicketIds.value = {}
 }
 
 function startNewConversation() {
@@ -128,25 +139,30 @@ function startNewConversation() {
   safeRun(async () => {
     const created = await createAgentConversation()
     conversations.value = [created, ...conversations.value.filter((item) => item.conversationId !== created.conversationId)]
-    setActiveConversation(created.conversationId)
+    await setActiveConversation(created.conversationId)
     auditLogs.value = await listAuditLogs()
   })
 }
 
-function setActiveConversation(id: string) {
+async function setActiveConversation(id: string) {
   closeAgentRunEvents()
   resetAgentAnswerStream()
   conversationId.value = id
   persistConversationId(id)
   agentResult.value = null
+  agentRunHistory.value = []
   activeRunId.value = null
   agentRunStatus.value = ''
   createdAgentTicketId.value = null
+  createdHistoryTicketIds.value = {}
+  await loadAgentRunHistory(id)
 }
 
 function onConversationChanged() {
   if (agentRunning.value) return
-  setActiveConversation(conversationId.value)
+  safeRun(async () => {
+    await setActiveConversation(conversationId.value)
+  })
 }
 
 async function selectFallbackConversation() {
@@ -158,13 +174,13 @@ async function selectFallbackConversation() {
   const loadedConversations = await listAgentConversations()
   if (loadedConversations.length > 0) {
     conversations.value = loadedConversations
-    setActiveConversation(loadedConversations[0].conversationId)
+    await setActiveConversation(loadedConversations[0].conversationId)
     return
   }
 
   const created = await createAgentConversation()
   conversations.value = [created]
-  setActiveConversation(created.conversationId)
+  await setActiveConversation(created.conversationId)
 }
 
 function deleteCurrentConversation() {
@@ -191,15 +207,13 @@ async function ensureActiveConversation() {
     || loadedConversations.find((item) => item.conversationId === storedConversationId)
 
   if (selected) {
-    conversationId.value = selected.conversationId
-    persistConversationId(selected.conversationId)
+    await setActiveConversation(selected.conversationId)
     return
   }
 
   const created = await createAgentConversation()
   conversations.value = [created, ...loadedConversations]
-  conversationId.value = created.conversationId
-  persistConversationId(created.conversationId)
+  await setActiveConversation(created.conversationId)
 }
 
 async function safeRun(task: () => Promise<void>) {
@@ -311,6 +325,8 @@ function runAgent() {
       agentResult.value = createPendingAgentResult(submitted.conversationId)
 
       await waitForAgentRunEvents(submitted.runId, submitted.sseToken)
+      await loadAgentRunHistory(submitted.conversationId)
+      conversations.value = await listAgentConversations()
       auditLogs.value = await listAuditLogs()
     } finally {
       closeAgentRunEvents()
@@ -325,6 +341,15 @@ function closeAgentRunEvents() {
     agentRunEventSource.close()
     agentRunEventSource = null
   }
+}
+
+/** 加载当前会话历史 run，供前端展示历史问答记录。 */
+async function loadAgentRunHistory(targetConversationId = conversationId.value) {
+  if (!canRunAgent() || !targetConversationId) {
+    agentRunHistory.value = []
+    return
+  }
+  agentRunHistory.value = await listAgentConversationRuns(targetConversationId)
 }
 
 /** 初始化运行中的 Agent 结果对象，右侧结果面板可以立即展示状态和步骤。 */
@@ -607,6 +632,37 @@ function buildAgentTicketDescription(result: AgentChatResponse) {
   ].join('\n')
 }
 
+/** 根据历史 run 构造工单标题。 */
+function buildHistoryTicketTitle(run: AgentRunHistoryItem) {
+  const normalized = run.userMessage.trim().replace(/\s+/g, ' ')
+  if (!normalized) return '历史 Agent 建议人工介入'
+  return normalized.length > 32 ? `${normalized.slice(0, 32)}...` : normalized
+}
+
+/** 根据历史 run 构造工单描述，保留当时的回答、步骤和引用。 */
+function buildHistoryTicketDescription(run: AgentRunHistoryItem) {
+  const steps = run.steps.length > 0 ? run.steps.map((step, index) => `${index + 1}. ${step}`).join('\n') : '无'
+  const citations = run.citations.length > 0 ? run.citations.join('\n') : '无'
+
+  return [
+    '来源：Agent 历史记录',
+    `Run ID：${run.runId}`,
+    `会话 ID：${run.conversationId}`,
+    '',
+    '用户问题：',
+    run.userMessage,
+    '',
+    'Agent 回答：',
+    run.answer || run.errorMessage || '无',
+    '',
+    '执行轨迹：',
+    steps,
+    '',
+    '引用来源：',
+    citations
+  ].join('\n')
+}
+
 function parseCitation(citation: string): ParsedCitation {
   const matched = citation.match(/^knowledge:\/\/document\/([^/]+)\/chunk\/([^?\s]+)(?:\?([^\s]+))?(?:\s+score=([^\s]+))?$/)
   if (!matched) {
@@ -644,6 +700,21 @@ function createTicketFromAgent() {
   safeRun(async () => {
     const created = await createTicket(buildAgentTicketTitle(), buildAgentTicketDescription(agentResult.value!), 'HIGH')
     createdAgentTicketId.value = created.id
+    tickets.value = await listTickets()
+    auditLogs.value = await listAuditLogs()
+    activeView.value = 'tickets'
+  })
+}
+
+function createTicketFromHistory(run: AgentRunHistoryItem) {
+  if (!canCreateTicket() || createdHistoryTicketIds.value[run.runId]) return
+
+  safeRun(async () => {
+    const created = await createTicket(buildHistoryTicketTitle(run), buildHistoryTicketDescription(run), 'HIGH')
+    createdHistoryTicketIds.value = {
+      ...createdHistoryTicketIds.value,
+      [run.runId]: created.id
+    }
     tickets.value = await listTickets()
     auditLogs.value = await listAuditLogs()
     activeView.value = 'tickets'
@@ -878,6 +949,76 @@ onUnmounted(() => {
             <p v-else class="empty">暂无引用来源。</p>
           </template>
           <p v-else class="empty">等待第一次 Agent 运行。</p>
+
+          <h3>历史对话</h3>
+          <div v-if="displayedAgentRunHistory.length > 0" class="history-list">
+            <article v-for="run in displayedAgentRunHistory" :key="run.runId" class="history-card">
+              <div class="history-meta">
+                <span class="status-badge">{{ agentRunStatusLabel(run.status) }}</span>
+                <span>#{{ run.runId }}</span>
+                <span>{{ formatDateTime(run.createdAt) }}</span>
+              </div>
+              <div class="history-message user">
+                <strong>用户</strong>
+                <p>{{ run.userMessage }}</p>
+              </div>
+              <div class="history-message assistant">
+                <strong>Agent</strong>
+                <p>{{ run.answer || run.errorMessage || '暂无回答' }}</p>
+              </div>
+              <div class="history-flags">
+                <span v-if="run.ticketSuggested">建议建单</span>
+                <span v-if="run.errorMessage">有错误信息</span>
+              </div>
+              <div v-if="run.ticketSuggested && run.status === 'COMPLETED'" class="history-actions">
+                <button
+                  class="secondary"
+                  :disabled="loading || agentRunning || !canCreateTicket() || Boolean(createdHistoryTicketIds[run.runId])"
+                  type="button"
+                  @click="createTicketFromHistory(run)"
+                >
+                  {{ createdHistoryTicketIds[run.runId] ? `已创建工单 #${createdHistoryTicketIds[run.runId]}` : '创建工单' }}
+                </button>
+              </div>
+              <details v-if="run.steps.length > 0" class="history-details">
+                <summary>执行步骤 {{ run.steps.length }}</summary>
+                <ol class="steps history-steps">
+                  <li v-for="step in run.steps" :key="`${run.runId}-${step}`">{{ step }}</li>
+                </ol>
+              </details>
+              <details v-if="run.citations.length > 0" class="history-details">
+                <summary>引用来源 {{ run.citations.length }}</summary>
+                <div class="citation-list history-citation-list">
+                  <article v-for="citation in run.citations" :key="`${run.runId}-${citation}`" class="citation-card history-citation-card">
+                    <template v-if="parseCitation(citation).kind === 'knowledge'">
+                      <div class="citation-main">
+                        <span class="citation-icon">K</span>
+                        <div>
+                          <strong>{{ parseCitation(citation).documentTitle || '知识库引用' }}</strong>
+                          <span>
+                            {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
+                            / 片段 #{{ parseCitation(citation).chunkId }}
+                          </span>
+                          <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
+                        </div>
+                      </div>
+                      <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>
+                    </template>
+                    <template v-else>
+                      <div class="citation-main">
+                        <span class="citation-icon">S</span>
+                        <div>
+                          <strong>外部引用</strong>
+                          <span>{{ citation }}</span>
+                        </div>
+                      </div>
+                    </template>
+                  </article>
+                </div>
+              </details>
+            </article>
+          </div>
+          <p v-else class="empty">当前会话暂无历史记录。</p>
         </div>
       </section>
 
