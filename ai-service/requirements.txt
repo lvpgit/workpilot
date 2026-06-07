@@ -4,6 +4,8 @@ pydantic-settings
 python-dotenv
 langchain
 langchain-openai
+langchain-tavily
 qdrant-client==1.12.1
 langgraph
 langgraph-checkpoint-redis==0.4.1
+langchain_tavily

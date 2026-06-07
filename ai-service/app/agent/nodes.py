@@ -50,6 +50,39 @@ _TICKET_QUERY_INTENT_KEYWORDS = [
     "已解决",
     "已关闭",
 ]
+_WEB_SEARCH_SIGNAL_KEYWORDS = [
+    "最近",
+    "最新",
+    "今天",
+    "今日",
+    "新闻",
+    "消息",
+    "资讯",
+    "动态",
+    "热点",
+    "热搜",
+    "网上",
+    "网络",
+    "互联网",
+    "外部",
+    "当前",
+    "现在",
+]
+_WEB_SEARCH_TOPIC_KEYWORDS = [
+    "ai",
+    "人工智能",
+    "openai",
+    "chatgpt",
+    "llm",
+    "大模型",
+    "模型",
+    "科技",
+    "发布",
+    "版本",
+    "产品",
+    "公司",
+    "行业",
+]
 
 
 class RetrievalDecision(BaseModel):
@@ -105,6 +138,15 @@ def decide_retrieval_node(state: AgentState) -> dict:
             "retrieval_reason": reason,
         }
 
+    if _is_external_web_search_query(normalized_message):
+        reason = "问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具"
+        logger.info("LangGraph 知识库检索路由跳过 RAG，reason=%s", reason)
+        return {
+            "should_retrieve": False,
+            "retrieval_route": "skip",
+            "retrieval_reason": reason,
+        }
+
     try:
         recent_knowledge_context = (
             state.get("recent_knowledge_context", [])
@@ -127,6 +169,7 @@ def decide_retrieval_node(state: AgentState) -> dict:
 - 通用知识问题。
 - 时间、天气等应通过专用工具获取的实时问题。
 - 查询工单、工单状态、工单优先级、最近工单、指定工单等业务数据的问题，应跳过知识库检索，后续由 search_tickets 等工具查询。
+- 涉及外部互联网、最新消息、新闻资讯、公开产品动态的问题，应跳过知识库检索，后续由 web_search 等工具查询。
 - 与企业内部知识无关的问题。
 
 最近知识片段复用：
@@ -195,6 +238,14 @@ def _is_ticket_business_query(message: str) -> bool:
     has_ticket_keyword = any(keyword in lowered for keyword in _TICKET_QUERY_KEYWORDS)
     has_query_intent = any(keyword in lowered for keyword in _TICKET_QUERY_INTENT_KEYWORDS)
     return has_ticket_keyword and has_query_intent
+
+
+def _is_external_web_search_query(message: str) -> bool:
+    """判断用户问题是否属于外部实时信息查询，命中时应跳过 RAG 并交给 web_search 工具。"""
+    lowered = message.lower()
+    has_realtime_signal = any(keyword in lowered for keyword in _WEB_SEARCH_SIGNAL_KEYWORDS)
+    has_external_topic = any(keyword in lowered for keyword in _WEB_SEARCH_TOPIC_KEYWORDS)
+    return has_realtime_signal and has_external_topic
 
 
 def rewrite_retrieval_query_node(state: AgentState) -> dict:

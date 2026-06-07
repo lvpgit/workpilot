@@ -63,5 +63,10 @@ class Config(BaseSettings):
     AGENT_SUMMARY_MAX_CHARS: int = Field(default=4000, ge=1) #总结结果的最大字符数
     log_level: str = "INFO"
 
+    WEB_SEARCH_ENABLED: bool = Field(default=True)
+    WEB_SEARCH_PROVIDER: str = "TAVILY"
+    WEB_SEARCH_MAX_RESULTS: int = Field(default=5, ge=1)
+    TAVILY_API_KEY: str = ""
+
 
 config = Config()

@@ -97,6 +97,22 @@ class NodesTest(TestCase):
         get_llm_model.assert_not_called()
 
     @patch("app.agent.nodes.get_llm_model")
+    def test_decide_retrieval_node_skips_rag_for_external_recent_news_query(self, get_llm_model):
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-0",
+                message="最近有什么AI相关的消息？",
+            ),
+        }
+
+        result = decide_retrieval_node(state)
+
+        self.assertFalse(result["should_retrieve"])
+        self.assertEqual("skip", result["retrieval_route"])
+        self.assertIn("web_search", result["retrieval_reason"])
+        get_llm_model.assert_not_called()
+
+    @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_passes_history_to_router(self, get_llm_model):
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(
