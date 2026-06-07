@@ -18,6 +18,22 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 用户提问 -> Agent 分析 -> 运行记录落库 -> 一键创建工单 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
 
+## 2026-06-06 主要变更
+
+- 新增 Agent 历史会话展示：前端可以按会话查看历史 run，展示历史问题、回答、状态、步骤、引用和异常信息。
+- 会话标题自动填充已接入：空标题会在运行后使用用户首个问题生成可读标题。
+- 历史回答转工单已接入：历史 run 建议人工介入时，可以基于历史问题和回答创建真实工单。
+- 新增 Agent 只读工单查询工具 `search_tickets`：
+  - backend 提供内部接口 `GET /api/internal/agent-tools/tickets/search`。
+  - ai-service 通过 `X-Internal-Agent-Token` 调用 backend，不直接连接 MySQL。
+  - 工具支持 `keyword`、`status`、`priority`、`limit`。
+  - 已注册到 `AGENT_TOOLS`，可被 LLM `bind_tools(...)` 发现和调用。
+- `search_tickets` 前端真实联调已通过；工单业务数据查询现在会跳过 RAG，并在 `steps` 中展示 `retrieval_route=skip` 和跳过原因。
+- 工具调用观测信息已接入：LangGraph 工具节点会把 `tool_call=...`、`tool_result_count=...` 写入 `steps`。
+- 今日验证：
+  - backend `mvn test` 通过，`Tests run: 57, Failures: 0, Errors: 0`。
+  - ai-service `python -m unittest discover -s tests` 通过，当前为 `Ran 98 tests`。
+
 ## 当前已完成
 
 ### 项目骨架
@@ -254,6 +270,9 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - ai-service `search_tickets` 工具已改为调用 backend 内部接口，不再直接连接 MySQL。
   - `search_tickets` 已注册到 `AGENT_TOOLS`，LLM 可以通过 `bind_tools(...)` 看到该工具。
   - 工具调用失败时会返回结构化错误，避免整个 Agent 直接进入通用 fallback。
+  - 工单查询类问题会在 `decide_retrieval_node` 阶段跳过 RAG，直接进入工具选择阶段；前端 `steps` 会显示跳过原因。
+  - `execute_tool_calls(...)` 保持返回 `ToolMessage`，兼容旧手写工具循环；`execute_tool_calls_with_observations(...)`
+    供 LangGraph 节点同时返回 `ToolMessage` 和 `tool_observations`。
 
 ## 重要入口
 
@@ -368,9 +387,9 @@ npm run build
 
 建议后续顺序：
 
-1. 做一次真实联调：在前端询问“最近有哪些高优先级工单”，确认 LLM 会触发 `search_tickets`。
-2. 增加工单详情查询工具，让 Agent 可以按工单 ID 查询更完整的描述、状态和处理信息。
-3. 增加知识文档查询等只读业务工具，继续扩展 Agent 可访问的业务数据范围。
+1. 增加工单详情查询工具，让 Agent 可以按工单 ID 查询更完整的描述、状态和处理信息。
+2. 增加知识文档查询等只读业务工具，继续扩展 Agent 可访问的业务数据范围。
+3. 评估是否在前端历史和实时步骤中展示工具名、参数摘要和工具结果数量。
 4. 写操作工具暂缓，等权限、审计、幂等和人工确认节点明确后再做。
 
 暂缓项：

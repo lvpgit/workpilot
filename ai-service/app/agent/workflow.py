@@ -212,6 +212,22 @@ def _collect_final_payload(final_payload: dict[str, Any], update: Any) -> None:
             final_payload[field_name] = update[field_name]
 
 
+def _extract_tool_observations(update: Any) -> list[str]:
+    """从节点更新中提取可实时展示的工具观测信息。"""
+    if not isinstance(update, dict):
+        return []
+
+    observations = update.get("tool_observations")
+    if not isinstance(observations, list):
+        return []
+
+    return [
+        observation
+        for observation in observations
+        if isinstance(observation, str) and observation.strip()
+    ]
+
+
 def _build_completed_stream_event(
     request: AgentChatRequest,
     answer_parts: list[str],
@@ -258,6 +274,13 @@ def run_agent_stream(request: AgentChatRequest) -> Iterator[dict[str, Any]]:
                             "conversation_id": request.conversation_id,
                             "node": node_name,
                             "message": STREAM_STEP_LABELS[node_name],
+                        }
+                    for observation in _extract_tool_observations(node_update):
+                        yield {
+                            "type": "step",
+                            "conversation_id": request.conversation_id,
+                            "node": node_name,
+                            "message": observation,
                         }
                     _collect_final_payload(final_payload, node_update)
                 continue

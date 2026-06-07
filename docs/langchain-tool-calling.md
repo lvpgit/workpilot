@@ -8,6 +8,7 @@ WorkPilot 当前保留手写工具调用循环，用于理解 Agent Runtime 的�
 
 ```text
 ai-service/app/tools/current_time.py
+ai-service/app/tools/search_tickets.py
 ai-service/app/tools/__init__.py
 ai-service/app/agent/tool_executor.py
 ai-service/app/agent/nodes.py
@@ -125,6 +126,62 @@ response = llm_with_tools.invoke([
 
 模型会根据工具结果生成最终回答。
 
+## 当前已接入的工具
+
+### get_current_time
+
+`get_current_time` 是基础只读工具，用于验证 LLM 是否能按需生成工具调用参数、执行工具并基于
+`ToolMessage` 生成最终回答。
+
+### search_tickets
+
+`search_tickets` 是当前第一业务只读工具，用于查询 WorkPilot 工单。
+
+工具参数：
+
+```text
+keyword: 可选，匹配工单标题或描述
+status: 可选，OPEN / IN_PROGRESS / RESOLVED / CLOSED
+priority: 可选，LOW / MEDIUM / HIGH / URGENT
+limit: 可选，默认 10，超过 50 时按 50 查询
+```
+
+当前实现路径：
+
+```text
+LLM 生成 search_tickets tool_call
+-> ai-service/app/tools/search_tickets.py
+-> backend GET /api/internal/agent-tools/tickets/search
+-> TicketService.search(...)
+-> TicketMapper.search(...)
+-> 返回 TicketResponse 列表
+-> 工具结果写入 ToolMessage
+-> LLM 基于工单列表生成自然语言回答
+```
+
+工单业务数据查询会在 `decide_retrieval_node` 阶段跳过 RAG：
+
+```text
+用户问“最近有哪些高优先级工单？”
+-> retrieval_route=skip
+-> retrieval_reason=问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具
+-> call_llm_node 进入工具选择
+-> search_tickets 查询 backend
+-> steps 增加 tool_call=search_tickets 和 tool_result_count=N
+```
+
+工具执行器当前保留两个入口：
+
+- `execute_tool_calls(...)`：返回 `list[ToolMessage]`，兼容旧的手写 LLM 工具循环。
+- `execute_tool_calls_with_observations(...)`：返回 `ToolMessage` 列表和 `tool_observations`，供 LangGraph
+  `execute_tools_node` 写入 State，并最终追加到前端 `steps`。
+
+这里没有让 ai-service 直接连接 MySQL。原因是工单属于 backend 业务域，backend 负责统一维护业务规则、
+权限边界、字段结构和后续审计能力。ai-service 只通过内部只读接口拿业务数据。
+
+内部接口使用 `X-Internal-Agent-Token` 鉴权。该 token 通过 backend 的 `AGENT_TOOL_INTERNAL_TOKEN`
+和 ai-service 的 `AGENT_TOOL_INTERNAL_TOKEN` 保持一致。
+
 ## 当前限制
 
 当前最多执行一轮工具调用：
@@ -177,6 +234,9 @@ agent = create_agent(
 ## 企业项目还需要补什么
 
 对于查询时间、联网搜索等只读工具，可以直接执行。
+
+对于业务数据查询类只读工具，当前推荐走 backend 内部接口，而不是让 ai-service 直接访问业务数据库。
+这样可以让业务规则、字段映射、权限边界和后续审计集中在 backend。
 
 对于创建工单、修改状态、执行运维操作等写工具，还需要增加：
 

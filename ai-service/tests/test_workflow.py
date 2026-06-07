@@ -34,9 +34,12 @@ class FakeStreamingAgent:
         yield ("custom", {"type": "router_debug", "delta": "不应推给前端"})
         yield ("custom", {"type": "answer_delta", "delta": "你好"})
         yield ("custom", {"type": "answer_delta", "delta": "，我是 WorkPilot。"})
+        yield ("updates", {"execute_tools": {
+            "tool_observations": ["tool_call=search_tickets", "tool_result_count=2"],
+        }})
         yield ("updates", {"build_response": {
             "answer": "你好，我是 WorkPilot。",
-            "steps": ["识别用户意图", "生成回答"],
+            "steps": ["识别用户意图", "tool_call=search_tickets", "tool_result_count=2", "生成回答"],
             "citations": [],
             "ticket_suggested": False,
         }})
@@ -180,14 +183,14 @@ class WorkflowTest(TestCase):
         self.assertEqual("当前无法检索知识库。", response.answer)
         self.assertEqual([], response.citations)
 
-    @patch("app.agent.nodes.execute_tool_calls")
+    @patch("app.agent.nodes.execute_tool_calls_with_observations")
     @patch("app.agent.nodes.retrieve_knowledge", return_value=[])
     @patch("app.agent.nodes.get_llm_model")
     def test_run_agent_executes_tool_and_calls_llm_again(
         self,
         get_llm_model,
         _,
-        execute_tool_calls,
+        execute_tool_calls_with_observations,
     ):
         tool_calls = [{
             "name": "get_current_time",
@@ -201,9 +204,12 @@ class WorkflowTest(TestCase):
             should_retrieve=False,
         )
         get_llm_model.return_value = model
-        execute_tool_calls.return_value = [
-            ToolMessage(content='"2026-05-31T16:00:00+08:00"', tool_call_id="call-1"),
-        ]
+        execute_tool_calls_with_observations.return_value = {
+            "messages": [
+                ToolMessage(content='"2026-05-31T16:00:00+08:00"', tool_call_id="call-1"),
+            ],
+            "tool_observations": ["tool_call=get_current_time", "tool_result_count=1"],
+        }
 
         response = run_agent(AgentChatRequest(
             conversation_id="conv-5",
@@ -211,7 +217,7 @@ class WorkflowTest(TestCase):
         ))
 
         self.assertEqual(0, _.call_count)
-        execute_tool_calls.assert_called_once_with(tool_calls)
+        execute_tool_calls_with_observations.assert_called_once_with(tool_calls)
         self.assertEqual(2, bound_model.invoke.call_count)
         self.assertEqual("当前北京时间为 16:00。", response.answer)
         self.assertEqual(1, model.with_structured_output.call_count)
@@ -521,13 +527,24 @@ class WorkflowTest(TestCase):
         self.assertEqual(["updates", "custom"], fake_agent.stream_mode)
         self.assertEqual("step", events[0]["type"])
         self.assertEqual("decide_retrieval", events[0]["node"])
+        self.assertIn(
+            "tool_call=search_tickets",
+            [event["message"] for event in events if event["type"] == "step"],
+        )
+        self.assertIn(
+            "tool_result_count=2",
+            [event["message"] for event in events if event["type"] == "step"],
+        )
         self.assertEqual(
             ["你好", "，我是 WorkPilot。"],
             [event["delta"] for event in events if event["type"] == "answer_delta"],
         )
         self.assertEqual("completed", events[-1]["type"])
         self.assertEqual("你好，我是 WorkPilot。", events[-1]["answer"])
-        self.assertEqual(["识别用户意图", "生成回答"], events[-1]["steps"])
+        self.assertEqual(
+            ["识别用户意图", "tool_call=search_tickets", "tool_result_count=2", "生成回答"],
+            events[-1]["steps"],
+        )
 
     def test_run_agent_stream_emits_failed_event_when_graph_stream_fails(self):
         with patch.object(workflow, "agent", FailingStreamingAgent()):

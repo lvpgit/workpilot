@@ -81,6 +81,22 @@ class NodesTest(TestCase):
         self.assertEqual("实时问题应使用工具", result["retrieval_reason"])
 
     @patch("app.agent.nodes.get_llm_model")
+    def test_decide_retrieval_node_skips_rag_for_ticket_business_query(self, get_llm_model):
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-0",
+                message="最近有哪些高优先级工单？",
+            ),
+        }
+
+        result = decide_retrieval_node(state)
+
+        self.assertFalse(result["should_retrieve"])
+        self.assertEqual("skip", result["retrieval_route"])
+        self.assertIn("search_tickets", result["retrieval_reason"])
+        get_llm_model.assert_not_called()
+
+    @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_passes_history_to_router(self, get_llm_model):
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(
@@ -452,10 +468,13 @@ class NodesTest(TestCase):
 
         self.assertEqual({}, result)
 
-    @patch("app.agent.nodes.execute_tool_calls")
-    def test_execute_tools_node_returns_incremental_tool_messages(self, execute_tool_calls):
+    @patch("app.agent.nodes.execute_tool_calls_with_observations")
+    def test_execute_tools_node_returns_incremental_tool_messages(self, execute_tool_calls_with_observations):
         tool_message = ToolMessage(content='"ok"', tool_call_id="call-1")
-        execute_tool_calls.return_value = [tool_message]
+        execute_tool_calls_with_observations.return_value = {
+            "messages": [tool_message],
+            "tool_observations": ["tool_call=get_current_time", "tool_result_count=1"],
+        }
         tool_calls = [{
             "name": "get_current_time",
             "args": {"timezone": "Asia/Shanghai"},
@@ -469,8 +488,9 @@ class NodesTest(TestCase):
 
         result = execute_tools_node(state)
 
-        execute_tool_calls.assert_called_once_with(tool_calls)
+        execute_tool_calls_with_observations.assert_called_once_with(tool_calls)
         self.assertEqual([tool_message], result["messages"])
+        self.assertEqual(["tool_call=get_current_time", "tool_result_count=1"], result["tool_observations"])
         self.assertEqual(1, result["tool_rounds"])
         self.assertEqual(0, state["tool_rounds"])
 
@@ -492,6 +512,7 @@ class NodesTest(TestCase):
             "retrieval_route": "search",
             "retrieval_reason": "问题涉及企业排障流程",
             "retrieval_query": "支付失败怎么处理？",
+            "tool_observations": ["tool_call=search_tickets", "tool_result_count=2"],
         }
 
         result = build_response_node(state)
@@ -502,6 +523,28 @@ class NodesTest(TestCase):
         self.assertIn("retrieval_route=search", result["steps"])
         self.assertIn("retrieval_reason=问题涉及企业排障流程", result["steps"])
         self.assertIn("retrieval_query=支付失败怎么处理？", result["steps"])
+        self.assertIn("tool_call=search_tickets", result["steps"])
+        self.assertIn("tool_result_count=2", result["steps"])
+
+    def test_build_response_node_exposes_ticket_query_skip_reason(self):
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-4",
+                message="最近有哪些高优先级工单？",
+            ),
+            "messages": [AIMessage(content="当前有 2 个高优先级工单。")],
+            "knowledge_context": [],
+            "retrieval_route": "skip",
+            "retrieval_reason": "问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具",
+        }
+
+        result = build_response_node(state)
+
+        self.assertIn("retrieval_route=skip", result["steps"])
+        self.assertIn(
+            "retrieval_reason=问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具",
+            result["steps"],
+        )
 
     def test_fallback_node_records_fallback(self):
         fallback_count_before = get_llm_fallback_count()

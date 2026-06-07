@@ -21,6 +21,7 @@ FastAPI ai-service
   |-- LangChain: 模型与工具适配
   |-- Qdrant: 向量检索
   |-- Redis Checkpoint: thread 短期记忆、TTL 与跨进程恢复
+  |-- backend 内部接口: 只读业务工具查询
 ```
 
 ## 后端职责
@@ -29,6 +30,7 @@ FastAPI ai-service
 - 工单、知识库、用户、团队等业务模型
 - 与 AI 服务通信
 - 控制哪些工具允许被 Agent 调用
+- 为 Agent 只读业务工具提供内部接口，例如工单查询 `search_tickets`
 - 保存 Agent 执行轨迹和用户反馈
 
 ## AI 服务职责
@@ -37,11 +39,16 @@ FastAPI ai-service
 - Agent 工作流编排
 - 短期记忆恢复、上下文窗口裁剪和较早对话摘要
 - 工具调用参数生成
+- 通过 backend 内部接口执行只读业务工具，不直接访问业务数据库
 - 回答生成和引用来源整理
 - 失败回退和人工确认节点
 
 当前文档上传、切分和索引写入仍由 backend 负责；ai-service 负责问答阶段的 query embedding、
 Qdrant 检索、过滤、rerank 和上下文拼装。
+
+当前 `search_tickets` 工具已经接入：ai-service 生成工具调用参数后，通过 backend
+`GET /api/internal/agent-tools/tickets/search` 查询工单，并使用 `X-Internal-Agent-Token`
+完成内部鉴权。
 
 ## 两个 Redis 的职责
 
@@ -57,6 +64,7 @@ Qdrant 检索、过滤、rerank 和上下文拼装。
 - Agent 工作台
 - 知识库管理
 - 工单流转
+- Agent 历史会话展示、历史 run 详情和历史回答转工单
 - 工具配置
 - 执行轨迹可视化
 - 系统管理

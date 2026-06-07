@@ -257,6 +257,8 @@ infra/mysql/init/001_schema.sql
   - `TicketService.search(...)` 支持 `keyword`、`status`、`priority`、`limit`，并做状态、优先级和 limit 归一化
   - ai-service `search_tickets` 工具通过 backend 内部接口查询工单，不再直接连接 MySQL
   - `search_tickets` 已注册到 `AGENT_TOOLS`，可被 LLM `bind_tools(...)` 发现和调用
+  - 前端真实联调已通过，可以看到 Agent 使用 `search_tickets` 的查询结果
+  - 工单业务数据查询会在检索路由阶段跳过 RAG，`steps` 中会展示 `retrieval_route=skip` 和跳过原因
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval

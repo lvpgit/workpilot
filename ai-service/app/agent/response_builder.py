@@ -18,6 +18,7 @@ def build_steps(
     retrieval_reason: str = "",
     retrieval_query: str = "",
     retrieval_error: str | None = None,
+    tool_observations: list[str] | None = None,
 ) -> list[str]:
     """构建前端展示的执行步骤，并附带结构化检索观测信息。"""
     steps = [
@@ -30,6 +31,8 @@ def build_steps(
         steps.append(f"retrieval_query={retrieval_query}")
     if retrieval_error:
         steps.append(f"retrieval_error={retrieval_error}")
+    if tool_observations:
+        steps.extend(tool_observations)
     steps.extend([
         "基于知识片段或工具结果生成回答",
         "判断是否需要人工介入",

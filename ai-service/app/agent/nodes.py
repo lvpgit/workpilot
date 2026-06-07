@@ -20,7 +20,7 @@ from app.agent.response_builder import (
     should_suggest_ticket,
 )
 from app.agent.state import AgentState, ConversationTurn
-from app.agent.tool_executor import execute_tool_calls, list_tools
+from app.agent.tool_executor import execute_tool_calls_with_observations, list_tools
 from app.config import config
 from app.observability import record_llm_fallback
 from app.rag.retrieval import retrieve_knowledge
@@ -28,6 +28,28 @@ from app.rag.retrieval import retrieve_knowledge
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 1
+_TICKET_QUERY_KEYWORDS = [
+    "工单",
+    "ticket",
+    "tickets",
+]
+_TICKET_QUERY_INTENT_KEYWORDS = [
+    "查询",
+    "查一下",
+    "查找",
+    "搜索",
+    "筛选",
+    "看看",
+    "有哪些",
+    "有没有",
+    "最近",
+    "状态",
+    "优先级",
+    "高优先级",
+    "处理中",
+    "已解决",
+    "已关闭",
+]
 
 
 class RetrievalDecision(BaseModel):
@@ -61,6 +83,7 @@ def reset_turn_node(_: AgentState) -> dict:
         "ticket_suggested": False,
         "steps": [],
         "tool_rounds": 0,
+        "tool_observations": [],
         "retrieval_error": None,
         "error": None,
     }
@@ -72,6 +95,15 @@ def decide_retrieval_node(state: AgentState) -> dict:
     normalized_message = request.message.strip()
     if not normalized_message:
         raise ValueError("用户问题不能为空")
+
+    if _is_ticket_business_query(normalized_message):
+        reason = "问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具"
+        logger.info("LangGraph 知识库检索路由跳过 RAG，reason=%s", reason)
+        return {
+            "should_retrieve": False,
+            "retrieval_route": "skip",
+            "retrieval_reason": reason,
+        }
 
     try:
         recent_knowledge_context = (
@@ -94,6 +126,7 @@ def decide_retrieval_node(state: AgentState) -> dict:
 - 问候、闲聊。
 - 通用知识问题。
 - 时间、天气等应通过专用工具获取的实时问题。
+- 查询工单、工单状态、工单优先级、最近工单、指定工单等业务数据的问题，应跳过知识库检索，后续由 search_tickets 等工具查询。
 - 与企业内部知识无关的问题。
 
 最近知识片段复用：
@@ -154,6 +187,14 @@ def decide_retrieval_node(state: AgentState) -> dict:
             "retrieval_route": "search",
             "retrieval_reason": f"检索路由异常：{type(error).__name__}",
         }
+
+
+def _is_ticket_business_query(message: str) -> bool:
+    """判断用户问题是否属于工单业务数据查询，命中时应跳过 RAG 并交给工具选择阶段。"""
+    lowered = message.lower()
+    has_ticket_keyword = any(keyword in lowered for keyword in _TICKET_QUERY_KEYWORDS)
+    has_query_intent = any(keyword in lowered for keyword in _TICKET_QUERY_INTENT_KEYWORDS)
+    return has_ticket_keyword and has_query_intent
 
 
 def rewrite_retrieval_query_node(state: AgentState) -> dict:
@@ -366,10 +407,12 @@ def execute_tools_node(state: AgentState) -> dict:
 
     logger.info("LangGraph 节点执行工具调用，数量=%s", len(tool_calls))
     try:
+        tool_results = execute_tool_calls_with_observations(tool_calls)
         return {
-            "messages": execute_tool_calls(tool_calls),
+            "messages": tool_results["messages"],
             "tool_rounds": tool_rounds + 1,
             "error": None,
+            "tool_observations": tool_results["tool_observations"],
         }
     except Exception as error:
         logger.exception("LangGraph 工具调用失败，异常类型=%s", type(error).__name__)
@@ -392,6 +435,7 @@ def build_response_node(state: AgentState) -> dict:
             retrieval_reason=state.get("retrieval_reason", ""),
             retrieval_query=state.get("retrieval_query", ""),
             retrieval_error=state.get("retrieval_error"),
+            tool_observations=state.get("tool_observations", []),
         ),
     }
 
@@ -412,6 +456,7 @@ def fallback_node(state: AgentState) -> dict:
             retrieval_reason=state.get("retrieval_reason", ""),
             retrieval_query=state.get("retrieval_query", ""),
             retrieval_error=state.get("retrieval_error"),
+            tool_observations=state.get("tool_observations", []),
         ),
     }
 
