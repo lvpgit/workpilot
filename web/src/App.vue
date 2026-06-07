@@ -13,6 +13,7 @@ import {
   listTickets,
   login,
   clearCurrentSession,
+  resumeAgentRun,
   setCurrentSession,
   submitAgentRun,
   uploadDocument,
@@ -21,6 +22,7 @@ import {
   type AuditLog,
   type AgentConversation,
   type AgentChatResponse,
+  type AgentHumanInterruptEvent,
   type AgentRunAnswerDeltaEvent,
   type AgentRunHistoryItem,
   type AgentRunStatusResponse,
@@ -45,6 +47,7 @@ const agentResult = ref<AgentChatResponse | null>(null)
 const agentRunHistory = ref<AgentRunHistoryItem[]>([])
 const activeRunId = ref<number | null>(null)
 const agentRunStatus = ref('')
+const pendingHumanApproval = ref<PendingHumanApproval | null>(null)
 const createdAgentTicketId = ref<number | null>(null)
 const createdHistoryTicketIds = ref<Record<number, number>>({})
 const tickets = ref<Ticket[]>([])
@@ -85,6 +88,23 @@ type ParsedCitation = {
   chunkId?: string
   preview?: string
   score?: string
+}
+
+type HumanApprovalDecision = 'approve' | 'reject' | 'edit'
+
+type PendingHumanApproval = {
+  runId: number | null
+  conversationId: string
+  interruptId: string
+  actionType: string
+  toolCallId: string
+  message: string
+  payload: Record<string, unknown>
+  allowedDecisions: HumanApprovalDecision[]
+  editedPayloadText: string
+  status: 'pending' | 'editing' | 'selected'
+  selectedDecision: HumanApprovalDecision | null
+  error: string
 }
 
 function readStoredCurrentUser(): CurrentUser | null {
@@ -130,6 +150,7 @@ function resetConversationState() {
   agentRunHistory.value = []
   activeRunId.value = null
   agentRunStatus.value = ''
+  pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
 }
@@ -153,6 +174,7 @@ async function setActiveConversation(id: string) {
   agentRunHistory.value = []
   activeRunId.value = null
   agentRunStatus.value = ''
+  pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
   await loadAgentRunHistory(id)
@@ -314,6 +336,7 @@ function runAgent() {
         throw new Error('请先创建 Agent 会话')
       }
       createdAgentTicketId.value = null
+      pendingHumanApproval.value = null
       activeRunId.value = null
       agentRunStatus.value = ''
       resetAgentAnswerStream()
@@ -407,6 +430,14 @@ function waitForAgentRunEvents(runId: number, token: string): Promise<void> {
       }
     })
 
+    source.addEventListener('human_interrupt', (event) => {
+      const payload = parseSseData<AgentHumanInterruptEvent>(event)
+      if (payload) {
+        applyHumanInterrupt(payload, runId)
+        finish(resolve)
+      }
+    })
+
     source.addEventListener('completed', (event) => {
       const payload = parseSseData<AgentRunStatusResponse>(event)
       if (payload) {
@@ -429,6 +460,168 @@ function waitForAgentRunEvents(runId: number, token: string): Promise<void> {
       })
     }
   })
+}
+
+/** 将后端推送的人工确认事件转换为页面状态，供确认、拒绝和编辑 UI 使用。 */
+function applyHumanInterrupt(payload: AgentHumanInterruptEvent, fallbackRunId: number) {
+  const normalizedPayload = normalizeHumanApprovalPayload(payload.payload)
+  const approval: PendingHumanApproval = {
+    runId: payload.runId ?? fallbackRunId,
+    conversationId: payload.conversationId || payload.conversation_id || conversationId.value,
+    interruptId: payload.interruptId || payload.interrupt_id || '',
+    actionType: payload.actionType || payload.action_type || 'human_action',
+    toolCallId: payload.toolCallId || payload.tool_call_id || '',
+    message: payload.message || '该操作需要人工确认',
+    payload: normalizedPayload,
+    allowedDecisions: normalizeHumanApprovalDecisions(payload.allowedDecisions || payload.allowed_decisions),
+    editedPayloadText: formatHumanApprovalPayload(normalizedPayload),
+    status: 'pending',
+    selectedDecision: null,
+    error: ''
+  }
+  pendingHumanApproval.value = approval
+  agentRunStatus.value = 'WAITING_FOR_HUMAN'
+  if (!agentResult.value || agentResult.value.conversationId !== approval.conversationId) {
+    agentResult.value = createPendingAgentResult(approval.conversationId)
+  }
+  appendAgentStep(`等待人工确认：${approval.message}`)
+}
+
+/** 将未知 payload 规范化为对象，避免编辑区遇到非对象数据时无法展示。 */
+function normalizeHumanApprovalPayload(payload: unknown): Record<string, unknown> {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    return payload as Record<string, unknown>
+  }
+  return { value: payload ?? null }
+}
+
+/** 规范化人工确认允许的决策集合，默认支持确认、拒绝和编辑。 */
+function normalizeHumanApprovalDecisions(decisions?: string[]): HumanApprovalDecision[] {
+  const allowed = new Set<HumanApprovalDecision>()
+  for (const decision of decisions || []) {
+    if (decision === 'approve' || decision === 'reject' || decision === 'edit') {
+      allowed.add(decision)
+    }
+  }
+  if (allowed.size === 0) {
+    allowed.add('approve')
+    allowed.add('reject')
+    allowed.add('edit')
+  }
+  return [...allowed]
+}
+
+/** 将人工确认 payload 格式化为便于查看和编辑的 JSON 文本。 */
+function formatHumanApprovalPayload(payload: Record<string, unknown>) {
+  return JSON.stringify(payload, null, 2)
+}
+
+/** 追加一条 Agent 执行步骤，避免重复步骤撑满轨迹列表。 */
+function appendAgentStep(step: string) {
+  if (!agentResult.value || !step || agentResult.value.steps.includes(step)) return
+  agentResult.value.steps = [...agentResult.value.steps, step]
+}
+
+/** 判断当前人工确认事件是否允许某个决策。 */
+function canUseHumanApprovalDecision(decision: HumanApprovalDecision) {
+  return Boolean(pendingHumanApproval.value?.allowedDecisions.includes(decision))
+}
+
+/** 进入人工确认编辑模式。 */
+function startHumanApprovalEdit() {
+  if (!pendingHumanApproval.value || !canUseHumanApprovalDecision('edit')) return
+  pendingHumanApproval.value = {
+    ...pendingHumanApproval.value,
+    status: 'editing',
+    error: ''
+  }
+}
+
+/** 放弃编辑，回到待确认状态。 */
+function cancelHumanApprovalEdit() {
+  if (!pendingHumanApproval.value) return
+  pendingHumanApproval.value = {
+    ...pendingHumanApproval.value,
+    editedPayloadText: formatHumanApprovalPayload(pendingHumanApproval.value.payload),
+    status: 'pending',
+    error: ''
+  }
+}
+
+/** 提交人工确认选择，恢复后端 Agent run 并继续订阅后续 SSE 事件。 */
+function chooseHumanApprovalDecision(decision: HumanApprovalDecision) {
+  if (!pendingHumanApproval.value || !canUseHumanApprovalDecision(decision) || agentRunning.value) return
+
+  let nextPayload = pendingHumanApproval.value.payload
+  if (decision === 'edit') {
+    try {
+      const parsed = JSON.parse(pendingHumanApproval.value.editedPayloadText) as unknown
+      nextPayload = normalizeHumanApprovalPayload(parsed)
+    } catch {
+      pendingHumanApproval.value = {
+        ...pendingHumanApproval.value,
+        error: '编辑内容必须是合法 JSON'
+      }
+      return
+    }
+  }
+
+  const approval = pendingHumanApproval.value
+  if (!approval.runId) {
+    pendingHumanApproval.value = {
+      ...approval,
+      error: '缺少 runId，无法恢复执行'
+    }
+    return
+  }
+
+  pendingHumanApproval.value = {
+    ...approval,
+    payload: nextPayload,
+    editedPayloadText: formatHumanApprovalPayload(nextPayload),
+    status: 'selected',
+    selectedDecision: decision,
+    error: ''
+  }
+  appendAgentStep(`人工确认选择：${humanApprovalDecisionLabel(decision)}`)
+
+  safeRun(async () => {
+    agentRunning.value = true
+    try {
+      const resumePayload: { type: HumanApprovalDecision; payload?: Record<string, unknown>; reason?: string } = {
+        type: decision
+      }
+      if (decision === 'edit') {
+        resumePayload.payload = nextPayload
+      }
+      if (decision === 'reject') {
+        resumePayload.reason = '用户拒绝执行该操作'
+      }
+
+      const submitted = await resumeAgentRun(approval.runId!, resumePayload)
+      activeRunId.value = submitted.runId
+      agentRunStatus.value = submitted.status
+      resetAgentAnswerStream()
+      await waitForAgentRunEvents(submitted.runId, submitted.sseToken)
+      await loadAgentRunHistory(submitted.conversationId)
+      conversations.value = await listAgentConversations()
+      tickets.value = await listTickets()
+      auditLogs.value = await listAuditLogs()
+    } finally {
+      closeAgentRunEvents()
+      agentRunning.value = false
+    }
+  })
+}
+
+/** 将人工确认决策转换为页面显示文案。 */
+function humanApprovalDecisionLabel(decision: HumanApprovalDecision | null) {
+  const labels: Record<HumanApprovalDecision, string> = {
+    approve: '确认',
+    reject: '拒绝',
+    edit: '编辑后确认'
+  }
+  return decision ? labels[decision] : '-'
 }
 
 /** 将后端实时推送的回答增量追加到当前 Agent 结果中。 */
@@ -511,6 +704,9 @@ function applyAgentRunStatus(status: AgentRunStatusResponse) {
   resetAgentAnswerStream()
   activeRunId.value = status.runId
   agentRunStatus.value = status.status
+  if (status.status === 'COMPLETED' || status.status === 'FAILED') {
+    pendingHumanApproval.value = null
+  }
   agentResult.value = {
     conversationId: status.conversationId,
     answer: status.answer || '',
@@ -590,6 +786,7 @@ function agentRunStatusLabel(status: string) {
   const labels: Record<string, string> = {
     PENDING: '排队中',
     RUNNING: '运行中',
+    WAITING_FOR_HUMAN: '等待人工确认',
     COMPLETED: '已完成',
     FAILED: '失败'
   }
@@ -904,6 +1101,75 @@ onUnmounted(() => {
                 <strong>{{ agentResult.conversationId }}</strong>
               </div>
             </div>
+            <section
+              v-if="pendingHumanApproval && pendingHumanApproval.conversationId === agentResult.conversationId"
+              class="human-approval-card"
+            >
+              <div class="human-approval-header">
+                <div>
+                  <span class="status-badge human-approval-badge">人工确认</span>
+                  <h3>{{ pendingHumanApproval.message }}</h3>
+                </div>
+                <span class="human-approval-action">{{ pendingHumanApproval.actionType }}</span>
+              </div>
+              <div class="human-approval-meta">
+                <span>Run #{{ pendingHumanApproval.runId || '-' }}</span>
+                <span v-if="pendingHumanApproval.toolCallId">Tool Call：{{ pendingHumanApproval.toolCallId }}</span>
+                <span v-if="pendingHumanApproval.interruptId">Interrupt：{{ pendingHumanApproval.interruptId }}</span>
+              </div>
+              <textarea
+                v-if="pendingHumanApproval.status === 'editing'"
+                v-model="pendingHumanApproval.editedPayloadText"
+                class="human-approval-editor"
+                rows="8"
+              />
+              <pre v-else class="human-approval-payload">{{ formatHumanApprovalPayload(pendingHumanApproval.payload) }}</pre>
+              <p v-if="pendingHumanApproval.error" class="human-approval-error">{{ pendingHumanApproval.error }}</p>
+              <div v-if="pendingHumanApproval.status === 'selected'" class="human-approval-selected">
+                <strong>{{ humanApprovalDecisionLabel(pendingHumanApproval.selectedDecision) }}</strong>
+                <span>{{ agentRunning ? '正在恢复执行...' : '已提交人工确认。' }}</span>
+              </div>
+              <div v-else-if="pendingHumanApproval.status === 'editing'" class="human-approval-actions">
+                <button
+                  class="primary"
+                  :disabled="agentRunning || !canUseHumanApprovalDecision('edit')"
+                  type="button"
+                  @click="chooseHumanApprovalDecision('edit')"
+                >
+                  编辑后确认
+                </button>
+                <button class="text-button" :disabled="agentRunning" type="button" @click="cancelHumanApprovalEdit">取消编辑</button>
+              </div>
+              <div v-else class="human-approval-actions">
+                <button
+                  v-if="canUseHumanApprovalDecision('approve')"
+                  class="primary"
+                  :disabled="agentRunning"
+                  type="button"
+                  @click="chooseHumanApprovalDecision('approve')"
+                >
+                  确认
+                </button>
+                <button
+                  v-if="canUseHumanApprovalDecision('edit')"
+                  class="secondary"
+                  :disabled="agentRunning"
+                  type="button"
+                  @click="startHumanApprovalEdit"
+                >
+                  编辑
+                </button>
+                <button
+                  v-if="canUseHumanApprovalDecision('reject')"
+                  class="text-button danger"
+                  :disabled="agentRunning"
+                  type="button"
+                  @click="chooseHumanApprovalDecision('reject')"
+                >
+                  拒绝
+                </button>
+              </div>
+            </section>
             <div v-if="agentResult.ticketSuggested && agentRunStatus === 'COMPLETED'" class="agent-action">
               <button
                 class="primary"

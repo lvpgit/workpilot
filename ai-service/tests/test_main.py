@@ -95,3 +95,35 @@ class MainTest(IsolatedAsyncioTestCase):
         self.assertIn("event: answer_delta", response.text)
         self.assertIn('"delta": "你好"', response.text)
         self.assertIn("event: completed", response.text)
+
+    @patch.object(config, "checkpointer_provider", "memory")
+    async def test_chat_resume_stream_endpoint_returns_sse_events(self):
+        def fake_run_agent_resume_stream(request):
+            """模拟人工确认后继续执行的 Agent 流式事件。"""
+            yield {
+                "type": "step",
+                "conversation_id": request.conversation_id,
+                "node": "execute_approved_action",
+                "message": f"human_decision={request.resume['type']}",
+            }
+            yield {
+                "type": "completed",
+                "conversation_id": request.conversation_id,
+                "answer": "工单已创建。",
+                "steps": ["执行已确认操作"],
+                "citations": [],
+                "ticket_suggested": False,
+            }
+
+        with patch("app.main.run_agent_resume_stream", fake_run_agent_resume_stream):
+            with TestClient(app) as client:
+                response = client.post("/agent/chat/resume/stream", json={
+                    "conversation_id": "conv-stream",
+                    "resume": {"type": "approve"},
+                })
+
+        self.assertEqual(200, response.status_code)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        self.assertIn("event: step", response.text)
+        self.assertIn("human_decision=approve", response.text)
+        self.assertIn("event: completed", response.text)

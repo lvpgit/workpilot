@@ -15,11 +15,20 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 当前主线：
 
 ```text
-用户提问 -> Agent 分析 -> 运行记录落库 -> 一键创建工单 -> 工单状态流转 -> 后续人工处理和知识沉淀
+用户提问 -> Agent 分析 -> 工具/RAG/联网搜索 -> 敏感写操作人工确认 -> resume 继续执行 -> 运行记录落库 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
 
 ## 2026-06-07 主要变更
 
+- 新增 LangGraph interrupt/resume 人工确认写操作链路：
+  - ai-service 新增敏感工具 `create_ticket`，通过 backend 内部接口创建真实工单。
+  - `human_approval_node` 在敏感工具调用前触发 `interrupt(...)`，返回待确认 action、payload 和允许决策。
+  - `execute_approved_action_node` 已做成通用节点，通过 `HUMAN_APPROVAL_TOOL_CONFIGS` 支持后续扩展更多需审批工具。
+  - ai-service 新增 `/agent/chat/resume/stream`，使用 `Command(resume=...)` 从同一 LangGraph checkpoint 继续执行。
+  - backend 已透传 `human_interrupt` SSE 事件，新增 `WAITING_FOR_HUMAN` run 状态，并新增 `POST /api/agent/runs/{runId}/resume`。
+  - 前端已展示人工确认卡片，支持确认、拒绝、编辑 JSON 后确认。
+  - 用户已完成真实联调：确认、拒绝、编辑三类操作均能恢复执行并返回最终结果。
+- 并发语义已补充：`human_interrupt` 后会释放会话运行锁，但同一会话存在 `WAITING_FOR_HUMAN` run 时会拒绝新 Agent run，避免覆盖未恢复的 LangGraph checkpoint。
 - 新增 Agent 历史会话展示：前端可以按会话查看历史 run，展示历史问题、回答、状态、步骤、引用和异常信息。
 - 会话标题自动填充已接入：空标题会在运行后使用用户首个问题生成可读标题。
 - 历史回答转工单已接入：历史 run 建议人工介入时，可以基于历史问题和回答创建真实工单。
@@ -42,8 +51,11 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - `steps` 现在会展示 `source_route=...`，工具路由时还会展示 `tool_hint=...`。
 - 用户已完成真实前端验证：普通工具调用、联网搜索、RAG 路由跳过和信息来源路由均可正常工作。
 - 今日验证：
-  - backend 近期测试通过，`Tests run: 57, Failures: 0, Errors: 0`。
-  - ai-service `python -m unittest discover -s tests` 通过，当前为 `Ran 107 tests`。
+  - backend `mvn test` 通过。
+  - backend 定向测试 `mvn -q "-Dtest=AgentClientTest,AgentRunServiceTest" test` 通过。
+  - web `npm.cmd run build` 通过。
+  - ai-service `conda run -n agent-dev python -m unittest discover -s tests -p "test_workflow.py"` 通过。
+  - ai-service `conda run -n agent-dev python -m compileall app` 通过。
 
 ## 当前已完成
 
@@ -286,6 +298,18 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 前端 `steps` 会展示 `source_route`、`retrieval_route`、`retrieval_reason`、必要时展示 `tool_hint` 和工具观测信息。
   - `execute_tool_calls(...)` 保持返回 `ToolMessage`，兼容旧手写工具循环；`execute_tool_calls_with_observations(...)`
     供 LangGraph 节点同时返回 `ToolMessage` 和 `tool_observations`。
+- Phase 9 Agent 人工确认写操作底座：
+  - `create_ticket` 已作为第一个敏感写工具接入 ai-service。
+  - backend 新增内部创建工单接口，ai-service 通过 `X-Internal-Agent-Token` 调用，不直接写 MySQL。
+  - LangGraph 已接入 `human_approval_node` 和 `execute_approved_action_node`；`route_after_llm` 遇到需要人工确认的工具会进入审批节点。
+  - `human_approval_node` 使用 `interrupt(...)` 暂停 graph，并把待确认 payload 作为 `human_interrupt` SSE 事件推给前端。
+  - `execute_approved_action_node` 根据 `approve / reject / edit` 决策执行或取消工具，并把结果作为 `ToolMessage` 回传给 LLM。
+  - ai-service 新增 `AgentResumeRequest` 和 `/agent/chat/resume/stream`，使用 `Command(resume=...)` 恢复同一 `thread_id`。
+  - backend `AgentClient.streamResume(...)` 已代理 ai-service resume stream；`AgentRunService.resumeRun(...)` 会刷新 SSE token、清理旧事件缓存并继续转发后续事件。
+  - `AgentRunEventHub.reset(runId)` 已用于 resume 前丢弃旧的 `human_interrupt` 缓存，避免前端重新订阅时收到旧中断事件。
+  - `agent_runs.status` 运行态新增 `WAITING_FOR_HUMAN`；该状态会释放短时运行锁，但阻止同会话提交新 run。
+  - 前端人工确认卡片已支持查看 payload、编辑 JSON、确认、拒绝，并在提交后继续订阅后续 SSE。
+  - 用户已完成真实联调：同意、拒绝、编辑均能让 Agent 继续正确执行并返回结果。
 
 ## 重要入口
 
@@ -392,7 +416,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：先稳定当前 Phase 8 已接入的工具和信息来源路由，继续通过真实前端问题回归验证 `rag / reuse_recent / tool / direct` 四类路径。
+下一步建议做：围绕已跑通的人工确认链路做体验增强和新审批工具扩展，而不是继续堆类似只读查询工具。
 
 当前完成情况：
 
@@ -405,12 +429,13 @@ npm run build
 7. 只读工单查询工具 `search_tickets` 已接入 backend 内部接口，并已通过 backend 与 ai-service 测试。
 8. 联网搜索工具 `web_search` 已接入 ai-service，并已通过用户真实前端验证。
 9. `decide_retrieval_node` 已升级为信息来源路由，前端步骤会展示 `source_route` 和 `tool_hint`。
+10. `create_ticket` 人工确认写操作链路已完成，确认、拒绝、编辑三类 resume 均已真实联调通过。
 
 建议后续顺序：
 
-1. 保持当前工具集合，继续用真实问题回归验证信息来源路由是否稳定。
-2. 若后续确实需要新增工具，优先通过工具描述和 `SourceRouteDecision` 路由提示接入；只有高置信、低误伤场景才增加确定性 guardrail。
-3. 写操作工具暂缓，等权限、审计、幂等和人工确认节点明确后再做。
+1. 优先补人工确认体验：历史 run 标记、完成后确认摘要、审批 payload 展示优化。
+2. 新增写工具时复用 `HUMAN_APPROVAL_TOOL_CONFIGS` 和通用 `execute_approved_action_node`，例如更新工单状态、关闭工单、写入知识库等。
+3. 继续用真实问题回归验证信息来源路由和工具选择稳定性。
 
 暂缓项：
 
@@ -425,6 +450,12 @@ npm run build
 
 ```text
 请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md 和 docs/roadmap.md，然后继续回归验证 Phase 8 Agent 工具调用和信息来源路由。
+```
+
+如果继续人工确认主线，可以说：
+
+```text
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/api-contract.md 和 docs/langgraph-interrupt-human-in-the-loop.md，然后继续扩展需要人工确认的 Agent 写操作工具。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。
@@ -574,4 +605,5 @@ npm run build
 1. 阶段 6.5 并发治理主线已完成并通过真实多标签页联调。
 2. Phase 7 Agent 实时执行过程、SSE 流式输出、历史会话展示、会话标题自动填充和历史回答转工单均已完成。
 3. 已新增 `docs/realtime-protocols.md`，用于记录 Polling、SSE、WebSocket、fetch stream 的概念、区别和适用场景；后续协议相关知识可以继续追加到该文档。
-4. 当前进入 Phase 8 Agent 工具能力扩展；`search_tickets`、`web_search` 和信息来源路由已完成，下一步先稳定现有工具链路和路由效果。
+4. Phase 8 Agent 工具能力扩展中的 `search_tickets`、`web_search` 和信息来源路由已完成。
+5. Phase 9 LangGraph interrupt/resume 人工确认写操作底座已完成；`create_ticket` 已通过确认、拒绝、编辑三类真实联调。

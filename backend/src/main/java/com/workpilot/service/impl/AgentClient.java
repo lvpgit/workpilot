@@ -75,12 +75,22 @@ public class AgentClient {
 
     /** 调用 ai-service 的流式 Agent 接口，并将 SSE 事件逐条交给回调处理器。 */
     public void streamChat(AgentChatRequest request, AgentStreamEventHandler eventHandler) {
+        stream("/agent/chat/stream", buildRequestBody(request), eventHandler);
+    }
+
+    /** 调用 ai-service 的 resume 流式接口，从 LangGraph interrupt checkpoint 继续执行。 */
+    public void streamResume(String conversationId, Map<String, Object> resume, AgentStreamEventHandler eventHandler) {
+        stream("/agent/chat/resume/stream", buildResumeRequestBody(conversationId, resume), eventHandler);
+    }
+
+    /** 向 ai-service 发起 SSE 流式调用，并将事件逐条交给回调处理器。 */
+    private void stream(String uri, Map<String, Object> requestBody, AgentStreamEventHandler eventHandler) {
         try {
             restClient.post()
-                    .uri("/agent/chat/stream")
+                    .uri(uri)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.TEXT_EVENT_STREAM)
-                    .body(buildRequestBody(request))
+                    .body(requestBody)
                     .exchange((clientRequest, clientResponse) -> {
                         if (clientResponse.getStatusCode().isError()) {
                             String responseBody = new String(clientResponse.getBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -184,6 +194,15 @@ public class AgentClient {
                     text(data, "error"),
                     text(data, "message")
             ));
+            case "human_interrupt" -> eventHandler.onHumanInterrupt(new AgentStreamHumanInterruptEvent(
+                    firstText(data, "conversation_id", "conversationId"),
+                    firstText(data, "interrupt_id", "interruptId"),
+                    firstText(data, "actionType", "action_type"),
+                    firstText(data, "toolCallId", "tool_call_id"),
+                    text(data, "message"),
+                    objectMap(data, "payload"),
+                    firstStringList(data, "allowedDecisions", "allowed_decisions")
+            ));
             default -> log.debug("忽略 ai-service 未识别 SSE 事件，eventName={}", eventName);
         }
     }
@@ -203,6 +222,17 @@ public class AgentClient {
         return value.isMissingNode() || value.isNull() ? "" : value.asText();
     }
 
+    /** 从 JSON 对象按顺序读取第一个非空文本字段。 */
+    private String firstText(JsonNode data, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            String value = text(data, fieldName);
+            if (!value.isBlank()) {
+                return value;
+            }
+        }
+        return "";
+    }
+
     /** 从 JSON 对象读取字符串数组字段，字段缺失或不是数组时返回空列表。 */
     private List<String> stringList(JsonNode data, String fieldName) {
         JsonNode value = data.path(fieldName);
@@ -212,10 +242,41 @@ public class AgentClient {
         return objectMapper.convertValue(value, objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
     }
 
+    /** 从 JSON 对象按顺序读取第一个字符串数组字段。 */
+    private List<String> firstStringList(JsonNode data, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            List<String> values = stringList(data, fieldName);
+            if (!values.isEmpty()) {
+                return values;
+            }
+        }
+        return List.of();
+    }
+
+    /** 从 JSON 对象读取对象字段，字段缺失或不是对象时返回空 Map。 */
+    private Map<String, Object> objectMap(JsonNode data, String fieldName) {
+        JsonNode value = data.path(fieldName);
+        if (!value.isObject()) {
+            return Map.of();
+        }
+        return objectMapper.convertValue(
+                value,
+                objectMapper.getTypeFactory().constructMapType(Map.class, String.class, Object.class)
+        );
+    }
+
     private Map<String, Object> buildRequestBody(AgentChatRequest request) {
         Map<String, Object> body = new HashMap<>();
         body.put("conversation_id", request.conversationId());
         body.put("message", request.message());
+        return body;
+    }
+
+    /** 构建 ai-service resume stream 请求体，字段名与 ai-service Pydantic schema 保持一致。 */
+    private Map<String, Object> buildResumeRequestBody(String conversationId, Map<String, Object> resume) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("conversation_id", conversationId);
+        body.put("resume", resume == null ? Map.of() : resume);
         return body;
     }
 
@@ -252,6 +313,10 @@ public class AgentClient {
 
         /** 处理 Agent 执行失败事件。 */
         void onFailed(AgentStreamFailedEvent event);
+
+        /** 处理 Agent 人工确认中断事件。 */
+        default void onHumanInterrupt(AgentStreamHumanInterruptEvent event) {
+        }
     }
 
     /** ai-service step SSE 事件。 */
@@ -274,5 +339,17 @@ public class AgentClient {
 
     /** ai-service failed SSE 事件。 */
     public record AgentStreamFailedEvent(String conversationId, String error, String message) {
+    }
+
+    /** ai-service human_interrupt SSE 事件。 */
+    public record AgentStreamHumanInterruptEvent(
+            String conversationId,
+            String interruptId,
+            String actionType,
+            String toolCallId,
+            String message,
+            Map<String, Object> payload,
+            List<String> allowedDecisions
+    ) {
     }
 }

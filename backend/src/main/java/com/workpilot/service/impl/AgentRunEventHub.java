@@ -76,6 +76,16 @@ public class AgentRunEventHub {
     }
 
     /**
+     * 清理指定 run 的内存事件流，通常用于 resume 前丢弃旧的人工确认中断事件。
+     */
+    public void reset(Long runId) {
+        RunEventStream stream = streams.remove(runId);
+        if (stream != null) {
+            stream.complete();
+        }
+    }
+
+    /**
      * 内存事件流：保存当前 会话 的所有待回放的事件。即待向前端发送的事件。在请求ai-service时产生的事件，会保存在RunEventStream中。
      * 每个RunEventStream都是一个单独的会话所存放的事件流。
      */

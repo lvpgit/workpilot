@@ -96,7 +96,7 @@
 - 已完成历史回答转工单：历史 run 建议人工介入时，前端可基于历史问题和回答创建真实工单
 - `AgentRunEventHub` 已增加单 run 最大缓存事件数配置，当前边界暂不继续扩展
 
-## 当前：Phase 8 Agent 工具调用增强
+## 已完成：Phase 8 Agent 工具调用增强
 
 - 已完成只读工单查询工具 `search_tickets`，支持按关键词、状态、优先级和数量上限查询工单
 - 已新增 backend 内部 Agent 工具接口，ai-service 通过 `X-Internal-Agent-Token` 调用 backend，不直接连接 MySQL
@@ -106,10 +106,26 @@
 - 已完成信息来源路由重构：`decide_retrieval_node` 会判断 `source_route=rag|reuse_recent|tool|direct`
 - 工单业务数据查询和联网搜索类问题会跳过 RAG，`steps` 会展示 `source_route=tool`、`tool_hint=...`、`retrieval_route=skip` 和跳过原因
 - 当前工具只聚焦查询和回答，不修改业务状态，不触发写操作
-- 下一步先稳定现有工具链路和信息来源路由，不继续扩展相似查询工具
-- 为写操作工具增加权限控制、审计和幂等
-- 人工确认节点
-- 真实 Agent 节点执行轨迹落库
+
+## 已完成：Phase 9 LangGraph interrupt/resume 人工确认
+
+- 已新增 `docs/langgraph-interrupt-human-in-the-loop.md`，记录 LangGraph `interrupt`、`Command(resume=...)`、checkpointer 和 Human-in-the-Loop 的关系
+- 已完成第一个敏感写工具 `create_ticket`：Agent 可以提议创建工单，但真实写操作需要人工确认
+- ai-service 已新增 `human_approval_node`，在敏感工具执行前调用 `interrupt(...)` 并返回待确认 payload
+- ai-service 已新增通用 `execute_approved_action_node`，根据 `approve / reject / edit` 决策执行或取消敏感工具
+- ai-service 已新增 `/agent/chat/resume/stream`，使用 `Command(resume=...)` 从同一 `conversation_id/thread_id` 的 checkpoint 继续执行
+- backend 已透传 `human_interrupt` SSE 事件，并新增 `WAITING_FOR_HUMAN` run 状态
+- backend 已新增 `POST /api/agent/runs/{runId}/resume`，用于提交人工确认结果并继续代理 ai-service resume stream
+- 前端已展示人工确认卡片，支持确认、拒绝和编辑 JSON 后确认
+- `human_interrupt` 后会释放短时运行锁；同一会话存在 `WAITING_FOR_HUMAN` run 时会拒绝新 Agent run，避免覆盖未恢复的 checkpoint
+- 已完成真实联调：确认、拒绝、编辑三类操作均能恢复 Agent 执行并返回最终结果
+
+## 当前：Phase 9.5 人工确认体验与写工具扩展
+
+- 补充历史记录中的人工确认标记和审批摘要展示
+- 为更多写操作工具复用 `HUMAN_APPROVAL_TOOL_CONFIGS`，例如更新工单状态、关闭工单、写入知识库等
+- 继续补权限、审计、幂等和失败补偿细节
+- 评估是否将更细粒度的真实 Agent 节点执行轨迹落库
 
 ## 后续：系统治理与生产化边界
 

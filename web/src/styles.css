@@ -237,6 +237,115 @@ textarea {
   margin-top: 14px;
 }
 
+.human-approval-card {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #f5c56f;
+  border-radius: 8px;
+  background: #fffaf0;
+  margin-top: 14px;
+  padding: 14px;
+}
+
+.human-approval-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.human-approval-header h3 {
+  color: #1f2937;
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 8px 0 0;
+}
+
+.human-approval-badge {
+  background: #fff0c2;
+  color: #92520c;
+}
+
+.human-approval-action {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #92520c;
+  font-size: 12px;
+  font-weight: 800;
+  max-width: 180px;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+}
+
+.human-approval-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #7c5b21;
+  font-size: 12px;
+}
+
+.human-approval-meta span {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  padding: 5px 8px;
+}
+
+.human-approval-payload {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid #f4d69a;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+  padding: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.human-approval-editor {
+  min-height: 180px;
+  border-color: #f4c76f;
+  background: #ffffff;
+  font-family: "Cascadia Mono", Consolas, "Microsoft YaHei", monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.human-approval-error {
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fff1f2;
+  color: #be123c;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.human-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.human-approval-selected {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #64748b;
+}
+
+.human-approval-selected strong {
+  border-radius: 999px;
+  background: #ecfdf3;
+  color: #167345;
+  padding: 6px 10px;
+}
+
 label {
   color: #475569;
   font-weight: 700;
@@ -645,5 +754,14 @@ th {
 
   .citation-score {
     align-self: flex-start;
+  }
+
+  .human-approval-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .human-approval-action {
+    max-width: 100%;
   }
 }

@@ -6,6 +6,7 @@ from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
 
 from app.agent.checkpointer_factory import (
     CheckpointerContext,
@@ -28,10 +29,12 @@ from app.agent.nodes import (
     route_after_retrieval_decision,
     route_after_tools,
     summarize_messages_node,
+    human_approval_node,
+    execute_approved_action_node,
 )
 from app.agent.state import AgentState
 from app.config import config
-from app.schemas import AgentChatRequest, AgentChatResponse
+from app.schemas import AgentChatRequest, AgentChatResponse, AgentResumeRequest
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +46,8 @@ STREAM_STEP_LABELS = {
     "prepare_prompt": "准备模型输入",
     "summarize_messages": "压缩较早对话上下文",
     "call_llm": "生成回答",
+    "human_approval": "等待人工确认",
+    "execute_approved_action": "执行已确认操作",
     "execute_tools": "执行工具调用",
     "build_response": "整理 Agent 响应",
     "fallback": "生成降级回答",
@@ -64,6 +69,8 @@ def build_agent(checkpointer: BaseCheckpointSaver | None = None):
     agent_builder.add_node("build_response", build_response_node)
     agent_builder.add_node("fallback", fallback_node)
     agent_builder.add_node("record_conversation", record_conversation_node)
+    agent_builder.add_node("human_approval", human_approval_node)
+    agent_builder.add_node("execute_approved_action", execute_approved_action_node)
 
     agent_builder.add_edge(START, "reset_turn")
     agent_builder.add_edge("reset_turn", "decide_retrieval")
@@ -79,8 +86,10 @@ def build_agent(checkpointer: BaseCheckpointSaver | None = None):
     agent_builder.add_conditional_edges(
         "call_llm",
         route_after_llm,
-        ["execute_tools", "build_response", "fallback"],
+        ["human_approval", "execute_tools", "build_response", "fallback"],
     )
+    agent_builder.add_edge("human_approval", "execute_approved_action")
+    agent_builder.add_edge("execute_approved_action", "call_llm")
     agent_builder.add_conditional_edges(
         "execute_tools",
         route_after_tools,
@@ -212,6 +221,65 @@ def _collect_final_payload(final_payload: dict[str, Any], update: Any) -> None:
             final_payload[field_name] = update[field_name]
 
 
+def _extract_interrupt_value(interrupt_obj: Any) -> Any:
+    """从 LangGraph Interrupt 对象或兼容字典中提取中断业务载荷。"""
+    if isinstance(interrupt_obj, dict) and "value" in interrupt_obj:
+        return interrupt_obj["value"]
+    return getattr(interrupt_obj, "value", interrupt_obj)
+
+
+def _extract_interrupt_id(interrupt_obj: Any) -> str | None:
+    """从 LangGraph Interrupt 对象或兼容字典中提取中断 ID。"""
+    interrupt_id = interrupt_obj.get("id") if isinstance(interrupt_obj, dict) else getattr(interrupt_obj, "id", None)
+    return interrupt_id if isinstance(interrupt_id, str) and interrupt_id else None
+
+
+def _build_human_interrupt_event(
+    conversation_id: str,
+    interrupt_value: Any,
+    interrupt_id: str | None,
+) -> dict[str, Any]:
+    """将 LangGraph interrupt 载荷转换为前端可直接消费的人工确认事件。"""
+    event: dict[str, Any] = {
+        "type": "human_interrupt",
+        "conversation_id": conversation_id,
+    }
+    if interrupt_id:
+        event["interrupt_id"] = interrupt_id
+
+    if not isinstance(interrupt_value, dict):
+        event["payload"] = interrupt_value
+        return event
+
+    payload = interrupt_value.get("payload", {})
+    allowed_decisions = interrupt_value.get("allowedDecisions") or interrupt_value.get("allowed_decisions")
+    event.update({
+        "actionType": interrupt_value.get("actionType") or interrupt_value.get("action_type"),
+        "toolCallId": interrupt_value.get("toolCallId") or interrupt_value.get("tool_call_id"),
+        "message": interrupt_value.get("message"),
+        "payload": payload,
+    })
+    if isinstance(allowed_decisions, list):
+        event["allowedDecisions"] = allowed_decisions
+    return event
+
+
+def _extract_interrupt_event(conversation_id: str, data: Any) -> dict[str, Any] | None:
+    """从 updates stream 数据中识别 LangGraph interrupt 并构建 SSE 事件。"""
+    if not isinstance(data, dict) or "__interrupt__" not in data:
+        return None
+
+    interrupts = data.get("__interrupt__")
+    if isinstance(interrupts, (list, tuple)) and interrupts:
+        interrupt_obj = interrupts[0]
+    else:
+        interrupt_obj = interrupts
+    # interrupt_obj中存着调用interrupt的参数
+    interrupt_value = _extract_interrupt_value(interrupt_obj)
+    interrupt_id = _extract_interrupt_id(interrupt_obj)
+    return _build_human_interrupt_event(conversation_id, interrupt_value, interrupt_id)
+
+
 def _extract_tool_observations(update: Any) -> list[str]:
     """从节点更新中提取可实时展示的工具观测信息。"""
     if not isinstance(update, dict):
@@ -229,7 +297,7 @@ def _extract_tool_observations(update: Any) -> list[str]:
 
 
 def _build_completed_stream_event(
-    request: AgentChatRequest,
+    conversation_id: str,
     answer_parts: list[str],
     final_payload: dict[str, Any],
 ) -> dict[str, Any]:
@@ -237,7 +305,7 @@ def _build_completed_stream_event(
     answer = final_payload.get("answer") or "".join(answer_parts)
     return {
         "type": "completed",
-        "conversation_id": request.conversation_id,
+        "conversation_id": conversation_id,
         "answer": answer,
         "steps": final_payload.get("steps", []),
         "citations": final_payload.get("citations", []),
@@ -245,21 +313,21 @@ def _build_completed_stream_event(
     }
 
 
-def run_agent_stream(request: AgentChatRequest) -> Iterator[dict[str, Any]]:
-    """以事件流形式执行 LangGraph Agent，并输出步骤、回答增量和最终结果。"""
+def _run_agent_stream_events(
+    conversation_id: str,
+    stream_input: Any,
+) -> Iterator[dict[str, Any]]:
+    """执行 LangGraph stream，并统一转换为前端 SSE 事件字典。"""
     if config.checkpointer_provider == "redis" and _checkpointer_context is None:
         raise RuntimeError("Redis checkpointer 尚未初始化")
 
-    graph_config = {"configurable": {"thread_id": request.conversation_id}}
+    graph_config = {"configurable": {"thread_id": conversation_id}}
     answer_parts: list[str] = []
     final_payload: dict[str, Any] = {}
 
     try:
         for chunk in agent.stream(
-            {
-                "request": request,
-                "stream_answer_enabled": True,
-            },
+            stream_input,
             config=graph_config,
             stream_mode=["updates", "custom"],
         ):
@@ -267,18 +335,23 @@ def run_agent_stream(request: AgentChatRequest) -> Iterator[dict[str, Any]]:
             data = _extract_stream_data(chunk)
 
             if stream_mode == "updates" and isinstance(data, dict):
+                interrupt_event = _extract_interrupt_event(conversation_id, data)
+                if interrupt_event is not None:
+                    yield interrupt_event
+                    return
+
                 for node_name, node_update in data.items():
                     if node_name in STREAM_STEP_LABELS:
                         yield {
                             "type": "step",
-                            "conversation_id": request.conversation_id,
+                            "conversation_id": conversation_id,
                             "node": node_name,
                             "message": STREAM_STEP_LABELS[node_name],
                         }
                     for observation in _extract_tool_observations(node_update):
                         yield {
                             "type": "step",
-                            "conversation_id": request.conversation_id,
+                            "conversation_id": conversation_id,
                             "node": node_name,
                             "message": observation,
                         }
@@ -293,19 +366,38 @@ def run_agent_stream(request: AgentChatRequest) -> Iterator[dict[str, Any]]:
                     answer_parts.append(content)
                     yield {
                         "type": "answer_delta",
-                        "conversation_id": request.conversation_id,
+                        "conversation_id": conversation_id,
                         "delta": content,
                     }
 
-        yield _build_completed_stream_event(request, answer_parts, final_payload)
+        yield _build_completed_stream_event(conversation_id, answer_parts, final_payload)
     except Exception as error:
-        logger.exception("LangGraph Agent 流式执行失败，conversationId=%s", request.conversation_id)
+        logger.exception("LangGraph Agent 流式执行失败，conversationId=%s", conversation_id)
         yield {
             "type": "failed",
-            "conversation_id": request.conversation_id,
+            "conversation_id": conversation_id,
             "error": type(error).__name__,
             "message": str(error),
         }
+
+
+def run_agent_stream(request: AgentChatRequest) -> Iterator[dict[str, Any]]:
+    """以事件流形式执行首轮 Agent 请求，并输出步骤、回答增量和最终结果。"""
+    yield from _run_agent_stream_events(
+        request.conversation_id,
+        {
+            "request": request,
+            "stream_answer_enabled": True,
+        },
+    )
+
+
+def run_agent_resume_stream(request: AgentResumeRequest) -> Iterator[dict[str, Any]]:
+    """根据前端人工审批结果恢复 LangGraph Agent，并继续输出流式事件。"""
+    yield from _run_agent_stream_events(
+        request.conversation_id,
+        Command(resume=request.resume),  #request.resume中存着前端人工审批结果,此时graph继续从中断节点恢复执行，
+    )
 
 
 def delete_agent_checkpoint(conversation_id: str) -> None:

@@ -1,5 +1,6 @@
 import logging
-from typing import Literal
+import json
+from typing import Any, Literal
 
 from langchain_core.messages import (
     AIMessage,
@@ -10,6 +11,7 @@ from langchain_core.messages import (
     message_chunk_to_message,
 )
 from langgraph.config import get_stream_writer
+from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
 from app.agent.llm_client import SYSTEM_PROMPT, build_user_prompt, get_llm_model
@@ -25,10 +27,39 @@ from app.agent.tool_executor import execute_tool_calls_with_observations, list_t
 from app.config import config
 from app.observability import record_llm_fallback
 from app.rag.retrieval import retrieve_knowledge
+from app.tools.request_create_ticket import create_ticket
 
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 1
+
+
+def _default_approval_payload_normalizer(payload: dict[str, Any]) -> dict[str, Any]:
+    """默认人工确认 payload 归一化逻辑，保留工具参数原始结构。"""
+    return dict(payload)
+
+
+def _normalize_create_ticket_approval_payload(payload: dict[str, Any]) -> dict[str, str]:
+    """归一化 create_ticket 人工确认 payload，确保前端和工具看到一致的字段格式。"""
+    return {
+        "title": str(payload.get("title") or "").strip(),
+        "description": str(payload.get("description") or "").strip(),
+        "priority": str(payload.get("priority") or "").strip().upper(),
+    }
+
+
+HUMAN_APPROVAL_TOOL_CONFIGS = {
+    "create_ticket": {
+        "tool_getter": lambda: create_ticket,
+        "message": "Agent 请求创建工单，请确认是否执行。",
+        "allowed_decisions": ["approve", "edit", "reject"],
+        "payload_normalizer": _normalize_create_ticket_approval_payload,
+        "success_field": "created",
+        "result_id_field": "ticket_id",
+        "result_id_observation": "created_ticket_id",
+    },
+}
+HUMAN_APPROVAL_TOOL_NAMES = set(HUMAN_APPROVAL_TOOL_CONFIGS)
 _TICKET_QUERY_KEYWORDS = [
     "工单",
     "ticket",
@@ -129,6 +160,8 @@ def reset_turn_node(_: AgentState) -> dict:
         "steps": [],
         "tool_rounds": 0,
         "tool_observations": [],
+        "pending_human_action": None,
+        "human_decision": None,
         "retrieval_error": None,
         "error": None,
     }
@@ -487,6 +520,242 @@ def call_llm_node(state: AgentState) -> dict:
         logger.exception("LangGraph LLM 调用失败，异常类型=%s", type(error).__name__)
         return {"error": type(error).__name__}
 
+def human_approval_node(state: AgentState) -> dict:
+    """对敏感工具调用发起人工审核，暂停 Graph 并在 resume 后记录人工决策。"""
+    messages = state.get("messages", [])
+    if not messages:
+        raise ValueError("工具执行前消息不能为空")
+
+    tool_calls = getattr(messages[-1], "tool_calls", [])
+    if not tool_calls:
+        return {}
+
+    pending_tool_call = _find_human_approval_tool_call(tool_calls)
+    if pending_tool_call is None:
+        return {}
+
+    interrupt_payload = _build_human_interrupt_payload(pending_tool_call)
+    human_decision = interrupt(interrupt_payload)
+    # human_decision就是恢复graph执行时前端传回来的人工决策，request.resume
+    normalized_decision = _normalize_human_decision(human_decision)
+
+    return {
+        "pending_human_action": {
+            "action_type": interrupt_payload["actionType"],
+            "tool_call_id": interrupt_payload["toolCallId"],
+            "tool_name": pending_tool_call.get("name"),
+            "tool_call": _copy_tool_call(pending_tool_call),
+            "payload": interrupt_payload["payload"],
+        },
+        "human_decision": normalized_decision,
+        "tool_observations": [
+            "human_review_required=true",
+            f"human_action={interrupt_payload['actionType']}",
+            f"human_decision={normalized_decision['type']}",
+        ],
+    }
+
+
+def _find_human_approval_tool_call(tool_calls: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """从 LLM 工具调用列表中选出第一个需要人工确认的敏感工具调用。"""
+    for tool_call in tool_calls:
+        tool_name = tool_call.get("name")
+        if isinstance(tool_name, str) and tool_name in HUMAN_APPROVAL_TOOL_NAMES:
+            return tool_call
+    return None
+
+
+def _build_human_interrupt_payload(tool_call: dict[str, Any]) -> dict[str, Any]:
+    """构造返回给前端确认卡片使用的 interrupt payload。"""
+    args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    tool_name = str(tool_call.get("name") or "")
+    config = _get_human_approval_tool_config(tool_name)
+    payload_normalizer = config.get("payload_normalizer", _default_approval_payload_normalizer)
+    return {
+        "type": "human_interrupt",
+        "actionType": tool_name,
+        "toolCallId": str(tool_call.get("id") or ""),
+        "message": config["message"],
+        "payload": payload_normalizer(args),
+        "allowedDecisions": config["allowed_decisions"],
+    }
+
+
+def _normalize_human_decision(decision: Any) -> dict[str, Any]:
+    """归一化前端 resume 回传的人工决策，便于后续执行节点统一处理。"""
+    if not isinstance(decision, dict):
+        return {
+            "type": "reject",
+            "payload": {},
+            "reason": "人工决策格式无效，已按拒绝处理",
+        }
+
+    decision_type = str(decision.get("type") or decision.get("decision") or "").strip().lower()
+    if decision_type not in {"approve", "edit", "reject"}:
+        decision_type = "reject"
+
+    payload = decision.get("payload")
+    if not isinstance(payload, dict):
+        payload = {}
+
+    normalized = {
+        "type": decision_type,
+        "payload": payload,
+    }
+    reason = decision.get("reason")
+    if isinstance(reason, str) and reason.strip():
+        normalized["reason"] = reason.strip()
+    return normalized
+
+
+def _copy_tool_call(tool_call: dict[str, Any]) -> dict[str, Any]:
+    """复制工具调用的关键字段，避免后续节点依赖 LangChain 消息对象内部结构。"""
+    args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    return {
+        "id": str(tool_call.get("id") or ""),
+        "name": str(tool_call.get("name") or ""),
+        "args": dict(args),
+        "type": str(tool_call.get("type") or "tool_call"),
+    }
+
+
+def execute_approved_action_node(state: AgentState) -> dict:
+    """根据人工审核决策执行或取消敏感写操作，并把结果作为 ToolMessage 交回 LLM。"""
+    pending_action = state.get("pending_human_action")
+    human_decision = state.get("human_decision")
+    if not isinstance(pending_action, dict) or not isinstance(human_decision, dict):
+        return {"error": "缺少人工审核上下文"}
+
+    tool_name = str(pending_action.get("tool_name") or pending_action.get("action_type") or "")
+    tool_call_id = str(pending_action.get("tool_call_id") or "")
+    if tool_name not in HUMAN_APPROVAL_TOOL_CONFIGS or not tool_call_id:
+        return {"error": "不支持的人工审核动作"}
+
+    decision_type = str(human_decision.get("type") or "").strip().lower()
+    if decision_type == "reject":
+        tool_result = _build_rejected_action_result(tool_name, pending_action, human_decision)
+    elif decision_type in {"approve", "edit"}:
+        tool_result = _execute_approved_tool_action(tool_name, pending_action, human_decision)
+    else:
+        tool_result = _build_rejected_action_result(
+            tool_name,
+            pending_action,
+            {"type": "reject", "reason": "人工决策类型无效，已取消执行"},
+        )
+
+    tool_message = ToolMessage(
+        content=json.dumps(tool_result, ensure_ascii=False),
+        tool_call_id=tool_call_id,
+        name=tool_name,
+    )
+    observations = [
+        *state.get("tool_observations", []),
+        f"tool_call={tool_name}",
+        f"human_decision={decision_type or 'reject'}",
+        f"tool_result_count={_extract_action_result_count(tool_name, tool_result)}",
+    ]
+    result_id = _extract_action_result_id(tool_name, tool_result)
+    if result_id is not None:
+        result_id_observation = HUMAN_APPROVAL_TOOL_CONFIGS[tool_name].get("result_id_observation", "result_id")
+        observations.append(f"{result_id_observation}={result_id}")
+    if tool_result.get("cancelled"):
+        observations.append("human_action_cancelled=true")
+
+    return {
+        "messages": [tool_message],
+        "tool_rounds": state.get("tool_rounds", 0) + 1,
+        "tool_observations": observations,
+        "error": None,
+    }
+
+
+def _execute_approved_tool_action(
+    tool_name: str,
+    pending_action: dict[str, Any],
+    human_decision: dict[str, Any],
+) -> dict:
+    """在人工批准后调用对应敏感工具；edit 决策会用修改后的字段覆盖原始草稿。"""
+    payload = _build_approved_action_payload(tool_name, pending_action, human_decision)
+    tool = HUMAN_APPROVAL_TOOL_CONFIGS[tool_name]["tool_getter"]()
+    result = tool.invoke(payload)
+    if not isinstance(result, dict):
+        return {"result": result}
+    return result
+
+
+def _build_approved_action_payload(
+    tool_name: str,
+    pending_action: dict[str, Any],
+    human_decision: dict[str, Any],
+) -> dict[str, Any]:
+    """合并原始待确认参数和人工编辑参数，生成最终写操作 payload。"""
+    original_payload = pending_action.get("payload")
+    if not isinstance(original_payload, dict):
+        original_payload = {}
+
+    edited_payload = human_decision.get("payload") if human_decision.get("type") == "edit" else {}
+    if not isinstance(edited_payload, dict):
+        edited_payload = {}
+
+    merged_payload = {
+        **original_payload,
+        **{
+            key: value
+            for key, value in edited_payload.items()
+            if value is not None
+        },
+    }
+    config = _get_human_approval_tool_config(tool_name)
+    payload_normalizer = config.get("payload_normalizer", _default_approval_payload_normalizer)
+    return payload_normalizer(merged_payload)
+
+
+def _build_rejected_action_result(
+    tool_name: str,
+    pending_action: dict[str, Any],
+    human_decision: dict[str, Any],
+) -> dict:
+    """构造人工拒绝执行时的工具结果，保持和真实工具执行结果一样进入 ToolMessage。"""
+    payload = pending_action.get("payload")
+    if not isinstance(payload, dict):
+        payload = {}
+    return {
+        "executed": False,
+        "cancelled": True,
+        "tool": tool_name,
+        "payload": payload,
+        "reason": human_decision.get("reason") or "用户已取消创建工单",
+    }
+
+
+def _extract_action_result_count(tool_name: str, result: Any) -> int:
+    """从写操作结果中提取 steps 可展示的结果数量。"""
+    if not isinstance(result, dict):
+        return 1 if result is not None else 0
+    success_field = HUMAN_APPROVAL_TOOL_CONFIGS[tool_name].get("success_field")
+    if isinstance(success_field, str) and result.get(success_field):
+        return 1
+    return 0
+
+
+def _extract_action_result_id(tool_name: str, result: Any) -> Any:
+    """按敏感工具配置提取执行结果 ID，用于 steps 展示。"""
+    if not isinstance(result, dict):
+        return None
+    result_id_field = HUMAN_APPROVAL_TOOL_CONFIGS[tool_name].get("result_id_field")
+    if isinstance(result_id_field, str):
+        return result.get(result_id_field)
+    return None
+
+
+def _get_human_approval_tool_config(tool_name: str) -> dict[str, Any]:
+    """读取敏感工具人工确认配置，未注册时抛出明确错误。"""
+    config = HUMAN_APPROVAL_TOOL_CONFIGS.get(tool_name)
+    if config is None:
+        raise ValueError(f"未注册的人工确认工具：{tool_name}")
+    return config
+
+
 def summarize_messages_node(state: AgentState)->dict:
     """压缩较早的对话消息，并用 RemoveMessage 从 checkpoint 中删除已摘要消息。"""
     messages = state.get("messages", [])
@@ -643,6 +912,8 @@ def route_after_llm(state: AgentState) -> str:
         if state.get("tool_rounds", 0) >= MAX_TOOL_ROUNDS:
             logger.warning("LangGraph 工具调用轮次已达到上限")
             return "fallback"
+        if any(tool_call.get("name") in HUMAN_APPROVAL_TOOL_NAMES for tool_call in tool_calls):
+            return "human_approval"
         return "execute_tools"
 
     if _get_message_text(last_message):

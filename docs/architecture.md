@@ -21,7 +21,7 @@ FastAPI ai-service
   |-- LangChain: 模型与工具适配
   |-- Qdrant: 向量检索
   |-- Redis Checkpoint: thread 短期记忆、TTL 与跨进程恢复
-  |-- backend 内部接口: 只读业务工具查询
+  |-- backend 内部接口: 业务工具查询与受控写操作
 ```
 
 ## 后端职责
@@ -31,6 +31,8 @@ FastAPI ai-service
 - 与 AI 服务通信
 - 控制哪些工具允许被 Agent 调用
 - 为 Agent 只读业务工具提供内部接口，例如工单查询 `search_tickets`
+- 为 Agent 敏感写工具提供内部接口，例如人工确认后的 `create_ticket`
+- 代理 ai-service 的 `human_interrupt` / `resume` 流式事件，并维护 `WAITING_FOR_HUMAN` run 状态
 - 保存 Agent 执行轨迹和用户反馈
 
 ## AI 服务职责
@@ -40,6 +42,7 @@ FastAPI ai-service
 - 短期记忆恢复、上下文窗口裁剪和较早对话摘要
 - 工具调用参数生成
 - 通过 backend 内部接口执行只读业务工具，不直接访问业务数据库
+- 通过 LangGraph `interrupt/resume` 实现敏感写工具的人工确认
 - 回答生成和引用来源整理
 - 失败回退和人工确认节点
 
@@ -49,6 +52,10 @@ Qdrant 检索、过滤、rerank 和上下文拼装。
 当前 `search_tickets` 工具已经接入：ai-service 生成工具调用参数后，通过 backend
 `GET /api/internal/agent-tools/tickets/search` 查询工单，并使用 `X-Internal-Agent-Token`
 完成内部鉴权。
+
+当前 `create_ticket` 敏感写工具也已经接入：ai-service 先触发 `human_interrupt`，前端确认 / 拒绝 / 编辑后，
+backend 调用 ai-service resume stream。只有确认或编辑后确认时，ai-service 才会通过 backend
+`POST /api/internal/agent-tools/tickets` 创建真实工单。
 
 ## 两个 Redis 的职责
 
@@ -65,6 +72,7 @@ Qdrant 检索、过滤、rerank 和上下文拼装。
 - 知识库管理
 - 工单流转
 - Agent 历史会话展示、历史 run 详情和历史回答转工单
+- 人工确认卡片：展示待执行 payload，支持确认、拒绝和编辑后确认
 - 工具配置
 - 执行轨迹可视化
 - 系统管理

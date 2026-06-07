@@ -1,6 +1,7 @@
 package com.workpilot.module.agent;
 
 import com.workpilot.controller.InternalAgentToolController;
+import com.workpilot.pojo.dto.CreateTicketRequest;
 import com.workpilot.pojo.vo.TicketResponse;
 import com.workpilot.service.impl.TicketService;
 import org.junit.jupiter.api.Test;
@@ -49,5 +50,16 @@ class InternalAgentToolControllerTest {
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().title()).isEqualTo("支付失败");
         verify(ticketService).search("支付", "OPEN", "HIGH", 5);
+    }
+
+    @Test
+    void createTicketReturnsCreatedId() {
+        CreateTicketRequest request = new CreateTicketRequest("支付失败", "支付网关超时", "HIGH");
+        when(ticketService.create(request)).thenReturn(9L);
+
+        Long id = controller.createTicket("token-1", request).data().get("id");
+
+        assertThat(id).isEqualTo(9L);
+        verify(ticketService).create(request);
     }
 }

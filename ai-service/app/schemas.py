@@ -1,3 +1,5 @@
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -16,6 +18,13 @@ class KnowledgeContextItem(BaseModel):
 class AgentChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)
     message: str = Field(min_length=1)
+
+
+class AgentResumeRequest(BaseModel):
+    """前端确认人工审批后，用于恢复指定 LangGraph thread 执行的请求。"""
+
+    conversation_id: str = Field(min_length=1)
+    resume: dict[str, Any]
 
 
 class AgentChatResponse(BaseModel):

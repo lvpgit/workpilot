@@ -3,6 +3,7 @@ package com.workpilot.module.agent;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
+import com.workpilot.pojo.dto.AgentRunResumeRequest;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
@@ -11,6 +12,7 @@ import com.workpilot.service.impl.AgentClient;
 import com.workpilot.service.impl.AgentClient.AgentStreamCompletedEvent;
 import com.workpilot.service.impl.AgentClient.AgentStreamDeltaEvent;
 import com.workpilot.service.impl.AgentClient.AgentStreamEventHandler;
+import com.workpilot.service.impl.AgentClient.AgentStreamHumanInterruptEvent;
 import com.workpilot.service.impl.AgentClient.AgentStreamStepEvent;
 import com.workpilot.service.impl.AgentConversationService;
 import com.workpilot.service.impl.AgentConversationService.AgentRunLock;
@@ -34,6 +36,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
@@ -225,6 +228,155 @@ class AgentRunServiceTest {
         service.submitRun(request, "operator");
 
         verify(agentRunMapper).markFailed(12L, "operator", "ai-service unavailable");
+        verify(conversationService).releaseRunLock(lock);
+    }
+
+    @Test
+    void submitRunMarksWaitingForHumanWhenStreamInterrupts() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new AgentRunEventHub(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        AgentChatRequest request = new AgentChatRequest("conv-001", "Create a ticket");
+        when(conversationService.requireOwnedActiveConversation("conv-001", "operator"))
+                .thenReturn(ownedConversation("conv-001", "operator"));
+        AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
+        when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
+        doAnswer(invocation -> {
+            AgentRun run = invocation.getArgument(0);
+            run.setId(12L);
+            return null;
+        }).when(agentRunMapper).insertPending(any(AgentRun.class));
+        when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(AgentRun.builder()
+                .id(12L)
+                .conversationId("conv-001")
+                .ownerUsername("operator")
+                .userMessage("Create a ticket")
+                .status("RUNNING")
+                .build());
+        doAnswer(invocation -> {
+            AgentStreamEventHandler handler = invocation.getArgument(1);
+            handler.onStep(new AgentStreamStepEvent("conv-001", "human_approval", "等待人工确认"));
+            handler.onHumanInterrupt(new AgentStreamHumanInterruptEvent(
+                    "conv-001",
+                    "interrupt-1",
+                    "create_ticket",
+                    "call-1",
+                    "是否创建工单？",
+                    java.util.Map.of("title", "支付失败"),
+                    java.util.List.of("approve", "reject", "edit")
+            ));
+            return null;
+        }).when(agentClient).streamChat(eq(request), any(AgentStreamEventHandler.class));
+
+        service.submitRun(request, "operator");
+
+        verify(agentRunMapper).markWaitingForHuman(12L, "operator", "[\"等待人工确认\"]");
+        verify(agentRunMapper, never()).markFailed(eq(12L), eq("operator"), any());
+        verify(agentRunMapper, never()).markCompleted(eq(12L), eq("operator"), any(), any(), any(), eq(false));
+        verify(conversationService).releaseRunLock(lock);
+    }
+
+    @Test
+    void submitRunRejectsWhenConversationHasWaitingHumanRunAndReleasesLock() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new AgentRunEventHub(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        AgentChatRequest request = new AgentChatRequest("conv-001", "New question");
+        when(conversationService.requireOwnedActiveConversation("conv-001", "operator"))
+                .thenReturn(ownedConversation("conv-001", "operator"));
+        AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
+        when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
+        when(agentRunMapper.countWaitingForHuman("conv-001", "operator")).thenReturn(1);
+
+        assertThatThrownBy(() -> service.submitRun(request, "operator"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("当前会话有待确认操作");
+
+        verify(conversationService).releaseRunLock(lock);
+        verify(agentRunMapper, never()).insertPending(any(AgentRun.class));
+        verify(agentClient, never()).streamChat(any(), any());
+    }
+
+    @Test
+    void resumeRunContinuesWaitingRunAndCompletesIt() {
+        AgentRunService service = new AgentRunService(
+                agentRunMapper,
+                conversationService,
+                agentClient,
+                auditLogService,
+                new ObjectMapper(),
+                new AgentRunEventHub(),
+                new SyncTaskExecutor(),
+                new SyncTaskExecutor()
+        );
+        AgentRun waitingRun = AgentRun.builder()
+                .id(12L)
+                .conversationId("conv-001")
+                .ownerUsername("operator")
+                .userMessage("Create a ticket")
+                .status("WAITING_FOR_HUMAN")
+                .stepsJson("[\"等待人工确认\"]")
+                .build();
+        AgentRun runningRun = AgentRun.builder()
+                .id(12L)
+                .conversationId("conv-001")
+                .ownerUsername("operator")
+                .userMessage("Create a ticket")
+                .status("RUNNING")
+                .stepsJson("[\"等待人工确认\"]")
+                .build();
+        when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(waitingRun, runningRun);
+        AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
+        when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
+        doAnswer(invocation -> {
+            AgentStreamEventHandler handler = invocation.getArgument(2);
+            handler.onStep(new AgentStreamStepEvent("conv-001", "execute_approved_action", "执行已确认操作"));
+            handler.onAnswerDelta(new AgentStreamDeltaEvent("conv-001", "工单已创建。"));
+            handler.onCompleted(new AgentStreamCompletedEvent(
+                    "conv-001",
+                    "",
+                    java.util.List.of(),
+                    java.util.List.of(),
+                    false
+            ));
+            return null;
+        }).when(agentClient).streamResume(eq("conv-001"), eq(java.util.Map.of("type", "approve")), any(AgentStreamEventHandler.class));
+
+        AgentRunSubmitResponse response = service.resumeRun(
+                12L,
+                new AgentRunResumeRequest("approve", null, null),
+                "operator"
+        );
+
+        assertThat(response.runId()).isEqualTo(12L);
+        assertThat(response.status()).isEqualTo("RUNNING");
+        assertThat(response.sseToken()).isNotBlank();
+        verify(agentRunMapper).refreshSseToken(eq(12L), eq("operator"), eq(response.sseToken()), any(LocalDateTime.class));
+        verify(agentRunMapper).markRunning(12L, "operator");
+        verify(agentClient).streamResume(eq("conv-001"), eq(java.util.Map.of("type", "approve")), any(AgentStreamEventHandler.class));
+        verify(agentRunMapper).markCompleted(
+                eq(12L),
+                eq("operator"),
+                eq("工单已创建。"),
+                eq("[\"等待人工确认\",\"执行已确认操作\"]"),
+                eq("[]"),
+                eq(false)
+        );
+        verify(conversationService).touchConversation("conv-001", "operator");
         verify(conversationService).releaseRunLock(lock);
     }
 

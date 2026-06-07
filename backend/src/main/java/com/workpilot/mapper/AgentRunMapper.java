@@ -131,6 +131,21 @@ public interface AgentRunMapper {
     AgentRun findBySseToken(@Param("id") Long id, @Param("sseToken") String sseToken);
 
     /**
+     * 统计当前会话下仍在等待人工确认的 Agent run 数量。
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM agent_runs
+            WHERE conversation_id = #{conversationId}
+              AND owner_username = #{ownerUsername}
+              AND status = 'WAITING_FOR_HUMAN'
+            """)
+    int countWaitingForHuman(
+            @Param("conversationId") String conversationId,
+            @Param("ownerUsername") String ownerUsername
+    );
+
+    /**
      * 将当前用户拥有的 Agent 运行任务标记为 RUNNING。
      */
     @Update("""
@@ -181,6 +196,23 @@ public interface AgentRunMapper {
             @Param("id") Long id,
             @Param("ownerUsername") String ownerUsername,
             @Param("errorMessage") String errorMessage
+    );
+
+    /**
+     * 将当前用户拥有的 Agent 运行任务标记为等待人工确认，并保留已产生的执行步骤。
+     */
+    @Update("""
+            UPDATE agent_runs
+            SET status = 'WAITING_FOR_HUMAN',
+                steps_json = #{stepsJson},
+                error_message = NULL
+            WHERE id = #{id}
+              AND owner_username = #{ownerUsername}
+            """)
+    int markWaitingForHuman(
+            @Param("id") Long id,
+            @Param("ownerUsername") String ownerUsername,
+            @Param("stepsJson") String stepsJson
     );
 
     /**

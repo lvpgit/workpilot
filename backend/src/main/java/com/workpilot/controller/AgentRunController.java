@@ -4,6 +4,7 @@ import com.workpilot.common.ApiResponse;
 import com.workpilot.common.RequireRole;
 import com.workpilot.common.RoleInterceptor;
 import com.workpilot.pojo.dto.AgentChatRequest;
+import com.workpilot.pojo.dto.AgentRunResumeRequest;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.pojo.vo.AuthSession;
@@ -57,6 +58,18 @@ public class AgentRunController {
     ) {
         AuthSession session = currentSession(httpRequest);
         return ApiResponse.ok(agentRunService.getRunStatus(runId, session.username()));
+    }
+
+    @PostMapping("/{runId}/resume")
+    @RequireRole({"ADMIN", "OPERATOR"})
+    @Operation(summary = "恢复等待人工确认的 Agent 运行任务")
+    public ApiResponse<AgentRunSubmitResponse> resume(
+            @PathVariable Long runId,
+            @Valid @RequestBody AgentRunResumeRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthSession session = currentSession(httpRequest);
+        return ApiResponse.ok(agentRunService.resumeRun(runId, request, session.username()));
     }
 
     @GetMapping("/{runId}/events")

@@ -1,4 +1,4 @@
-from typing import Annotated, Required, TypedDict
+from typing import Annotated, Any, Required, TypedDict
 
 from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
@@ -47,3 +47,5 @@ class AgentState(TypedDict, total=False):
     error: str | None
     stream_answer_enabled: bool
     tool_observations: list[str]
+    pending_human_action: dict[str, Any] | None
+    human_decision: dict[str, Any] | None

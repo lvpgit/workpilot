@@ -48,6 +48,7 @@ START
   -> call_llm
       -> 普通文本回答 -> build_response -> record_conversation -> END
       -> tool_calls -> execute_tools
+      -> sensitive tool_call -> human_approval -> execute_approved_action -> call_llm
       -> 调用异常或空回答 -> fallback -> record_conversation -> END
   -> execute_tools
       -> 执行成功 -> call_llm
@@ -116,6 +117,8 @@ ai-service/app/agent/state.py
 | `citations` | 知识库引用 URI |
 | `ticket_suggested` | 是否建议人工介入 |
 | `steps` | 前端展示的执行步骤 |
+| `pending_human_action` | 等待人工确认的敏感工具调用上下文 |
+| `human_decision` | 前端 resume 回传的人工确认决策 |
 
 响应 `steps` 会带上本轮检索观测信息：
 
@@ -378,7 +381,56 @@ return {"messages": [response], "error": None}
 
 由条件边进入 fallback。
 
-### 8.7 execute_tools_node
+### 8.7 human_approval_node
+
+职责：
+
+```text
+对敏感写工具调用发起人工确认，并通过 LangGraph interrupt 暂停当前 graph
+```
+
+当前第一个敏感工具是 `create_ticket`。当 LLM 返回需要人工确认的工具调用时，`route_after_llm`
+会把流程路由到 `human_approval_node`。该节点会构造确认 payload：
+
+```json
+{
+  "type": "human_interrupt",
+  "actionType": "create_ticket",
+  "toolCallId": "call-1",
+  "message": "是否确认创建该工单？",
+  "payload": {
+    "title": "支付失败率升高",
+    "description": "...",
+    "priority": "HIGH"
+  },
+  "allowedDecisions": ["approve", "edit", "reject"]
+}
+```
+
+随后调用 `interrupt(payload)`。第一次执行到这里时 graph 暂停，payload 会通过 SSE 事件传给前端。
+前端确认后，backend 调用 ai-service `/agent/chat/resume/stream`，ai-service 使用
+`Command(resume=decision)` 恢复同一个 `thread_id`。恢复后 `interrupt(...)` 返回前端传入的决策。
+
+### 8.8 execute_approved_action_node
+
+职责：
+
+```text
+根据人工确认决策执行或取消敏感写工具，并将结果作为 ToolMessage 交回 LLM
+```
+
+当前支持的决策：
+
+```text
+approve：按原 payload 执行
+reject：取消执行，生成 cancelled 工具结果
+edit：用人工编辑后的 payload 覆盖原 payload 后执行
+```
+
+该节点不硬编码单个工具，而是通过 `HUMAN_APPROVAL_TOOL_CONFIGS` 注册表获取工具、payload 归一化、
+结果计数和结果 ID 观测字段。后续新增需要人工确认的写工具时，优先扩展注册表。
+
+### 8.9 execute_tools_node
 
 职责：
 
@@ -400,7 +452,7 @@ execute_tools -> call_llm
 
 第二次 LLM 调用会读取工具结果并生成最终文本回答。
 
-### 8.8 build_response_node
+### 8.10 build_response_node
 
 职责：
 
@@ -417,7 +469,7 @@ ticket_suggested
 steps
 ```
 
-### 8.9 fallback_node
+### 8.11 fallback_node
 
 职责：
 
@@ -427,7 +479,7 @@ steps
 
 如果存在知识片段，回退响应会包含最相关片段预览。如果没有知识片段，则明确说明 LLM 服务不可用且没有可用知识片段。
 
-### 8.10 record_conversation_node
+### 8.12 record_conversation_node
 
 职责：
 
@@ -457,7 +509,7 @@ agent_builder.add_edge("summarize_messages", "call_llm")
 agent_builder.add_conditional_edges(
     "call_llm",
     route_after_llm,
-    ["execute_tools", "build_response", "fallback"],
+    ["human_approval", "execute_tools", "build_response", "fallback"],
 )
 ```
 
@@ -543,21 +595,21 @@ call_llm -> execute_tools -> call_llm
 2. 代码和 `ai-service/.env.example` 默认 `CHECKPOINTER_PROVIDER=memory`；部署或本地 Redis 联调时，
    在 `ai-service/.env` 中切换为 `redis`。Redis 模式已支持跨进程恢复、TTL 和读取续期。
 3. query rewrite 当前使用通用 LLM，后续可根据延迟和成本切换为更轻量的模型。
-4. 工具最多执行一轮；当前已接入 `get_current_time`、`search_tickets` 和 `web_search`。工具类问题会通过信息来源路由跳过 RAG，并在 `steps` 中展示 `source_route`、`tool_hint` 和跳过原因。
-5. 写操作工具尚未接入权限、审计和人工确认。
-6. 前端已能展示 run 历史、步骤和引用；更细粒度的真实节点轨迹落库仍未完成。
+4. 普通工具最多执行一轮；当前已接入 `get_current_time`、`search_tickets` 和 `web_search`。工具类问题会通过信息来源路由跳过 RAG，并在 `steps` 中展示 `source_route`、`tool_hint` 和跳过原因。
+5. 写操作工具已完成第一个人工确认样例 `create_ticket`，后续更多写工具仍需要逐个补权限、审计、幂等和失败补偿。
+6. 前端已能展示 run 历史、步骤、引用和人工确认卡片；更细粒度的真实节点轨迹落库仍未完成。
 
 ## 14. 后续扩展方向
 
 ### 短期
 
-1. 稳定现有 `rag / reuse_recent / tool / direct` 信息来源路由，继续用真实前端问题做回归验证。
-2. 保持现有工具集合，优先观察 `search_tickets` 和 `web_search` 的选择稳定性。
+1. 补充人工确认体验，例如历史 run 中展示本轮发生过人工确认、确认结果和编辑后的 payload 摘要。
+2. 稳定现有 `rag / reuse_recent / tool / direct` 信息来源路由，继续用真实前端问题做回归验证。
 3. 为状态图补充真实节点执行轨迹，并评估是否落库用于审计和回放。
 
 ### 中期
 
-1. 为创建工单、修改状态等写工具增加权限校验、审计和人工确认节点。
+1. 继续扩展需要人工确认的写工具，例如更新工单状态、关闭工单、写入知识库等。
 2. 增加工具级超时、重试、调用次数限制和审计日志。
 3. 根据工具复杂度评估是否迁移到 LangChain `create_agent`。
 4. 评估是否将工具调用结果写入更细粒度的 Agent 执行轨迹。

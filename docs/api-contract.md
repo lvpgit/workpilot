@@ -170,9 +170,13 @@ knowledge://document/1/chunk/10 score=0.9100
 创建 `PENDING` 状态的 `agent_runs` 记录，返回 `runId` 和短期 `sseToken`，并把真正的 Agent 调用提交到
 后台线程池执行。
 
-后台任务会将 run 状态推进为 `RUNNING -> COMPLETED / FAILED`。成功时保存最终 answer、steps、
-citations 和 ticketSuggested；失败时保存 errorMessage。成功和失败都会释放当前会话运行锁。
+后台任务会将 run 状态推进为 `RUNNING -> COMPLETED / FAILED`。如果执行中触发人工确认，会进入
+`WAITING_FOR_HUMAN`。成功时保存最终 answer、steps、citations 和 ticketSuggested；失败时保存
+errorMessage。成功、失败和等待人工确认都会释放当前会话运行锁。
 如果会话标题仍为空，后端会使用本次用户问题生成一个较短的可读标题，供会话列表展示。
+
+如果同一会话已经存在 `WAITING_FOR_HUMAN` run，提交新 run 会返回 `409 CONFLICT`，提示先处理待确认操作。
+这样可以避免新的 Agent run 写入同一个 LangGraph `thread_id`，覆盖尚未 resume 的 checkpoint。
 
 请求：
 
@@ -211,6 +215,7 @@ run_status
 run_started
 step
 answer_delta
+human_interrupt
 completed
 failed
 heartbeat
@@ -228,6 +233,9 @@ data: {"runId":123,"index":0,"message":"识别用户意图"}
 event: answer_delta
 data: {"runId":123,"conversationId":"conversation-xxx","delta":"支付失败率升高可能与"}
 
+event: human_interrupt
+data: {"runId":123,"conversationId":"conversation-xxx","interruptId":"...","actionType":"create_ticket","toolCallId":"call-1","message":"是否创建该工单？","payload":{"title":"支付失败","description":"...","priority":"HIGH"},"allowedDecisions":["approve","edit","reject"]}
+
 event: completed
 data: {"runId":123,"conversationId":"conversation-xxx","status":"COMPLETED","answer":"...","steps":["..."],"citations":[]}
 ```
@@ -236,7 +244,60 @@ data: {"runId":123,"conversationId":"conversation-xxx","status":"COMPLETED","ans
 
 - `answer_delta` 只负责实时体验，不作为最终一致性来源。
 - `completed` 事件仍会返回完整 answer、steps、citations 和 ticketSuggested，前端应以它修正最终状态。
+- `human_interrupt` 表示本次 run 暂停等待人工确认；前端应展示确认卡片，并通过 resume 接口继续执行。
 - 暂未实现断线后基于 `Last-Event-ID` 的事件补发；断线时前端应调用 `GET /api/agent/runs/{runId}` 兜底恢复。
+
+`POST /api/agent/runs/{runId}/resume`
+
+恢复处于 `WAITING_FOR_HUMAN` 的 Agent run。当前用户只能恢复自己的 run。后端会重新抢占会话运行锁、刷新
+SSE token、清理旧的 `human_interrupt` 事件缓存，并调用 ai-service `/agent/chat/resume/stream` 继续执行。
+
+请求示例：
+
+```json
+{
+  "type": "approve"
+}
+```
+
+拒绝：
+
+```json
+{
+  "type": "reject",
+  "reason": "用户拒绝执行该操作"
+}
+```
+
+编辑后确认：
+
+```json
+{
+  "type": "edit",
+  "payload": {
+    "title": "支付失败率升高",
+    "description": "线上支付失败明显增加，请排查支付网关和下游渠道。",
+    "priority": "URGENT"
+  }
+}
+```
+
+返回新的 SSE token：
+
+```json
+{
+  "runId": 123,
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "status": "RUNNING",
+  "sseToken": "新的短期订阅 token"
+}
+```
+
+前端拿到新 token 后继续订阅：
+
+```text
+GET /api/agent/runs/{runId}/events?token=新的短期订阅 token
+```
 
 `GET /api/agent/runs/{runId}`
 
@@ -258,6 +319,25 @@ data: {"runId":123,"conversationId":"conversation-xxx","status":"COMPLETED","ans
   "startedAt": "2026-06-05T10:00:01",
   "finishedAt": null,
   "updatedAt": "2026-06-05T10:00:02"
+}
+```
+
+等待人工确认时返回：
+
+```json
+{
+  "runId": 123,
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "status": "WAITING_FOR_HUMAN",
+  "answer": null,
+  "steps": ["等待人工确认：是否创建该工单？"],
+  "citations": [],
+  "ticketSuggested": false,
+  "errorMessage": null,
+  "createdAt": "2026-06-07T20:00:00",
+  "startedAt": "2026-06-07T20:00:01",
+  "finishedAt": null,
+  "updatedAt": "2026-06-07T20:00:04"
 }
 ```
 
@@ -366,6 +446,44 @@ limit: 可选，默认 10，最大 50
       "updatedAt": "2026-06-06T19:30:00"
     }
   ],
+  "message": "ok"
+}
+```
+
+`POST /api/internal/agent-tools/tickets`
+
+供 ai-service 的 `create_ticket` 敏感写工具调用，不直接提供给前端。该接口同样使用内部共享 token 鉴权：
+
+```http
+X-Internal-Agent-Token: dev-agent-tool-token
+```
+
+请求：
+
+```json
+{
+  "title": "支付失败率升高",
+  "description": "线上支付失败明显增加，请排查支付网关和下游渠道。",
+  "priority": "HIGH"
+}
+```
+
+该接口由 Agent 人工确认链路调用。正常流程是：Agent 先生成工具调用草稿，ai-service 触发
+`human_interrupt`，前端确认 / 拒绝 / 编辑后调用 resume；只有批准或编辑后批准时，ai-service 才会调用该内部接口。
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 12,
+    "title": "支付失败率升高",
+    "description": "线上支付失败明显增加，请排查支付网关和下游渠道。",
+    "priority": "HIGH",
+    "status": "OPEN",
+    "assignee": null
+  },
   "message": "ok"
 }
 ```
@@ -520,6 +638,26 @@ data: {"type":"completed","response":{"conversationId":"conv-001","answer":"..."
 注意：当前没有使用全局 `stream_mode="messages"` 直接把所有 LLM chunk 推给前端，因为 WorkPilot
 图中存在检索路由、追问改写、摘要、rerank 等内部 LLM 调用。只在最终回答节点写出 `answer_delta`，
 可以避免把内部结构化输出或调试内容暴露给前端。
+
+`POST /agent/chat/resume/stream`
+
+ai-service 内部 resume 流式 Agent 接口，主要供 backend `AgentClient.streamResume(...)` 调用，不直接暴露给前端。
+它会使用同一个 `conversation_id` 作为 LangGraph `thread_id`，并用 `Command(resume=...)` 恢复此前
+`interrupt(...)` 暂停的 graph。
+
+请求：
+
+```json
+{
+  "conversation_id": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "resume": {
+    "type": "approve"
+  }
+}
+```
+
+响应类型为 `text/event-stream`，事件类型与 `/agent/chat/stream` 保持一致，可能继续返回 `step`、
+`answer_delta`、`completed` 或 `failed`。如果恢复后又遇到新的人工确认，也可以再次返回 `human_interrupt`。
 
 `DELETE /agent/checkpoints/{conversation_id}`
 

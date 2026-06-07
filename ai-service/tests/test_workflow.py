@@ -2,12 +2,18 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.types import Command
 
 from app.agent import workflow
-from app.agent.workflow import delete_agent_checkpoint, run_agent, run_agent_stream
+from app.agent.workflow import (
+    delete_agent_checkpoint,
+    run_agent,
+    run_agent_resume_stream,
+    run_agent_stream,
+)
 from app.config import config
 from app.observability import get_llm_fallback_count
-from app.schemas import AgentChatRequest, KnowledgeContextItem
+from app.schemas import AgentChatRequest, AgentResumeRequest, KnowledgeContextItem
 
 
 class FakeMessageChunk:
@@ -51,6 +57,66 @@ class FailingStreamingAgent:
     def stream(self, *_args, **_kwargs):
         raise RuntimeError("stream failed")
         yield
+
+
+class FakeInterrupt:
+    """用于模拟 LangGraph 在 updates stream 中返回的 Interrupt 对象。"""
+
+    def __init__(self, value, interrupt_id="interrupt-1"):
+        self.value = value
+        self.id = interrupt_id
+
+
+class InterruptingStreamingAgent:
+    """用于模拟流式执行过程中触发人工确认中断的 Agent。"""
+
+    def __init__(self):
+        self.stream_input = None
+        self.stream_config = None
+        self.stream_mode = None
+
+    def stream(self, stream_input, config=None, stream_mode=None):
+        self.stream_input = stream_input
+        self.stream_config = config
+        self.stream_mode = stream_mode
+
+        yield ("updates", {
+            "__interrupt__": (
+                FakeInterrupt({
+                    "action_type": "create_ticket",
+                    "tool_call_id": "call-create-ticket",
+                    "message": "是否创建工单？",
+                    "payload": {"title": "支付失败", "priority": "HIGH"},
+                    "allowed_decisions": ["approve", "reject", "edit"],
+                }),
+            ),
+        })
+        yield ("updates", {"build_response": {"answer": "不应继续执行"}})
+
+
+class ResumeStreamingAgent:
+    """用于模拟人工确认后继续执行并正常完成的 Agent。"""
+
+    def __init__(self):
+        self.stream_input = None
+        self.stream_config = None
+        self.stream_mode = None
+
+    def stream(self, stream_input, config=None, stream_mode=None):
+        self.stream_input = stream_input
+        self.stream_config = config
+        self.stream_mode = stream_mode
+
+        yield ("updates", {"execute_approved_action": {
+            "tool_observations": ["tool_call=create_ticket", "human_decision=approve"],
+        }})
+        yield ("custom", {"type": "answer_delta", "delta": "工单已创建。"})
+        yield ("updates", {"build_response": {
+            "answer": "工单已创建。",
+            "steps": ["执行已确认操作", "生成回答"],
+            "citations": [],
+            "ticket_suggested": False,
+        }})
 
 
 class WorkflowTest(TestCase):
@@ -554,6 +620,47 @@ class WorkflowTest(TestCase):
         self.assertEqual("failed", events[0]["type"])
         self.assertEqual("RuntimeError", events[0]["error"])
         self.assertEqual("stream failed", events[0]["message"])
+
+    def test_run_agent_stream_emits_human_interrupt_and_stops(self):
+        fake_agent = InterruptingStreamingAgent()
+
+        with patch.object(workflow, "agent", fake_agent):
+            events = list(run_agent_stream(self.request))
+
+        self.assertEqual(1, len(events))
+        self.assertEqual("human_interrupt", events[0]["type"])
+        self.assertEqual(self.request.conversation_id, events[0]["conversation_id"])
+        self.assertEqual("interrupt-1", events[0]["interrupt_id"])
+        self.assertEqual("create_ticket", events[0]["actionType"])
+        self.assertEqual("call-create-ticket", events[0]["toolCallId"])
+        self.assertEqual("是否创建工单？", events[0]["message"])
+        self.assertEqual({"title": "支付失败", "priority": "HIGH"}, events[0]["payload"])
+        self.assertEqual(["approve", "reject", "edit"], events[0]["allowedDecisions"])
+        self.assertFalse(any(event["type"] == "completed" for event in events))
+
+    def test_run_agent_resume_stream_uses_command_resume_and_completed_event(self):
+        fake_agent = ResumeStreamingAgent()
+        request = AgentResumeRequest(
+            conversation_id="conv-resume",
+            resume={"type": "approve"},
+        )
+
+        with patch.object(workflow, "agent", fake_agent):
+            events = list(run_agent_resume_stream(request))
+
+        self.assertIsInstance(fake_agent.stream_input, Command)
+        self.assertIn("approve", repr(fake_agent.stream_input))
+        self.assertEqual(
+            {"configurable": {"thread_id": "conv-resume"}},
+            fake_agent.stream_config,
+        )
+        self.assertEqual(["updates", "custom"], fake_agent.stream_mode)
+        self.assertIn(
+            "human_decision=approve",
+            [event["message"] for event in events if event["type"] == "step"],
+        )
+        self.assertEqual("completed", events[-1]["type"])
+        self.assertEqual("工单已创建。", events[-1]["answer"])
 
     def test_delete_agent_checkpoint_deletes_thread(self):
         checkpointer = Mock()

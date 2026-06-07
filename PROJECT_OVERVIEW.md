@@ -20,8 +20,8 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets` 和联网搜索工具 `web_search`。
-后续重点先稳定现有工具链路和 `rag / reuse_recent / tool / direct` 信息来源路由；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
+当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
+后续重点是继续扩展需要审批的业务写操作，并补充人工确认体验和执行轨迹展示；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
 
 ### 知识库
 
@@ -270,6 +270,15 @@ infra/mysql/init/001_schema.sql
   - 当前支持 `rag`、`reuse_recent`、`tool`、`direct` 四类信息来源
   - 为兼容现有 LangGraph 结构，节点仍会映射出 `should_retrieve`、`retrieval_route` 和 `retrieval_reason`
   - `steps` 已新增 `source_route=...`，工具类问题会补充 `tool_hint=...`
+- Phase 9.1 已完成 LangGraph interrupt/resume 人工确认链路：
+  - ai-service 新增敏感工具 `create_ticket`，用于由 Agent 提议创建真实工单。
+  - `human_approval_node` 会在模型请求调用敏感写工具时触发 `interrupt(...)`，返回待确认 payload。
+  - `execute_approved_action_node` 根据 `approve / reject / edit` 决策通用执行或取消敏感工具，后续新增审批工具可以复用注册表配置。
+  - ai-service 新增 `/agent/chat/resume/stream`，使用 `Command(resume=...)` 从同一 `conversation_id/thread_id` 的 checkpoint 继续执行。
+  - backend 已透传 `human_interrupt` SSE 事件，并在等待确认时将 run 标记为 `WAITING_FOR_HUMAN`。
+  - backend 新增 `POST /api/agent/runs/{runId}/resume`，用于提交人工确认结果并继续代理 ai-service resume stream。
+  - 前端已展示人工确认卡片，支持确认、拒绝和编辑 JSON 后确认；三类操作均已通过真实联调并能继续返回最终结果。
+  - `WAITING_FOR_HUMAN` 不长期占用会话运行锁，但会阻止同一会话提交新的 Agent run，避免覆盖未恢复的 LangGraph checkpoint。
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
@@ -313,16 +322,16 @@ infra/mysql/init/001_schema.sql
 
 ## 下一步计划
 
-### 1. Agent 工具与路由稳定
+### 1. 人工确认体验与写工具扩展
 
-- `search_tickets` 和 `web_search` 已完成第一版：均为只读工具，不修改业务状态，不触发写操作。
-- 下一步先通过真实问题回归验证 `rag / reuse_recent / tool / direct` 四类信息来源路由，而不是继续扩类似查询工具。
-- 后续新增工具时，优先通过工具描述和 `SourceRouteDecision` 路由提示接入；只有高置信、低误伤场景才增加确定性 guardrail。
+- 当前 `create_ticket` 已完成 interrupt/resume 主链路，确认、拒绝、编辑均已联调通过。
+- 下一步可补充历史记录中的人工确认标记、完成后的确认摘要展示，以及更完整的执行轨迹说明。
+- 后续新增写工具时，优先复用 `HUMAN_APPROVAL_TOOL_CONFIGS` 注册表和 `execute_approved_action_node` 通用执行逻辑。
 
-### 2. 后续业务工具
+### 2. Agent 工具与路由稳定
 
+- `search_tickets` 和 `web_search` 已完成第一版，继续通过真实问题回归验证 `rag / reuse_recent / tool / direct` 四类信息来源路由。
 - 工单详情、知识文档查询等类似只读工具暂不作为近期重点；当前工单表数据已由 `search_tickets` 覆盖。
-- 需要写操作时，再补权限校验、审计、幂等、人工确认节点和失败补偿。
 - 工具结果应进入 Agent steps 或后续执行轨迹，便于前端解释“Agent 查了什么、为什么这么回答”。
 
 ### 3. 后续系统治理

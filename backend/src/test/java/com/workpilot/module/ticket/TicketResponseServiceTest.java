@@ -2,6 +2,7 @@ package com.workpilot.module.ticket;
 
 import com.workpilot.mapper.TicketMapper;
 import com.workpilot.pojo.dto.UpdateTicketStatusRequest;
+import com.workpilot.pojo.entity.Ticket;
 import com.workpilot.pojo.vo.TicketResponse;
 import com.workpilot.service.impl.AuditLogService;
 import com.workpilot.service.impl.TicketService;
@@ -64,7 +65,7 @@ class TicketResponseServiceTest {
 
     @Test
     void searchNormalizesFiltersAndClampsLimit() {
-        when(ticketMapper.search("支付", "RESOLVED", "HIGH", 50)).thenReturn(List.of(ticket("RESOLVED")));
+        when(ticketMapper.search("支付", "RESOLVED", "HIGH", 50)).thenReturn(List.of(ticketEntity("RESOLVED")));
 
         List<TicketResponse> result = ticketService.search(" 支付 ", "resolved", "high", 100);
 
@@ -90,5 +91,17 @@ class TicketResponseServiceTest {
                 LocalDateTime.now(),
                 LocalDateTime.now()
         );
+    }
+
+    private Ticket ticketEntity(String status) {
+        return Ticket.builder()
+                .id(1L)
+                .title("Payment failure rate increased")
+                .description("Agent suggested manual intervention")
+                .priority("HIGH")
+                .status(status)
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
     }
 }

@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 
 from app.logging_config import configure_logging
 from app.observability import build_health_status
-from app.schemas import AgentChatRequest, AgentChatResponse
+from app.schemas import AgentChatRequest, AgentChatResponse, AgentResumeRequest
 
 configure_logging()
 
@@ -14,6 +14,7 @@ from app.agent.workflow import (
     delete_agent_checkpoint,
     initialize_agent,
     run_agent,
+    run_agent_resume_stream,
     run_agent_stream,
     shutdown_agent,
 )
@@ -57,6 +58,21 @@ async def chat_stream(request: AgentChatRequest) -> StreamingResponse:
             yield format_sse_event(event)
 
     # StreamingResponse 是 FastAPI 里实现“流式 HTTP 响应”的核心工具
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.post("/agent/chat/resume/stream")
+async def chat_resume_stream(request: AgentResumeRequest) -> StreamingResponse:
+    """恢复处于人工确认中断状态的 Agent，并通过 SSE 推送后续执行事件。"""
+    def event_generator():
+        """逐条读取 Agent resume 后的流式事件并转成 SSE 文本块。"""
+        for event in run_agent_resume_stream(request):
+            yield format_sse_event(event)
+
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",

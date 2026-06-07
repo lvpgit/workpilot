@@ -7,8 +7,10 @@ from app.agent.nodes import (
     build_response_node,
     call_llm_node,
     decide_retrieval_node,
+    execute_approved_action_node,
     execute_tools_node,
     fallback_node,
+    human_approval_node,
     prepare_prompt_node,
     record_conversation_node,
     reset_turn_node,
@@ -42,6 +44,8 @@ class NodesTest(TestCase):
         self.assertIsNone(result["error"])
         self.assertNotIn("messages", result)
         self.assertNotIn("conversation_history", result)
+        self.assertIsNone(result["pending_human_action"])
+        self.assertIsNone(result["human_decision"])
 
     def test_add_conversation_turns_only_keeps_recent_history(self):
         history = [
@@ -488,6 +492,237 @@ class NodesTest(TestCase):
 
         self.assertEqual({}, result)
 
+    @patch("app.agent.nodes.interrupt")
+    def test_human_approval_node_interrupts_for_create_ticket_tool_call(self, interrupt_mock):
+        interrupt_mock.return_value = {"type": "approve"}
+        tool_calls = [{
+            "name": "create_ticket",
+            "args": {
+                "title": " 支付失败 ",
+                "description": " 支付网关超时 ",
+                "priority": "high",
+            },
+            "id": "call-create-ticket",
+            "type": "tool_call",
+        }]
+        state = {
+            "messages": [AIMessage(content="", tool_calls=tool_calls)],
+        }
+
+        result = human_approval_node(state)
+
+        interrupt_payload = interrupt_mock.call_args.args[0]
+        self.assertEqual("human_interrupt", interrupt_payload["type"])
+        self.assertEqual("create_ticket", interrupt_payload["actionType"])
+        self.assertEqual("call-create-ticket", interrupt_payload["toolCallId"])
+        self.assertEqual("支付失败", interrupt_payload["payload"]["title"])
+        self.assertEqual("支付网关超时", interrupt_payload["payload"]["description"])
+        self.assertEqual("HIGH", interrupt_payload["payload"]["priority"])
+        self.assertEqual(["approve", "edit", "reject"], interrupt_payload["allowedDecisions"])
+        self.assertEqual("approve", result["human_decision"]["type"])
+        self.assertEqual("create_ticket", result["pending_human_action"]["action_type"])
+        self.assertEqual("call-create-ticket", result["pending_human_action"]["tool_call_id"])
+        self.assertIn("human_review_required=true", result["tool_observations"])
+        self.assertIn("human_decision=approve", result["tool_observations"])
+
+    @patch("app.agent.nodes.interrupt")
+    def test_human_approval_node_normalizes_edit_decision(self, interrupt_mock):
+        interrupt_mock.return_value = {
+            "decision": "edit",
+            "payload": {
+                "title": "支付失败率升高",
+                "description": "支付网关连续超时",
+                "priority": "URGENT",
+            },
+            "reason": "补充更准确描述",
+        }
+        state = {
+            "messages": [AIMessage(
+                content="",
+                tool_calls=[{
+                    "name": "create_ticket",
+                    "args": {
+                        "title": "支付失败",
+                        "description": "支付网关超时",
+                        "priority": "HIGH",
+                    },
+                    "id": "call-create-ticket",
+                    "type": "tool_call",
+                }],
+            )],
+        }
+
+        result = human_approval_node(state)
+
+        self.assertEqual("edit", result["human_decision"]["type"])
+        self.assertEqual("支付失败率升高", result["human_decision"]["payload"]["title"])
+        self.assertEqual("补充更准确描述", result["human_decision"]["reason"])
+
+    @patch("app.agent.nodes.interrupt")
+    def test_human_approval_node_skips_readonly_tool_calls(self, interrupt_mock):
+        state = {
+            "messages": [AIMessage(
+                content="",
+                tool_calls=[{
+                    "name": "search_tickets",
+                    "args": {"priority": "HIGH"},
+                    "id": "call-search",
+                    "type": "tool_call",
+                }],
+            )],
+        }
+
+        result = human_approval_node(state)
+
+        self.assertEqual({}, result)
+        interrupt_mock.assert_not_called()
+
+    @patch("app.agent.nodes.create_ticket")
+    def test_execute_approved_action_node_creates_ticket_after_approval(self, create_ticket):
+        create_ticket.invoke.return_value = {
+            "created": True,
+            "ticket_id": 12,
+            "ticket": {
+                "id": 12,
+                "title": "支付失败",
+                "description": "支付网关超时",
+                "priority": "HIGH",
+            },
+        }
+        state = {
+            "pending_human_action": {
+                "action_type": "create_ticket",
+                "tool_name": "create_ticket",
+                "tool_call_id": "call-create-ticket",
+                "payload": {
+                    "title": "支付失败",
+                    "description": "支付网关超时",
+                    "priority": "HIGH",
+                },
+            },
+            "human_decision": {"type": "approve"},
+            "tool_rounds": 0,
+            "tool_observations": ["human_review_required=true", "human_decision=approve"],
+        }
+
+        result = execute_approved_action_node(state)
+
+        create_ticket.invoke.assert_called_once_with({
+            "title": "支付失败",
+            "description": "支付网关超时",
+            "priority": "HIGH",
+        })
+        self.assertEqual(1, result["tool_rounds"])
+        self.assertEqual("create_ticket", result["messages"][0].name)
+        self.assertEqual("call-create-ticket", result["messages"][0].tool_call_id)
+        self.assertIn('"ticket_id": 12', result["messages"][0].content)
+        self.assertIn("human_review_required=true", result["tool_observations"])
+        self.assertIn("created_ticket_id=12", result["tool_observations"])
+
+    @patch("app.agent.nodes.create_ticket")
+    def test_execute_approved_action_node_uses_edited_payload(self, create_ticket):
+        create_ticket.invoke.return_value = {
+            "created": True,
+            "ticket_id": 13,
+            "ticket": {"id": 13},
+        }
+        state = {
+            "pending_human_action": {
+                "action_type": "create_ticket",
+                "tool_name": "create_ticket",
+                "tool_call_id": "call-create-ticket",
+                "payload": {
+                    "title": "支付失败",
+                    "description": "支付网关超时",
+                    "priority": "HIGH",
+                },
+            },
+            "human_decision": {
+                "type": "edit",
+                "payload": {
+                    "title": "支付失败率升高",
+                    "priority": "urgent",
+                },
+            },
+        }
+
+        execute_approved_action_node(state)
+
+        create_ticket.invoke.assert_called_once_with({
+            "title": "支付失败率升高",
+            "description": "支付网关超时",
+            "priority": "URGENT",
+        })
+
+    @patch("app.agent.nodes.create_ticket")
+    def test_execute_approved_action_node_returns_cancelled_tool_message_when_rejected(self, create_ticket):
+        state = {
+            "pending_human_action": {
+                "action_type": "create_ticket",
+                "tool_name": "create_ticket",
+                "tool_call_id": "call-create-ticket",
+                "payload": {
+                    "title": "支付失败",
+                    "description": "支付网关超时",
+                    "priority": "HIGH",
+                },
+            },
+            "human_decision": {
+                "type": "reject",
+                "reason": "暂不需要创建工单",
+            },
+        }
+
+        result = execute_approved_action_node(state)
+
+        create_ticket.invoke.assert_not_called()
+        self.assertIn('"cancelled": true', result["messages"][0].content)
+        self.assertIn("暂不需要创建工单", result["messages"][0].content)
+        self.assertIn("human_action_cancelled=true", result["tool_observations"])
+
+    @patch("app.agent.nodes.HUMAN_APPROVAL_TOOL_CONFIGS")
+    def test_execute_approved_action_node_uses_registered_sensitive_tool_config(self, configs):
+        fake_tool = Mock()
+        fake_tool.invoke.return_value = {
+            "done": True,
+            "operation_id": "op-1",
+        }
+        configs.__contains__.side_effect = lambda key: key == "fake_sensitive_tool"
+        fake_config = {
+            "tool_getter": lambda: fake_tool,
+            "success_field": "done",
+            "result_id_field": "operation_id",
+            "result_id_observation": "operation_id",
+            "payload_normalizer": lambda payload: {
+                **payload,
+                "normalized": True,
+            },
+        }
+        configs.__getitem__.side_effect = lambda key: fake_config
+        configs.get.side_effect = lambda key, default=None: fake_config if key == "fake_sensitive_tool" else default
+        state = {
+            "pending_human_action": {
+                "action_type": "fake_sensitive_tool",
+                "tool_name": "fake_sensitive_tool",
+                "tool_call_id": "call-fake",
+                "payload": {"value": "old"},
+            },
+            "human_decision": {
+                "type": "edit",
+                "payload": {"value": "new"},
+            },
+        }
+
+        result = execute_approved_action_node(state)
+
+        fake_tool.invoke.assert_called_once_with({
+            "value": "new",
+            "normalized": True,
+        })
+        self.assertEqual("fake_sensitive_tool", result["messages"][0].name)
+        self.assertIn("tool_result_count=1", result["tool_observations"])
+        self.assertIn("operation_id=op-1", result["tool_observations"])
+
     @patch("app.agent.nodes.execute_tool_calls_with_observations")
     def test_execute_tools_node_returns_incremental_tool_messages(self, execute_tool_calls_with_observations):
         tool_message = ToolMessage(content='"ok"', tool_call_id="call-1")
@@ -619,6 +854,21 @@ class NodesTest(TestCase):
         }
 
         self.assertEqual("execute_tools", route_after_llm(state))
+
+    def test_route_after_llm_routes_sensitive_tool_call_to_human_approval(self):
+        state = {
+            "messages": [AIMessage(
+                content="",
+                tool_calls=[{
+                    "name": "create_ticket",
+                    "args": {},
+                    "id": "call-create-ticket",
+                    "type": "tool_call",
+                }],
+            )],
+        }
+
+        self.assertEqual("human_approval", route_after_llm(state))
 
     def test_route_after_llm_routes_text_response_to_builder(self):
         state = {"messages": [AIMessage(content="回答")]}

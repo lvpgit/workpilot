@@ -9,6 +9,7 @@ WorkPilot 当前保留手写工具调用循环，用于理解 Agent Runtime 的�
 ```text
 ai-service/app/tools/current_time.py
 ai-service/app/tools/search_tickets.py
+ai-service/app/tools/request_create_ticket.py
 ai-service/app/tools/__init__.py
 ai-service/app/agent/tool_executor.py
 ai-service/app/agent/nodes.py
@@ -218,6 +219,43 @@ LLM 生成 web_search tool_call
 
 `web_search` 不用于查询 WorkPilot 内部工单，也不替代企业知识库制度内容问答；内部知识仍优先走 RAG。
 
+### create_ticket
+
+`create_ticket` 是当前第一个敏感写工具，用于由 Agent 提议创建真实工单。它不会像只读工具一样直接执行，
+而是先进入 LangGraph 人工确认节点。
+
+工具参数：
+
+```text
+title: 工单标题
+description: 工单描述
+priority: LOW / MEDIUM / HIGH / URGENT
+```
+
+当前实现路径：
+
+```text
+LLM 生成 create_ticket tool_call
+-> route_after_llm 识别该工具需要人工确认
+-> human_approval_node 调用 interrupt(payload)
+-> 前端展示确认卡片
+-> 用户 approve / reject / edit
+-> backend POST /api/agent/runs/{runId}/resume
+-> ai-service Command(resume=decision)
+-> execute_approved_action_node 根据人工决策执行或取消 create_ticket
+-> ai-service/app/tools/request_create_ticket.py
+-> backend POST /api/internal/agent-tools/tickets
+-> TicketService.create(...)
+-> 工具结果写入 ToolMessage
+-> LLM 基于执行结果生成最终回答
+```
+
+`approve` 会按原始 payload 创建工单，`edit` 会用前端编辑后的 payload 创建工单，`reject` 不会调用
+backend 创建接口，而是生成一个取消结果交回 LLM。
+
+该工具说明了当前写工具的推荐边界：ai-service 不直接写业务数据库，真实写操作仍通过 backend 内部接口完成，
+并由 backend 维护业务校验、审计和后续权限扩展。
+
 工具执行器当前保留两个入口：
 
 - `execute_tool_calls(...)`：返回 `list[ToolMessage]`，兼容旧的手写 LLM 工具循环。
@@ -286,7 +324,7 @@ agent = create_agent(
 对于业务数据查询类只读工具，当前推荐走 backend 内部接口，而不是让 ai-service 直接访问业务数据库。
 这样可以让业务规则、字段映射、权限边界和后续审计集中在 backend。
 
-对于创建工单、修改状态、执行运维操作等写工具，还需要增加：
+对于创建工单、修改状态、执行运维操作等写工具，需要增加：
 
 - 角色权限校验。
 - 参数校验。
@@ -297,4 +335,5 @@ agent = create_agent(
 - 工具调用次数限制。
 - 敏感信息脱敏。
 
-建议在工具执行器或 LangChain middleware 中统一处理这些能力。
+当前 `create_ticket` 已完成人工确认主链路。后续写工具应优先复用 `HUMAN_APPROVAL_TOOL_CONFIGS`
+和 `execute_approved_action_node`，再逐步补齐权限、审计、幂等和失败补偿。

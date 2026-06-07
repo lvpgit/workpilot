@@ -1,18 +1,23 @@
 package com.workpilot.controller;
 
 import com.workpilot.common.ApiResponse;
+import com.workpilot.pojo.dto.CreateTicketRequest;
 import com.workpilot.pojo.vo.TicketResponse;
 import com.workpilot.service.impl.TicketService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/internal/agent-tools")
@@ -43,6 +48,18 @@ public class InternalAgentToolController {
     ) {
         verifyInternalToken(providedToken);
         return ApiResponse.ok(ticketService.search(keyword, status, priority, limit));
+    }
+
+    /**
+     * 为 ai-service Agent 写操作工具提供内部工单创建入口，真实写库仍由 backend 业务服务完成。
+     */
+    @PostMapping("/tickets")
+    public ApiResponse<Map<String, Long>> createTicket(
+            @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
+            @Valid @RequestBody CreateTicketRequest request
+    ) {
+        verifyInternalToken(providedToken);
+        return ApiResponse.ok(Map.of("id", ticketService.create(request)));
     }
 
     /**

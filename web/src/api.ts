@@ -36,6 +36,22 @@ export interface AgentRunAnswerDeltaEvent {
   delta: string
 }
 
+export interface AgentHumanInterruptEvent {
+  runId?: number
+  conversationId?: string
+  conversation_id?: string
+  interruptId?: string
+  interrupt_id?: string
+  actionType?: string
+  action_type?: string
+  toolCallId?: string
+  tool_call_id?: string
+  message?: string
+  payload?: Record<string, unknown>
+  allowedDecisions?: string[]
+  allowed_decisions?: string[]
+}
+
 export interface AgentRunHistoryItem {
   runId: number
   conversationId: string
@@ -168,6 +184,16 @@ export function submitAgentRun(conversationId: string, message: string): Promise
 
 export function getAgentRunStatus(runId: number): Promise<AgentRunStatusResponse> {
   return request(`/agent/runs/${runId}`)
+}
+
+export function resumeAgentRun(
+  runId: number,
+  resume: { type: string; payload?: Record<string, unknown>; reason?: string }
+): Promise<AgentRunSubmitResponse> {
+  return request(`/agent/runs/${runId}/resume`, {
+    method: 'POST',
+    body: JSON.stringify(resume)
+  })
 }
 
 export function agentRunEventsUrl(runId: number, token: string) {
