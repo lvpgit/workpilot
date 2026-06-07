@@ -159,16 +159,64 @@ LLM 生成 search_tickets tool_call
 -> LLM 基于工单列表生成自然语言回答
 ```
 
-工单业务数据查询会在 `decide_retrieval_node` 阶段跳过 RAG：
+工单业务数据查询会在 `decide_retrieval_node` 阶段通过信息来源路由跳过 RAG：
 
 ```text
 用户问“最近有哪些高优先级工单？”
+-> source_route=tool
+-> tool_hint=search_tickets
 -> retrieval_route=skip
 -> retrieval_reason=问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具
 -> call_llm_node 进入工具选择
 -> search_tickets 查询 backend
 -> steps 增加 tool_call=search_tickets 和 tool_result_count=N
 ```
+
+### web_search
+
+`web_search` 是当前外部只读工具，用于查询互联网实时信息、最新消息、新闻资讯和公开产品动态。
+
+工具参数：
+
+```text
+query: 必填，联网搜索关键词
+max_results: 可选，默认使用系统配置，超过 10 时按 10 查询
+```
+
+配置项：
+
+```text
+WEB_SEARCH_ENABLED=true
+WEB_SEARCH_PROVIDER=TAVILY
+WEB_SEARCH_MAX_RESULTS=5
+TAVILY_API_KEY=
+```
+
+当前实现路径：
+
+```text
+LLM 生成 web_search tool_call
+-> ai-service/app/tools/web_search.py
+-> Tavily 搜索接口
+-> 返回 title/url/content/score/published_date 等结构化结果
+-> 工具结果写入 ToolMessage
+-> LLM 基于搜索结果生成自然语言回答
+```
+
+联网搜索类问题会在 `decide_retrieval_node` 阶段通过信息来源路由跳过 RAG：
+
+```text
+用户问“最近有什么 AI 相关的消息？”
+-> source_route=tool
+-> tool_hint=web_search
+-> retrieval_route=skip
+-> retrieval_reason=问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具
+-> call_llm_node 进入工具选择
+-> web_search 查询 Tavily
+-> steps 增加 tool_call=web_search 和 tool_result_count=N
+```
+
+`web_search` 不用于查询 WorkPilot 内部工单，也不替代企业知识库制度内容问答；内部知识仍优先走 RAG。
 
 工具执行器当前保留两个入口：
 

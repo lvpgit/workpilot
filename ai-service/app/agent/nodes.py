@@ -1,4 +1,5 @@
 import logging
+from typing import Literal
 
 from langchain_core.messages import (
     AIMessage,
@@ -85,13 +86,22 @@ _WEB_SEARCH_TOPIC_KEYWORDS = [
 ]
 
 
-class RetrievalDecision(BaseModel):
-    """知识库检索路由的结构化判断结果。"""
+class SourceRouteDecision(BaseModel):
+    """当前问题应使用的信息来源路由判断结果。"""
 
-    should_retrieve: bool = Field(description="是否需要检索企业内部知识库")
+    route: Literal["rag", "reuse_recent", "tool", "direct"] = Field(
+        description=(
+            "信息来源路由：rag=检索企业内部知识库，reuse_recent=复用最近知识片段，"
+            "tool=交给工具，direct=不需要知识库或工具直接回答。"
+        ),
+    )
+    tool_hint: str | None = Field(
+        default=None,
+        description="当 route=tool 时建议使用的工具名称，例如 search_tickets、web_search、get_current_time。",
+    )
     should_reuse_recent_context: bool = Field(
         default=False,
-        description="是否可以直接复用同一会话最近一次检索到的知识片段",
+        description="是否可以直接复用同一会话最近一次检索到的知识片段。",
     )
     reason: str = Field(description="简短说明判断原因")
 
@@ -106,6 +116,8 @@ class QueryRewriteResult(BaseModel):
 def reset_turn_node(_: AgentState) -> dict:
     """清理仅属于单轮请求的状态，同时保留 messages 作为会话记忆。"""
     return {
+        "source_route": "",
+        "tool_hint": None,
         "should_retrieve": False,
         "retrieval_route": "",
         "retrieval_reason": "",
@@ -129,23 +141,11 @@ def decide_retrieval_node(state: AgentState) -> dict:
     if not normalized_message:
         raise ValueError("用户问题不能为空")
 
-    if _is_ticket_business_query(normalized_message):
-        reason = "问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具"
+    high_confidence_route = _classify_high_confidence_source_route(normalized_message)
+    if high_confidence_route is not None:
+        reason = high_confidence_route.reason
         logger.info("LangGraph 知识库检索路由跳过 RAG，reason=%s", reason)
-        return {
-            "should_retrieve": False,
-            "retrieval_route": "skip",
-            "retrieval_reason": reason,
-        }
-
-    if _is_external_web_search_query(normalized_message):
-        reason = "问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具"
-        logger.info("LangGraph 知识库检索路由跳过 RAG，reason=%s", reason)
-        return {
-            "should_retrieve": False,
-            "retrieval_route": "skip",
-            "retrieval_reason": reason,
-        }
+        return _build_source_route_state(high_confidence_route, [])
 
     try:
         recent_knowledge_context = (
@@ -153,31 +153,37 @@ def decide_retrieval_node(state: AgentState) -> dict:
             if config.rag_context_reuse_enabled
             else []
         )
-        router_llm = get_llm_model().with_structured_output(RetrievalDecision)
+        router_llm = get_llm_model().with_structured_output(SourceRouteDecision)
         decision = router_llm.invoke([
             {
                 "role": "system",
-                "content": """你负责判断用户问题是否需要检索企业内部知识库。
+                "content": f"""你负责判断当前用户问题应该使用哪一种信息来源。
 
-需要检索：
+可选 route：
+- rag：需要检索企业内部知识库。适用于企业内部制度、流程、操作手册、业务规则、产品使用方式、故障排查、内部知识问答。
+- reuse_recent：同一会话最近知识片段已经足够回答当前问题。
+- tool：问题应交给工具处理，例如工单查询、联网搜索、当前时间等。
+- direct：问候、闲聊、通用常识、无需企业知识库和工具即可回答的问题。
+
+route=rag：
 - 企业内部制度、流程、操作手册、业务规则。
 - 产品使用方式、故障排查、内部知识问答。
 - 需要根据企业文档才能准确回答的问题。
 
-不需要检索：
+route=tool：
+- 查询工单、工单状态、工单优先级、最近工单、指定工单等业务数据时，tool_hint=search_tickets。
+- 涉及外部互联网、最新消息、新闻资讯、公开产品动态的问题，tool_hint=web_search。
+- 时间、天气等应通过专用工具获取的实时问题，使用最合适的可用工具。
+
+route=direct：
 - 问候、闲聊。
 - 通用知识问题。
-- 时间、天气等应通过专用工具获取的实时问题。
-- 查询工单、工单状态、工单优先级、最近工单、指定工单等业务数据的问题，应跳过知识库检索，后续由 search_tickets 等工具查询。
-- 涉及外部互联网、最新消息、新闻资讯、公开产品动态的问题，应跳过知识库检索，后续由 web_search 等工具查询。
 - 与企业内部知识无关的问题。
 
-最近知识片段复用：
-- 如果最近知识片段已经足够回答当前问题，should_reuse_recent_context=true 且 should_retrieve=false。
-- 如果最近知识片段没有提供当前问题所需事实，should_reuse_recent_context=false。
-- 如果没有最近知识片段，不要复用。
+可用工具：
+{_format_available_tools_for_router()}
 
-只判断是否需要检索或复用，不要回答用户问题。""",
+只判断信息来源，不要回答用户问题。""",
             },
             {
                 "role": "user",
@@ -188,44 +194,25 @@ def decide_retrieval_node(state: AgentState) -> dict:
                 ),
             },
         ])
-        can_reuse_recent_context = (
-            config.rag_context_reuse_enabled
-            and decision.should_reuse_recent_context
-            and bool(recent_knowledge_context)
-        )
-        if can_reuse_recent_context:
-            logger.info(
-                "LangGraph 最近知识复用路由完成，reason=%s",
-                decision.reason,
-            )
-            return {
-                "should_retrieve": False,
-                "retrieval_route": "reuse_recent",
-                "retrieval_reason": decision.reason,
-                "knowledge_context": recent_knowledge_context,
-            }
-
-        should_retrieve = decision.should_retrieve
-        if decision.should_reuse_recent_context and not can_reuse_recent_context:
-            should_retrieve = True
+        source_decision = _coerce_source_route_decision(decision)
+        route_state = _build_source_route_state(source_decision, recent_knowledge_context)
 
         logger.info(
-            "LangGraph 知识库检索路由完成，should_retrieve=%s，should_reuse_recent_context=%s，reason=%s",
-            should_retrieve,
-            decision.should_reuse_recent_context,
-            decision.reason,
+            "LangGraph 信息来源路由完成，source_route=%s，tool_hint=%s，should_retrieve=%s，reason=%s",
+            route_state.get("source_route"),
+            route_state.get("tool_hint"),
+            route_state.get("should_retrieve"),
+            route_state.get("retrieval_reason"),
         )
-        return {
-            "should_retrieve": should_retrieve,
-            "retrieval_route": "search" if should_retrieve else "skip",
-            "retrieval_reason": decision.reason,
-        }
+        return route_state
     except Exception as error:
         logger.exception(
             "LangGraph 知识库检索路由失败，降级为执行检索，异常类型=%s",
             type(error).__name__,
         )
         return {
+            "source_route": "rag",
+            "tool_hint": None,
             "should_retrieve": True,
             "retrieval_route": "search",
             "retrieval_reason": f"检索路由异常：{type(error).__name__}",
@@ -246,6 +233,114 @@ def _is_external_web_search_query(message: str) -> bool:
     has_realtime_signal = any(keyword in lowered for keyword in _WEB_SEARCH_SIGNAL_KEYWORDS)
     has_external_topic = any(keyword in lowered for keyword in _WEB_SEARCH_TOPIC_KEYWORDS)
     return has_realtime_signal and has_external_topic
+
+
+def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision | None:
+    """对低误伤的高置信场景做确定性信息来源路由，避免常见工具查询误入 RAG。"""
+    if _is_ticket_business_query(message):
+        return SourceRouteDecision(
+            route="tool",
+            tool_hint="search_tickets",
+            reason="问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具",
+        )
+    if _is_external_web_search_query(message):
+        return SourceRouteDecision(
+            route="tool",
+            tool_hint="web_search",
+            reason="问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具",
+        )
+    return None
+
+
+def _coerce_source_route_decision(decision: object) -> SourceRouteDecision:
+    """将结构化路由结果转换为 SourceRouteDecision，并兼容旧测试里的 should_retrieve mock。"""
+    route = getattr(decision, "route", None)
+    if isinstance(route, str):
+        normalized_route = route.strip().lower()
+        if normalized_route in {"rag", "reuse_recent", "tool", "direct"}:
+            return SourceRouteDecision(
+                route=normalized_route,  # type: ignore[arg-type]
+                tool_hint=_normalize_tool_hint(getattr(decision, "tool_hint", None)),
+                should_reuse_recent_context=bool(getattr(decision, "should_reuse_recent_context", False)),
+                reason=str(getattr(decision, "reason", "") or "信息来源路由完成"),
+            )
+
+    should_retrieve = bool(getattr(decision, "should_retrieve", False))
+    should_reuse_recent_context = bool(getattr(decision, "should_reuse_recent_context", False))
+    legacy_route = "reuse_recent" if should_reuse_recent_context else ("rag" if should_retrieve else "direct")
+    return SourceRouteDecision(
+        route=legacy_route,  # type: ignore[arg-type]
+        tool_hint=_normalize_tool_hint(getattr(decision, "tool_hint", None)),
+        should_reuse_recent_context=should_reuse_recent_context,
+        reason=str(getattr(decision, "reason", "") or "信息来源路由完成"),
+    )
+
+
+def _build_source_route_state(
+    decision: SourceRouteDecision,
+    recent_knowledge_context: list,
+) -> dict:
+    """将信息来源路由映射为当前 LangGraph 节点兼容的检索状态。"""
+    source_route = decision.route
+    can_reuse_recent_context = (
+        config.rag_context_reuse_enabled
+        and source_route == "reuse_recent"
+        and bool(recent_knowledge_context)
+    )
+    if can_reuse_recent_context:
+        return {
+            "source_route": "reuse_recent",
+            "tool_hint": None,
+            "should_retrieve": False,
+            "retrieval_route": "reuse_recent",
+            "retrieval_reason": decision.reason,
+            "knowledge_context": recent_knowledge_context,
+        }
+
+    if source_route == "reuse_recent" and not can_reuse_recent_context:
+        source_route = "rag"
+
+    if source_route == "rag":
+        return {
+            "source_route": "rag",
+            "tool_hint": None,
+            "should_retrieve": True,
+            "retrieval_route": "search",
+            "retrieval_reason": decision.reason,
+        }
+
+    if source_route == "tool":
+        return {
+            "source_route": "tool",
+            "tool_hint": _normalize_tool_hint(decision.tool_hint),
+            "should_retrieve": False,
+            "retrieval_route": "skip",
+            "retrieval_reason": decision.reason,
+        }
+
+    return {
+        "source_route": "direct",
+        "tool_hint": None,
+        "should_retrieve": False,
+        "retrieval_route": "skip",
+        "retrieval_reason": decision.reason,
+    }
+
+
+def _normalize_tool_hint(tool_hint: object) -> str | None:
+    """归一化工具提示名称，忽略空值或非字符串值。"""
+    if not isinstance(tool_hint, str):
+        return None
+    normalized_tool_hint = tool_hint.strip()
+    return normalized_tool_hint or None
+
+
+def _format_available_tools_for_router() -> str:
+    """格式化当前可用工具列表，供信息来源路由模型选择 tool_hint。"""
+    descriptions = []
+    for tool in list_tools():
+        descriptions.append(f"- {tool.name}: {tool.description or '无描述'}")
+    return "\n".join(descriptions)
 
 
 def rewrite_retrieval_query_node(state: AgentState) -> dict:
@@ -482,6 +577,8 @@ def build_response_node(state: AgentState) -> dict:
         "ticket_suggested": ticket_suggested,
         "steps": build_steps(
             ticket_suggested,
+            source_route=state.get("source_route", ""),
+            tool_hint=state.get("tool_hint"),
             retrieval_route=state.get("retrieval_route", ""),
             retrieval_reason=state.get("retrieval_reason", ""),
             retrieval_query=state.get("retrieval_query", ""),
@@ -503,6 +600,8 @@ def fallback_node(state: AgentState) -> dict:
         "ticket_suggested": ticket_suggested,
         "steps": build_steps(
             ticket_suggested,
+            source_route=state.get("source_route", ""),
+            tool_hint=state.get("tool_hint"),
             retrieval_route=state.get("retrieval_route", ""),
             retrieval_reason=state.get("retrieval_reason", ""),
             retrieval_query=state.get("retrieval_query", ""),

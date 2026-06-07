@@ -26,6 +26,8 @@ class AgentState(TypedDict, total=False):
     """LangGraph 工作流中逐步补充的状态。"""
 
     request: Required[AgentChatRequest]
+    source_route: str
+    tool_hint: str | None
     should_retrieve: bool
     retrieval_route: str
     retrieval_reason: str

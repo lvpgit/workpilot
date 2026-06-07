@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-06-06
+更新时间：2026-06-07
 
 ## 当前项目位置
 
@@ -18,7 +18,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 用户提问 -> Agent 分析 -> 运行记录落库 -> 一键创建工单 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
 
-## 2026-06-06 主要变更
+## 2026-06-07 主要变更
 
 - 新增 Agent 历史会话展示：前端可以按会话查看历史 run，展示历史问题、回答、状态、步骤、引用和异常信息。
 - 会话标题自动填充已接入：空标题会在运行后使用用户首个问题生成可读标题。
@@ -30,9 +30,20 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 已注册到 `AGENT_TOOLS`，可被 LLM `bind_tools(...)` 发现和调用。
 - `search_tickets` 前端真实联调已通过；工单业务数据查询现在会跳过 RAG，并在 `steps` 中展示 `retrieval_route=skip` 和跳过原因。
 - 工具调用观测信息已接入：LangGraph 工具节点会把 `tool_call=...`、`tool_result_count=...` 写入 `steps`。
+- 新增联网搜索工具 `web_search`：
+  - ai-service 已接入 Tavily 搜索工具，并注册到 `AGENT_TOOLS`。
+  - 工具支持 `query` 和 `max_results`，通过 `WEB_SEARCH_ENABLED`、`WEB_SEARCH_PROVIDER`、`WEB_SEARCH_MAX_RESULTS`、`TAVILY_API_KEY` 控制。
+  - 联网搜索结果会以结构化工具结果进入 `ToolMessage`，再由 LLM 生成最终回答。
+- `decide_retrieval_node` 已从单纯的“是否检索知识库”升级为信息来源路由：
+  - `source_route=rag`：检索企业内部知识库。
+  - `source_route=reuse_recent`：复用最近知识片段。
+  - `source_route=tool`：交给工具，例如 `search_tickets` 或 `web_search`。
+  - `source_route=direct`：普通闲聊或无需知识库/工具的问题直接回答。
+  - `steps` 现在会展示 `source_route=...`，工具路由时还会展示 `tool_hint=...`。
+- 用户已完成真实前端验证：普通工具调用、联网搜索、RAG 路由跳过和信息来源路由均可正常工作。
 - 今日验证：
-  - backend `mvn test` 通过，`Tests run: 57, Failures: 0, Errors: 0`。
-  - ai-service `python -m unittest discover -s tests` 通过，当前为 `Ran 98 tests`。
+  - backend 近期测试通过，`Tests run: 57, Failures: 0, Errors: 0`。
+  - ai-service `python -m unittest discover -s tests` 通过，当前为 `Ran 107 tests`。
 
 ## 当前已完成
 
@@ -269,8 +280,10 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - backend 已新增内部接口 `GET /api/internal/agent-tools/tickets/search`，通过 `X-Internal-Agent-Token` 鉴权。
   - ai-service `search_tickets` 工具已改为调用 backend 内部接口，不再直接连接 MySQL。
   - `search_tickets` 已注册到 `AGENT_TOOLS`，LLM 可以通过 `bind_tools(...)` 看到该工具。
+  - `web_search` 已完成第一版，支持通过 Tavily 查询外部互联网信息，用于最新消息、新闻资讯和公开产品动态等问题。
   - 工具调用失败时会返回结构化错误，避免整个 Agent 直接进入通用 fallback。
-  - 工单查询类问题会在 `decide_retrieval_node` 阶段跳过 RAG，直接进入工具选择阶段；前端 `steps` 会显示跳过原因。
+  - 工单查询、联网搜索等工具类问题会在 `decide_retrieval_node` 阶段由信息来源路由判定为 `source_route=tool`，跳过 RAG 后进入工具选择阶段。
+  - 前端 `steps` 会展示 `source_route`、`retrieval_route`、`retrieval_reason`、必要时展示 `tool_hint` 和工具观测信息。
   - `execute_tool_calls(...)` 保持返回 `ToolMessage`，兼容旧手写工具循环；`execute_tool_calls_with_observations(...)`
     供 LangGraph 节点同时返回 `ToolMessage` 和 `tool_observations`。
 
@@ -318,6 +331,12 @@ docs/langgraph.md
 
 ```text
 docs/langgraph-memory.md
+```
+
+### LangGraph Interrupt 与人工确认
+
+```text
+docs/langgraph-interrupt-human-in-the-loop.md
 ```
 
 ### 实时通信协议
@@ -373,7 +392,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：继续 Phase 8 Agent 工具能力扩展，优先考虑工单详情查询和知识文档查询等只读工具。
+下一步建议做：先稳定当前 Phase 8 已接入的工具和信息来源路由，继续通过真实前端问题回归验证 `rag / reuse_recent / tool / direct` 四类路径。
 
 当前完成情况：
 
@@ -384,13 +403,14 @@ npm run build
 5. 历史回答转工单已完成，建议人工介入的历史 run 可以创建真实工单。
 6. `AgentRunEventHub` 已增加单 run 最大缓存事件数配置；更深的断线补发、容量治理和生产网关配置先作为后续系统治理项记录。
 7. 只读工单查询工具 `search_tickets` 已接入 backend 内部接口，并已通过 backend 与 ai-service 测试。
+8. 联网搜索工具 `web_search` 已接入 ai-service，并已通过用户真实前端验证。
+9. `decide_retrieval_node` 已升级为信息来源路由，前端步骤会展示 `source_route` 和 `tool_hint`。
 
 建议后续顺序：
 
-1. 增加工单详情查询工具，让 Agent 可以按工单 ID 查询更完整的描述、状态和处理信息。
-2. 增加知识文档查询等只读业务工具，继续扩展 Agent 可访问的业务数据范围。
-3. 评估是否在前端历史和实时步骤中展示工具名、参数摘要和工具结果数量。
-4. 写操作工具暂缓，等权限、审计、幂等和人工确认节点明确后再做。
+1. 保持当前工具集合，继续用真实问题回归验证信息来源路由是否稳定。
+2. 若后续确实需要新增工具，优先通过工具描述和 `SourceRouteDecision` 路由提示接入；只有高置信、低误伤场景才增加确定性 guardrail。
+3. 写操作工具暂缓，等权限、审计、幂等和人工确认节点明确后再做。
 
 暂缓项：
 
@@ -404,7 +424,7 @@ npm run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md 和 docs/roadmap.md，然后继续规划 Phase 8 Agent 只读业务工具扩展。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md 和 docs/roadmap.md，然后继续回归验证 Phase 8 Agent 工具调用和信息来源路由。
 ```
 
 这样即使没有聊天记忆，也可以从项目文档恢复上下文。
@@ -554,4 +574,4 @@ npm run build
 1. 阶段 6.5 并发治理主线已完成并通过真实多标签页联调。
 2. Phase 7 Agent 实时执行过程、SSE 流式输出、历史会话展示、会话标题自动填充和历史回答转工单均已完成。
 3. 已新增 `docs/realtime-protocols.md`，用于记录 Polling、SSE、WebSocket、fetch stream 的概念、区别和适用场景；后续协议相关知识可以继续追加到该文档。
-4. 当前进入 Phase 8 Agent 工具能力扩展；`search_tickets` 已完成，下一步继续扩展工单详情查询和知识文档查询等只读工具。
+4. 当前进入 Phase 8 Agent 工具能力扩展；`search_tickets`、`web_search` 和信息来源路由已完成，下一步先稳定现有工具链路和路由效果。

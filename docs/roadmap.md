@@ -102,9 +102,11 @@
 - 已新增 backend 内部 Agent 工具接口，ai-service 通过 `X-Internal-Agent-Token` 调用 backend，不直接连接 MySQL
 - Agent 可以在用户询问“最近有哪些高优先级工单”“某类问题有没有已创建工单”时调用工具查询业务数据
 - 前端真实联调已通过，可以看到 `search_tickets` 工具查询结果
-- 工单业务数据查询会跳过 RAG，`steps` 会展示 `retrieval_route=skip` 和跳过原因
+- 已完成联网搜索工具 `web_search`，用于查询外部互联网、最新消息、新闻资讯和公开产品动态
+- 已完成信息来源路由重构：`decide_retrieval_node` 会判断 `source_route=rag|reuse_recent|tool|direct`
+- 工单业务数据查询和联网搜索类问题会跳过 RAG，`steps` 会展示 `source_route=tool`、`tool_hint=...`、`retrieval_route=skip` 和跳过原因
 - 当前工具只聚焦查询和回答，不修改业务状态，不触发写操作
-- 下一步优先考虑工单详情查询、知识文档查询等更多只读业务工具
+- 下一步先稳定现有工具链路和信息来源路由，不继续扩展相似查询工具
 - 为写操作工具增加权限控制、审计和幂等
 - 人工确认节点
 - 真实 Agent 节点执行轨迹落库

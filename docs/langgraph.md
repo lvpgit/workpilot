@@ -97,6 +97,8 @@ ai-service/app/agent/state.py
 | 字段 | 含义 |
 |---|---|
 | `request` | 初始聊天请求，包含 `conversation_id` 和用户问题 |
+| `source_route` | 本轮信息来源，取值为 `rag`、`reuse_recent`、`tool`、`direct` |
+| `tool_hint` | 当 `source_route=tool` 时建议使用的工具名，例如 `search_tickets` 或 `web_search` |
 | `should_retrieve` | 是否需要执行知识库检索 |
 | `retrieval_route` | 本轮检索路径，取值为 `search`、`skip`、`reuse_recent` |
 | `retrieval_reason` | 检索路由的判断原因 |
@@ -118,13 +120,15 @@ ai-service/app/agent/state.py
 响应 `steps` 会带上本轮检索观测信息：
 
 ```text
+source_route=rag|reuse_recent|tool|direct
+tool_hint=...
 retrieval_route=search|skip|reuse_recent
 retrieval_reason=...
 retrieval_query=...
 retrieval_error=...
 ```
 
-其中 `retrieval_query` 只在进入检索链路并完成 query rewrite 后出现，`retrieval_error` 只在检索异常时出现。
+其中 `tool_hint` 只在工具路由时出现，`retrieval_query` 只在进入检索链路并完成 query rewrite 后出现，`retrieval_error` 只在检索异常时出现。
 
 `summarize_messages_node` 会在 `prepare_prompt_node` 之后、`call_llm_node` 之前执行。当 `messages`
 超过 `AGENT_SUMMARY_TRIGGER_MESSAGES` 时，它会总结较早消息并返回 `RemoveMessage` 删除旧消息，
@@ -255,7 +259,7 @@ steps
 职责：
 
 ```text
-判断当前问题是否需要检索企业知识库
+判断当前问题应该使用哪类信息来源
 ```
 
 实现要点：
@@ -263,15 +267,20 @@ steps
 - 将最近精简对话历史、当前问题和 `recent_knowledge_context` 一起交给结构化 LLM 输出：
 
 ```python
-class RetrievalDecision(BaseModel):
-    should_retrieve: bool
+class SourceRouteDecision(BaseModel):
+    route: Literal["rag", "reuse_recent", "tool", "direct"]
+    tool_hint: str | None
     should_reuse_recent_context: bool
     reason: str
 ```
 
-- `should_reuse_recent_context=true` 且存在最近知识片段时，直接写入 `knowledge_context` 并跳过检索。
-- `should_retrieve=true` 时，进入 query rewrite 和真实检索链路。
-- 路由模型异常时，保守降级为执行检索，避免漏掉企业内部知识问题。
+- `route=rag` 时，进入 query rewrite 和真实检索链路。
+- `route=reuse_recent` 且存在最近知识片段时，直接写入 `knowledge_context` 并跳过检索。
+- `route=tool` 时，跳过 RAG，后续由 LLM 在可用工具中选择，例如 `search_tickets` 或 `web_search`。
+- `route=direct` 时，跳过 RAG，直接进入 LLM 回答。
+- 为兼容现有 LangGraph 结构，节点仍会把信息来源路由映射为 `should_retrieve`、`retrieval_route` 和 `retrieval_reason`。
+- 路由模型异常时，保守降级为 `source_route=rag` 并执行检索，避免漏掉企业内部知识问题。
+- 当前保留少量高置信 guardrail，例如明确工单查询和明确外部最新信息查询；后续新增工具时优先通过工具描述和 `SourceRouteDecision` 路由提示接入，不在主流程中无限堆硬规则。
 
 ### 8.3 rewrite_retrieval_query_node
 
@@ -534,7 +543,7 @@ call_llm -> execute_tools -> call_llm
 2. 代码和 `ai-service/.env.example` 默认 `CHECKPOINTER_PROVIDER=memory`；部署或本地 Redis 联调时，
    在 `ai-service/.env` 中切换为 `redis`。Redis 模式已支持跨进程恢复、TTL 和读取续期。
 3. query rewrite 当前使用通用 LLM，后续可根据延迟和成本切换为更轻量的模型。
-4. 工具最多执行一轮；当前已接入 `get_current_time` 和 `search_tickets`。工单业务数据查询会在检索路由阶段跳过 RAG，并在 `steps` 中展示跳过原因。
+4. 工具最多执行一轮；当前已接入 `get_current_time`、`search_tickets` 和 `web_search`。工具类问题会通过信息来源路由跳过 RAG，并在 `steps` 中展示 `source_route`、`tool_hint` 和跳过原因。
 5. 写操作工具尚未接入权限、审计和人工确认。
 6. 前端已能展示 run 历史、步骤和引用；更细粒度的真实节点轨迹落库仍未完成。
 
@@ -542,10 +551,9 @@ call_llm -> execute_tools -> call_llm
 
 ### 短期
 
-1. 增加工单详情查询、知识文档查询等更多只读业务工具。
-2. 在前端历史和实时步骤中展示工具名、参数摘要和工具结果数量。
+1. 稳定现有 `rag / reuse_recent / tool / direct` 信息来源路由，继续用真实前端问题做回归验证。
+2. 保持现有工具集合，优先观察 `search_tickets` 和 `web_search` 的选择稳定性。
 3. 为状态图补充真实节点执行轨迹，并评估是否落库用于审计和回放。
-4. 根据需要新增联网搜索等外部只读工具。
 
 ### 中期
 

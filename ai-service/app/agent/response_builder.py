@@ -14,6 +14,8 @@ def should_suggest_ticket(message: str) -> bool:
 def build_steps(
     ticket_suggested: bool,
     *,
+    source_route: str = "",
+    tool_hint: str | None = None,
     retrieval_route: str = "",
     retrieval_reason: str = "",
     retrieval_query: str = "",
@@ -23,8 +25,11 @@ def build_steps(
     """构建前端展示的执行步骤，并附带结构化检索观测信息。"""
     steps = [
         "识别用户意图",
+        f"source_route={source_route or 'unknown'}",
         f"retrieval_route={retrieval_route or 'unknown'}",
     ]
+    if tool_hint:
+        steps.append(f"tool_hint={tool_hint}")
     if retrieval_reason:
         steps.append(f"retrieval_reason={retrieval_reason}")
     if retrieval_query:

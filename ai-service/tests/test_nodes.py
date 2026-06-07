@@ -92,6 +92,8 @@ class NodesTest(TestCase):
         result = decide_retrieval_node(state)
 
         self.assertFalse(result["should_retrieve"])
+        self.assertEqual("tool", result["source_route"])
+        self.assertEqual("search_tickets", result["tool_hint"])
         self.assertEqual("skip", result["retrieval_route"])
         self.assertIn("search_tickets", result["retrieval_reason"])
         get_llm_model.assert_not_called()
@@ -108,6 +110,8 @@ class NodesTest(TestCase):
         result = decide_retrieval_node(state)
 
         self.assertFalse(result["should_retrieve"])
+        self.assertEqual("tool", result["source_route"])
+        self.assertEqual("web_search", result["tool_hint"])
         self.assertEqual("skip", result["retrieval_route"])
         self.assertIn("web_search", result["retrieval_reason"])
         get_llm_model.assert_not_called()
@@ -526,6 +530,7 @@ class NodesTest(TestCase):
                 ),
             ],
             "retrieval_route": "search",
+            "source_route": "rag",
             "retrieval_reason": "问题涉及企业排障流程",
             "retrieval_query": "支付失败怎么处理？",
             "tool_observations": ["tool_call=search_tickets", "tool_result_count=2"],
@@ -536,6 +541,7 @@ class NodesTest(TestCase):
         self.assertEqual("请检查支付网关日志。", result["answer"])
         self.assertTrue(result["ticket_suggested"])
         self.assertTrue(result["citations"][0].startswith("knowledge://document/1/chunk/2?"))
+        self.assertIn("source_route=rag", result["steps"])
         self.assertIn("retrieval_route=search", result["steps"])
         self.assertIn("retrieval_reason=问题涉及企业排障流程", result["steps"])
         self.assertIn("retrieval_query=支付失败怎么处理？", result["steps"])
@@ -551,11 +557,15 @@ class NodesTest(TestCase):
             "messages": [AIMessage(content="当前有 2 个高优先级工单。")],
             "knowledge_context": [],
             "retrieval_route": "skip",
+            "source_route": "tool",
+            "tool_hint": "search_tickets",
             "retrieval_reason": "问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具",
         }
 
         result = build_response_node(state)
 
+        self.assertIn("source_route=tool", result["steps"])
+        self.assertIn("tool_hint=search_tickets", result["steps"])
         self.assertIn("retrieval_route=skip", result["steps"])
         self.assertIn(
             "retrieval_reason=问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具",

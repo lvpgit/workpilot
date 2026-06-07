@@ -20,8 +20,8 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、RAG 检索路由、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单和只读工单查询工具 `search_tickets`。
-后续重点是继续扩展 Agent 只读业务工具，优先考虑工单详情查询和知识文档查询；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
+当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets` 和联网搜索工具 `web_search`。
+后续重点先稳定现有工具链路和 `rag / reuse_recent / tool / direct` 信息来源路由；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
 
 ### 知识库
 
@@ -244,6 +244,7 @@ infra/mysql/init/001_schema.sql
 - 新增 `docs/langchain-tool-calling.md`，记录当前手写工具调用循环的底层原理和后续演进方向
 - 新增 `docs/langchain-messages-and-agents.md`，记录 LangChain messages、LangGraph state、`create_agent` 和 `invoke(...)` 返回结构的区别
 - 新增 `docs/realtime-protocols.md`，记录 Polling、SSE、WebSocket、fetch stream 的概念、区别、适用场景，以及 WorkPilot Agent 实时执行过程的推荐路线
+- 新增 `docs/langgraph-interrupt-human-in-the-loop.md`，记录 LangGraph `interrupt` / `resume`、checkpointer、LangChain Human-in-the-Loop middleware 和人工确认流程的关系
 - Phase 7.1 已完成 Agent 异步 run 后台执行器：`agent_runs` 支持状态、步骤、引用、错误、SSE token 和运行时间字段，`AgentRunMapper`、提交/状态响应模型、`AgentRunService` 和 `AgentRunController` 已接入；提交 run 时先抢占运行锁，再由后台线程调用 ai-service，并将状态推进为 `RUNNING -> COMPLETED / FAILED`
 - Phase 7.2 已接入 SSE events 接口：`GET /api/agent/runs/{runId}/events?token=...` 使用短期 `sseToken` 鉴权，后端通过 `AgentRunEventHub` 转发后台执行事件，推送 `run_status`、`run_started`、`step`、`answer_delta`、`completed`、`failed` 和 `heartbeat`
 - Phase 7.3 已完成前端接入并通过真实验证：Agent 工作台提交消息时调用 `POST /api/agent/runs` 创建 run，拿到 `runId` 和 `sseToken` 后通过 `EventSource` 订阅 events，实时更新运行状态、步骤和回答增量；SSE 断线时通过 `GET /api/agent/runs/{runId}` 轮询恢复终态
@@ -258,7 +259,17 @@ infra/mysql/init/001_schema.sql
   - ai-service `search_tickets` 工具通过 backend 内部接口查询工单，不再直接连接 MySQL
   - `search_tickets` 已注册到 `AGENT_TOOLS`，可被 LLM `bind_tools(...)` 发现和调用
   - 前端真实联调已通过，可以看到 Agent 使用 `search_tickets` 的查询结果
-  - 工单业务数据查询会在检索路由阶段跳过 RAG，`steps` 中会展示 `retrieval_route=skip` 和跳过原因
+  - 工单业务数据查询会在信息来源路由阶段跳过 RAG，`steps` 中会展示 `source_route=tool`、`tool_hint=search_tickets`、`retrieval_route=skip` 和跳过原因
+- Phase 8.2 已完成联网搜索工具 `web_search`：
+  - ai-service 新增 `web_search` 工具，使用 Tavily 查询外部互联网信息
+  - 配置项包括 `WEB_SEARCH_ENABLED`、`WEB_SEARCH_PROVIDER`、`WEB_SEARCH_MAX_RESULTS` 和 `TAVILY_API_KEY`
+  - 最新消息、新闻资讯、公开产品动态等问题会由信息来源路由优先走 `source_route=tool` 和 `tool_hint=web_search`
+  - 用户已完成真实前端验证：联网搜索可以正常调用并生成回答
+- Phase 8.3 已完成信息来源路由重构：
+  - `decide_retrieval_node` 从单纯判断 `should_retrieve` 升级为判断 `source_route`
+  - 当前支持 `rag`、`reuse_recent`、`tool`、`direct` 四类信息来源
+  - 为兼容现有 LangGraph 结构，节点仍会映射出 `should_retrieve`、`retrieval_route` 和 `retrieval_reason`
+  - `steps` 已新增 `source_route=...`，工具类问题会补充 `tool_hint=...`
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
@@ -273,9 +284,9 @@ infra/mysql/init/001_schema.sql
 - AI 服务已接入长对话摘要阶段二：`summarize_messages_node` 会将较早消息压缩进 `conversation_summary`，并用 `RemoveMessage` 删除 checkpoint 中被摘要覆盖的旧消息
 - 阶段六会话安全主线已完成并通过真实联调：新增 `agent_conversations` 表，`agent_runs` 补充 `owner_username`，并新增后端实体、Mapper、启动时 schema initializer、`AgentConversationService`、会话创建/列表/删除接口、Agent chat 归属校验、ai-service checkpoint 删除接口和前端后端会话创建/选择/删除流程；登录后创建/选择会话、运行 Agent、删除会话和 checkpoint 清理均已通过联调
 - 阶段 6.5 并发治理已完成并通过真实多标签页联调：`agent_conversations` 新增运行锁字段，启动时可为旧表补字段，Mapper 已提供抢锁和释放锁的原子 SQL；`AgentConversationService` 和 `AgentService.chat(...)` 已用运行锁包裹 ai-service 调用，同一会话并发运行或删除运行中会话会返回 `409 CONFLICT`；前端已接入冲突提示并在 Agent 运行中禁用会话切换、新建和删除
-- AI 服务已增加结构化 LLM 检索路由，无关问题会跳过 Qdrant
+- AI 服务已增加结构化信息来源路由，无关问题、工具类问题和可复用最近知识片段的问题会跳过 Qdrant
 - AI 服务已增加同一会话内最近知识片段复用：后续 RAG 追问会先判断上一轮 `recent_knowledge_context` 是否足够，足够时跳过 Qdrant 检索
-- Agent 响应 `steps` 已包含 `retrieval_route`、`retrieval_reason`、`retrieval_query` 和 `retrieval_error`，便于前端联调检索行为
+- Agent 响应 `steps` 已包含 `source_route`、`tool_hint`、`retrieval_route`、`retrieval_reason`、`retrieval_query` 和 `retrieval_error`，便于前端联调路由和检索行为
 - AI 服务已增加向量相似度阈值过滤和基于现有 LLM 的结构化 rerank
 - 新增 RAG 离线评估集和评估脚本，接入 query rewrite 后最终目标文档命中率为 `94.74%`
 - 新增 `docs/rag.md` 和 `docs/langgraph.md`
@@ -302,15 +313,15 @@ infra/mysql/init/001_schema.sql
 
 ## 下一步计划
 
-### 1. Agent 工具能力扩展
+### 1. Agent 工具与路由稳定
 
-- `search_tickets` 已完成第一版：只读查询，不修改业务状态，不触发写操作。
-- 下一步优先考虑工单详情查询工具，让 Agent 可以基于指定工单 ID 查询更完整的上下文。
-- 继续增加知识文档查询等只读业务工具，让 Agent 能通过工具补充业务数据，而不是只依赖 RAG 片段。
+- `search_tickets` 和 `web_search` 已完成第一版：均为只读工具，不修改业务状态，不触发写操作。
+- 下一步先通过真实问题回归验证 `rag / reuse_recent / tool / direct` 四类信息来源路由，而不是继续扩类似查询工具。
+- 后续新增工具时，优先通过工具描述和 `SourceRouteDecision` 路由提示接入；只有高置信、低误伤场景才增加确定性 guardrail。
 
 ### 2. 后续业务工具
 
-- 增加工单详情、知识文档查询等只读业务工具。
+- 工单详情、知识文档查询等类似只读工具暂不作为近期重点；当前工单表数据已由 `search_tickets` 覆盖。
 - 需要写操作时，再补权限校验、审计、幂等、人工确认节点和失败补偿。
 - 工具结果应进入 Agent steps 或后续执行轨迹，便于前端解释“Agent 查了什么、为什么这么回答”。
 
