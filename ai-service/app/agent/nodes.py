@@ -10,6 +10,7 @@ from langchain_core.messages import (
     ToolMessage,
     message_chunk_to_message,
 )
+from langgraph.errors import GraphInterrupt
 from langgraph.config import get_stream_writer
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field
@@ -206,6 +207,7 @@ route=rag：
 route=tool：
 - 查询工单、工单状态、工单优先级、最近工单、指定工单等业务数据时，tool_hint=search_tickets。
 - 涉及外部互联网、最新消息、新闻资讯、公开产品动态的问题，tool_hint=web_search。
+- 修改工单状态、关闭工单、解决工单、重新打开工单等写操作时，tool_hint=update_ticket_status。
 - 时间、天气等应通过专用工具获取的实时问题，使用最合适的可用工具。
 
 route=direct：
@@ -829,6 +831,9 @@ def execute_tools_node(state: AgentState) -> dict:
             "error": None,
             "tool_observations": tool_results["tool_observations"],
         }
+    except GraphInterrupt:
+        logger.info("LangGraph 工具调用触发 interrupt，交由 LangGraph runtime 暂停 graph")
+        raise
     except Exception as error:
         logger.exception("LangGraph 工具调用失败，异常类型=%s", type(error).__name__)
         return {"error": type(error).__name__}

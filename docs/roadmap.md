@@ -105,7 +105,7 @@
 - 已完成联网搜索工具 `web_search`，用于查询外部互联网、最新消息、新闻资讯和公开产品动态
 - 已完成信息来源路由重构：`decide_retrieval_node` 会判断 `source_route=rag|reuse_recent|tool|direct`
 - 工单业务数据查询和联网搜索类问题会跳过 RAG，`steps` 会展示 `source_route=tool`、`tool_hint=...`、`retrieval_route=skip` 和跳过原因
-- 当前工具只聚焦查询和回答，不修改业务状态，不触发写操作
+- Phase 8 工具主要聚焦查询和回答；写操作已进入 Phase 9 人工确认链路。
 
 ## 已完成：Phase 9 LangGraph interrupt/resume 人工确认
 
@@ -119,11 +119,14 @@
 - 前端已展示人工确认卡片，支持确认、拒绝和编辑 JSON 后确认
 - `human_interrupt` 后会释放短时运行锁；同一会话存在 `WAITING_FOR_HUMAN` run 时会拒绝新 Agent run，避免覆盖未恢复的 checkpoint
 - 已完成真实联调：确认、拒绝、编辑三类操作均能恢复 Agent 执行并返回最终结果
+- 已新增第二个写工具 `update_ticket_status`：Agent 可以提议修改工单状态，工具内部触发 `interrupt(...)`，前端确认 / 拒绝 / 编辑后通过 resume 继续执行
+- 工具内部 `interrupt` 场景已补充 `GraphInterrupt` 放行逻辑，避免暂停信号被工具执行节点当作普通异常吞掉
+- 工单查询、创建、状态更新工具的 backend 调用失败已改为结构化工具结果，避免普通业务失败直接阻断 Agent 后续回答
 
 ## 当前：Phase 9.5 人工确认体验与写工具扩展
 
 - 补充历史记录中的人工确认标记和审批摘要展示
-- 为更多写操作工具复用 `HUMAN_APPROVAL_TOOL_CONFIGS`，例如更新工单状态、关闭工单、写入知识库等
+- 为更多写操作工具选择合适的人工确认形态：节点级审批适合统一治理，工具内部 `interrupt` 适合工具自包含确认
 - 继续补权限、审计、幂等和失败补偿细节
 - 评估是否将更细粒度的真实 Agent 节点执行轨迹落库
 

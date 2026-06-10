@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-06-07
+更新时间：2026-06-08
 
 ## 当前项目位置
 
@@ -17,6 +17,16 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 ```text
 用户提问 -> Agent 分析 -> 工具/RAG/联网搜索 -> 敏感写操作人工确认 -> resume 继续执行 -> 运行记录落库 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
+
+## 2026-06-08 主要变更
+
+- 新增 Agent 工单状态更新工具 `update_ticket_status`：
+  - ai-service 新增 `ai-service/app/tools/update_ticket_status.py`，并注册到 `AGENT_TOOLS`。
+  - backend 新增内部接口 `PATCH /api/internal/agent-tools/tickets/{id}/status`，供 ai-service 通过 `X-Internal-Agent-Token` 调用。
+  - 该工具用于修改工单状态，支持 `OPEN / IN_PROGRESS / RESOLVED / CLOSED`。
+  - 该工具采用“工具内部 `interrupt(...)`”练习方式：LLM 生成普通 tool_call 后进入 `execute_tools_node`，工具函数内部触发人工确认，前端 approve / reject / edit 后 resume 回到同一 graph 继续执行。
+  - 为支持工具内部 interrupt，`execute_tools_node` 已单独放行 `GraphInterrupt`，避免把 LangGraph 暂停信号当作普通工具异常吞掉。
+  - `update_ticket_status`、`create_ticket`、`search_tickets` 的 backend 调用失败已改为结构化工具结果，避免普通业务失败直接阻断 Agent 后续回答。
 
 ## 2026-06-07 主要变更
 
@@ -310,6 +320,12 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - `agent_runs.status` 运行态新增 `WAITING_FOR_HUMAN`；该状态会释放短时运行锁，但阻止同会话提交新 run。
   - 前端人工确认卡片已支持查看 payload、编辑 JSON、确认、拒绝，并在提交后继续订阅后续 SSE。
   - 用户已完成真实联调：同意、拒绝、编辑均能让 Agent 继续正确执行并返回结果。
+- Phase 9.2 Agent 写工具扩展：
+  - 新增 `update_ticket_status` 工具，通过 backend 内部接口修改工单状态。
+  - 该工具采用工具内部 `interrupt(...)`，用于练习 LangGraph 在工具函数内暂停和 resume 的机制。
+  - 工具内部 `interrupt` 触发的 `GraphInterrupt` 已在 `execute_tools_node` 中单独放行，交给 LangGraph runtime 生成 `__interrupt__`。
+  - 该工具的确认、拒绝、编辑链路复用现有前端人工确认卡片和 backend resume 接口。
+  - 工具调用 backend 失败时返回结构化失败结果，让 LLM 基于 `ToolMessage` 继续生成最终回答，而不是直接进入通用 fallback。
 
 ## 重要入口
 
@@ -430,11 +446,12 @@ npm run build
 8. 联网搜索工具 `web_search` 已接入 ai-service，并已通过用户真实前端验证。
 9. `decide_retrieval_node` 已升级为信息来源路由，前端步骤会展示 `source_route` 和 `tool_hint`。
 10. `create_ticket` 人工确认写操作链路已完成，确认、拒绝、编辑三类 resume 均已真实联调通过。
+11. `update_ticket_status` 已作为第二个写工具接入，采用工具内部 `interrupt`，用于修改工单状态并练习工具级暂停 / 恢复。
 
 建议后续顺序：
 
 1. 优先补人工确认体验：历史 run 标记、完成后确认摘要、审批 payload 展示优化。
-2. 新增写工具时复用 `HUMAN_APPROVAL_TOOL_CONFIGS` 和通用 `execute_approved_action_node`，例如更新工单状态、关闭工单、写入知识库等。
+2. 后续写工具接入时先判断采用节点级审批还是工具内部 `interrupt`；前者适合统一治理，后者适合练习或工具自包含审批。
 3. 继续用真实问题回归验证信息来源路由和工具选择稳定性。
 
 暂缓项：
@@ -607,3 +624,4 @@ npm run build
 3. 已新增 `docs/realtime-protocols.md`，用于记录 Polling、SSE、WebSocket、fetch stream 的概念、区别和适用场景；后续协议相关知识可以继续追加到该文档。
 4. Phase 8 Agent 工具能力扩展中的 `search_tickets`、`web_search` 和信息来源路由已完成。
 5. Phase 9 LangGraph interrupt/resume 人工确认写操作底座已完成；`create_ticket` 已通过确认、拒绝、编辑三类真实联调。
+6. `update_ticket_status` 已作为工具内部 `interrupt` 样例接入，用于人工确认后修改工单状态。

@@ -2,15 +2,18 @@ package com.workpilot.controller;
 
 import com.workpilot.common.ApiResponse;
 import com.workpilot.pojo.dto.CreateTicketRequest;
+import com.workpilot.pojo.dto.UpdateTicketStatusRequest;
 import com.workpilot.pojo.vo.TicketResponse;
 import com.workpilot.service.impl.TicketService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,10 +47,11 @@ public class InternalAgentToolController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String priority,
-            @RequestParam(required = false) Integer limit
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer id
     ) {
         verifyInternalToken(providedToken);
-        return ApiResponse.ok(ticketService.search(keyword, status, priority, limit));
+        return ApiResponse.ok(ticketService.search(id,keyword, status, priority, limit));
     }
 
     /**
@@ -60,6 +64,18 @@ public class InternalAgentToolController {
     ) {
         verifyInternalToken(providedToken);
         return ApiResponse.ok(Map.of("id", ticketService.create(request)));
+    }
+
+    /**
+     * 为 ai-service Agent 更新工具提供工单更新入口，真实写库仍由 backend 业务服务完成。
+     */
+    @PatchMapping("/tickets/{id}/status")
+    public ApiResponse<TicketResponse> updateTicket(
+            @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateTicketStatusRequest request) {
+        verifyInternalToken(providedToken);
+        return ApiResponse.ok(ticketService.updateStatus(id, request));
     }
 
     /**

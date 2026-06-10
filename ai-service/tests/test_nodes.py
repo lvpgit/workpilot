@@ -2,6 +2,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage
+from langgraph.errors import GraphInterrupt
 
 from app.agent.nodes import (
     build_response_node,
@@ -748,6 +749,23 @@ class NodesTest(TestCase):
         self.assertEqual(["tool_call=get_current_time", "tool_result_count=1"], result["tool_observations"])
         self.assertEqual(1, result["tool_rounds"])
         self.assertEqual(0, state["tool_rounds"])
+
+    @patch("app.agent.nodes.execute_tool_calls_with_observations")
+    def test_execute_tools_node_reraises_graph_interrupt(self, execute_tool_calls_with_observations):
+        """工具内部调用 interrupt 时，execute_tools_node 必须让 GraphInterrupt 继续交给 LangGraph runtime。"""
+        tool_calls = [{
+            "name": "update_ticket_status",
+            "args": {"ticket_id": 1, "status": "IN_PROGRESS"},
+            "id": "call-1",
+            "type": "tool_call",
+        }]
+        execute_tool_calls_with_observations.side_effect = GraphInterrupt(())
+
+        with self.assertRaises(GraphInterrupt):
+            execute_tools_node({
+                "messages": [AIMessage(content="", tool_calls=tool_calls)],
+                "tool_rounds": 0,
+            })
 
     def test_build_response_node_builds_answer_and_citations(self):
         state = {

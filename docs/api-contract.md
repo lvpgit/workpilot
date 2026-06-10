@@ -477,12 +477,58 @@ X-Internal-Agent-Token: dev-agent-tool-token
 {
   "success": true,
   "data": {
-    "id": 12,
-    "title": "支付失败率升高",
-    "description": "线上支付失败明显增加，请排查支付网关和下游渠道。",
+    "id": 12
+  },
+  "message": "ok"
+}
+```
+
+ai-service 工具会把该 `id` 与原始创建 payload 合并为结构化工具结果，再通过 `ToolMessage` 交回 LLM。
+
+`PATCH /api/internal/agent-tools/tickets/{id}/status`
+
+供 ai-service 的 `update_ticket_status` 写工具调用，不直接提供给前端。该接口同样使用内部共享 token 鉴权，
+并复用 backend `TicketService.updateStatus(...)` 的状态流转规则。
+
+```http
+X-Internal-Agent-Token: dev-agent-tool-token
+```
+
+请求：
+
+```json
+{
+  "status": "IN_PROGRESS"
+}
+```
+
+状态流转仍遵循：
+
+```text
+OPEN -> IN_PROGRESS / CLOSED
+IN_PROGRESS -> RESOLVED / OPEN
+RESOLVED -> CLOSED / IN_PROGRESS
+CLOSED -> 不可再流转
+```
+
+该接口由 `update_ticket_status` 工具内部人工确认链路调用。正常流程是：Agent 生成工具调用，
+工具内部触发 `interrupt(...)`，前端确认 / 拒绝 / 编辑后调用 resume；只有批准或编辑后批准时，
+ai-service 才会调用该内部接口。
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "title": "支付失败",
+    "description": "支付网关超时",
     "priority": "HIGH",
-    "status": "OPEN",
-    "assignee": null
+    "status": "IN_PROGRESS",
+    "assignee": null,
+    "createdAt": "2026-06-06T19:30:00",
+    "updatedAt": "2026-06-08T20:30:00"
   },
   "message": "ok"
 }

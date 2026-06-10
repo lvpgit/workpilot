@@ -31,7 +31,7 @@ FastAPI ai-service
 - 与 AI 服务通信
 - 控制哪些工具允许被 Agent 调用
 - 为 Agent 只读业务工具提供内部接口，例如工单查询 `search_tickets`
-- 为 Agent 敏感写工具提供内部接口，例如人工确认后的 `create_ticket`
+- 为 Agent 敏感写工具提供内部接口，例如人工确认后的 `create_ticket` 和 `update_ticket_status`
 - 代理 ai-service 的 `human_interrupt` / `resume` 流式事件，并维护 `WAITING_FOR_HUMAN` run 状态
 - 保存 Agent 执行轨迹和用户反馈
 
@@ -56,6 +56,10 @@ Qdrant 检索、过滤、rerank 和上下文拼装。
 当前 `create_ticket` 敏感写工具也已经接入：ai-service 先触发 `human_interrupt`，前端确认 / 拒绝 / 编辑后，
 backend 调用 ai-service resume stream。只有确认或编辑后确认时，ai-service 才会通过 backend
 `POST /api/internal/agent-tools/tickets` 创建真实工单。
+
+当前 `update_ticket_status` 写工具也已经接入：它采用工具内部 `interrupt(...)`，前端确认 / 拒绝 / 编辑后，
+ai-service resume 回同一 graph，并在工具函数内继续调用 backend
+`PATCH /api/internal/agent-tools/tickets/{id}/status` 修改工单状态。
 
 ## 两个 Redis 的职责
 

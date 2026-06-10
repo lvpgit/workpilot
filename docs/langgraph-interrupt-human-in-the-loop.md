@@ -203,6 +203,52 @@ decision = interrupt(payload)
 恢复后，`decision` 就是前端传回来的审核结果。后续节点或当前节点后续逻辑就可以根据
 `decision["type"]` 决定是执行、取消，还是使用编辑后的参数执行。
 
+## GraphInterrupt 原理
+
+`interrupt(...)` 看起来像一个普通函数调用，但它第一次执行时不是通过 `return` 返回。
+
+在 LangGraph 运行时里，`interrupt(...)` 会抛出一个特殊的控制流异常：`GraphInterrupt`。LangGraph runtime 捕获到
+这个异常后，会把它理解成“当前 graph 需要暂停”，而不是普通错误。
+
+可以简化理解成：
+
+```text
+节点或工具执行到 interrupt(payload)
+-> interrupt 抛出 GraphInterrupt
+-> GraphInterrupt 携带 payload
+-> LangGraph runtime 捕获 GraphInterrupt
+-> 保存 checkpoint
+-> 当前 graph 暂停
+-> 调用方在 stream / invoke 结果中拿到 __interrupt__
+```
+
+所以 `GraphInterrupt` 不是业务异常，也不是工具执行失败。它更像是 LangGraph 内部使用的一种“暂停信号”。
+
+这也是为什么不能随便用普通 `except Exception` 把它吞掉。如果业务代码捕获了 `GraphInterrupt` 并把它转换成普通错误，
+LangGraph runtime 就收不到暂停信号，前端也就收不到 `human_interrupt`。
+
+如果某个节点或工具执行器必须捕获普通工具异常，应单独放行 `GraphInterrupt`：
+
+```python
+from langgraph.errors import GraphInterrupt
+
+try:
+    result = selected_tool.invoke(arguments)
+except GraphInterrupt:
+    raise
+except Exception as error:
+    return {"error": type(error).__name__}
+```
+
+这个规则对“节点内 interrupt”和“工具内 interrupt”都一样。区别只是 `interrupt(...)` 写在哪里：
+
+```text
+节点内 interrupt：暂停信号从节点抛给 LangGraph runtime
+工具内 interrupt：暂停信号从工具抛到工具执行器，再继续抛给 LangGraph runtime
+```
+
+工具内 interrupt 时，中间的工具执行器不能把 `GraphInterrupt` 当成普通工具失败处理。
+
 ## 流式与非流式反馈方式
 
 不管是 `stream` 还是 `invoke`，`interrupt` 的核心机制都一样：graph 暂停，payload 需要反馈给前端，
@@ -394,6 +440,17 @@ try:
     decision = interrupt("确认吗？")
 except Exception:
     ...
+```
+
+如果外层确实需要捕获普通异常，例如工具执行器需要把普通工具失败转换为可读错误，也要先放行 `GraphInterrupt`：
+
+```python
+try:
+    result = run_tool()
+except GraphInterrupt:
+    raise
+except Exception:
+    return {"error": "tool_failed"}
 ```
 
 ### 不要随意改变 interrupt 调用顺序
@@ -611,9 +668,16 @@ stream 输出普通事件
 
 ## WorkPilot 当前实现
 
-WorkPilot 已经按 LangGraph `interrupt/resume` 实现了第一个人工确认写操作：`create_ticket`。
+WorkPilot 已经按 LangGraph `interrupt/resume` 实现了人工确认写操作。当前有两个样例：
 
-当前链路：
+```text
+create_ticket：节点级 interrupt，在 human_approval_node 暂停，在 execute_approved_action_node 执行
+update_ticket_status：工具内部 interrupt，在工具函数内暂停，resume 后仍由工具函数继续决定是否执行
+```
+
+### create_ticket 链路
+
+`create_ticket` 当前链路：
 
 ```text
 前端 POST /api/agent/runs
@@ -634,13 +698,42 @@ WorkPilot 已经按 LangGraph `interrupt/resume` 实现了第一个人工确认�
 -> completed 返回前端并落库 agent_runs
 ```
 
+### update_ticket_status 链路
+
+`update_ticket_status` 用于修改工单状态，采用工具内部 `interrupt(...)`：
+
+```text
+前端 POST /api/agent/runs
+-> backend 后台线程调用 ai-service /agent/chat/stream
+-> LangGraph call_llm_node 生成 update_ticket_status tool_call
+-> route_after_llm 进入 execute_tools_node
+-> execute_tools_node 调用 tool_executor
+-> update_ticket_status 工具函数内部调用 interrupt(payload)
+-> interrupt 抛出 GraphInterrupt
+-> execute_tools_node 放行 GraphInterrupt
+-> ai-service stream 检测到 __interrupt__，输出 human_interrupt SSE
+-> 前端展示确认卡片
+-> 用户 approve / reject / edit
+-> 前端 POST /api/agent/runs/{runId}/resume
+-> ai-service 使用 Command(resume=decision) 恢复同一个 thread_id
+-> update_ticket_status 再次执行到 interrupt(...) 时拿到 decision
+-> approve / edit 时调用 backend PATCH /internal/agent-tools/tickets/{id}/status
+-> 工具结果写入 ToolMessage
+-> call_llm_node 基于 ToolMessage 生成最终回答
+```
+
+这个样例说明：`interrupt` 不一定只能写在节点里，也可以写在工具内部。关键是中间层不能吞掉
+`GraphInterrupt`，否则 LangGraph runtime 收不到暂停信号。
+
 当前关键文件：
 
 ```text
 ai-service/app/tools/request_create_ticket.py
+ai-service/app/tools/update_ticket_status.py
 ai-service/app/agent/nodes.py
 ai-service/app/agent/workflow.py
 ai-service/app/main.py
+backend/src/main/java/com/workpilot/controller/InternalAgentToolController.java
 backend/src/main/java/com/workpilot/service/impl/AgentClient.java
 backend/src/main/java/com/workpilot/service/impl/AgentRunService.java
 backend/src/main/java/com/workpilot/controller/AgentRunController.java
@@ -651,9 +744,11 @@ web/src/api.ts
 ### ai-service
 
 - `create_ticket` 是敏感写工具，会调用 backend 内部接口创建真实工单。
+- `update_ticket_status` 是工单状态更新工具，会在工具内部触发 `interrupt(...)`，人工确认后调用 backend 内部接口修改状态。
 - `human_approval_node` 只负责构造确认 payload 并调用 `interrupt(...)`。
 - `execute_approved_action_node` 只在 resume 后执行真实写操作。
 - `HUMAN_APPROVAL_TOOL_CONFIGS` 是敏感工具注册表，后续新增需要人工确认的写工具时优先扩展这里。
+- `execute_tools_node` 必须放行 `GraphInterrupt`，支持工具内部 `interrupt` 正常暂停 graph。
 - `/agent/chat/resume/stream` 接收：
 
 ```json
@@ -711,6 +806,7 @@ WAITING_FOR_HUMAN：保护等待人工确认期间的 checkpoint，不允许同�
 approve：Agent 恢复执行并创建工单
 reject：Agent 恢复执行但取消创建工单
 edit：Agent 使用编辑后的 payload 恢复执行并创建工单
+update_ticket_status：已接入工具内部 interrupt 链路，后续继续回归确认状态流转、拒绝和编辑分支
 ```
 
 三类操作均能继续返回最终回答。

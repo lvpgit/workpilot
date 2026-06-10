@@ -389,7 +389,7 @@ return {"messages": [response], "error": None}
 对敏感写工具调用发起人工确认，并通过 LangGraph interrupt 暂停当前 graph
 ```
 
-当前第一个敏感工具是 `create_ticket`。当 LLM 返回需要人工确认的工具调用时，`route_after_llm`
+当前节点级人工确认样例是 `create_ticket`。当 LLM 返回需要人工确认的工具调用时，`route_after_llm`
 会把流程路由到 `human_approval_node`。该节点会构造确认 payload：
 
 ```json
@@ -430,6 +430,10 @@ edit：用人工编辑后的 payload 覆盖原 payload 后执行
 该节点不硬编码单个工具，而是通过 `HUMAN_APPROVAL_TOOL_CONFIGS` 注册表获取工具、payload 归一化、
 结果计数和结果 ID 观测字段。后续新增需要人工确认的写工具时，优先扩展注册表。
 
+当前另一个写工具样例是 `update_ticket_status`。它没有走 `human_approval_node`，而是在工具函数内部直接调用
+`interrupt(...)`。这种方式仍然会暂停同一个 graph，但暂停信号会先从工具函数抛到工具执行器，再交给
+LangGraph runtime。
+
 ### 8.9 execute_tools_node
 
 职责：
@@ -451,6 +455,16 @@ execute_tools -> call_llm
 ```
 
 第二次 LLM 调用会读取工具结果并生成最终文本回答。
+
+如果工具内部触发 `interrupt(...)`，LangGraph 会抛出 `GraphInterrupt` 作为暂停信号。`execute_tools_node`
+必须单独放行该异常：
+
+```text
+GraphInterrupt -> 继续 raise -> LangGraph runtime 捕获 -> 输出 __interrupt__
+```
+
+普通 backend 调用失败不应直接抛穿 graph。当前工单相关工具会返回结构化失败结果，并由工具执行器封装成
+`ToolMessage`，让 LLM 继续生成最终回答。
 
 ### 8.10 build_response_node
 
@@ -595,8 +609,8 @@ call_llm -> execute_tools -> call_llm
 2. 代码和 `ai-service/.env.example` 默认 `CHECKPOINTER_PROVIDER=memory`；部署或本地 Redis 联调时，
    在 `ai-service/.env` 中切换为 `redis`。Redis 模式已支持跨进程恢复、TTL 和读取续期。
 3. query rewrite 当前使用通用 LLM，后续可根据延迟和成本切换为更轻量的模型。
-4. 普通工具最多执行一轮；当前已接入 `get_current_time`、`search_tickets` 和 `web_search`。工具类问题会通过信息来源路由跳过 RAG，并在 `steps` 中展示 `source_route`、`tool_hint` 和跳过原因。
-5. 写操作工具已完成第一个人工确认样例 `create_ticket`，后续更多写工具仍需要逐个补权限、审计、幂等和失败补偿。
+4. 普通工具最多执行一轮；当前已接入 `get_current_time`、`search_tickets`、`web_search` 和 `update_ticket_status`。工具类问题会通过信息来源路由跳过 RAG，并在 `steps` 中展示 `source_route`、`tool_hint` 和跳过原因。
+5. 写操作工具已完成节点级人工确认样例 `create_ticket`，并新增工具内部 interrupt 样例 `update_ticket_status`；后续更多写工具仍需要逐个补权限、审计、幂等和失败补偿。
 6. 前端已能展示 run 历史、步骤、引用和人工确认卡片；更细粒度的真实节点轨迹落库仍未完成。
 
 ## 14. 后续扩展方向
@@ -609,7 +623,7 @@ call_llm -> execute_tools -> call_llm
 
 ### 中期
 
-1. 继续扩展需要人工确认的写工具，例如更新工单状态、关闭工单、写入知识库等。
+1. 继续扩展需要人工确认的写工具，例如关闭工单、写入知识库或其他受控业务变更。
 2. 增加工具级超时、重试、调用次数限制和审计日志。
 3. 根据工具复杂度评估是否迁移到 LangChain `create_agent`。
 4. 评估是否将工具调用结果写入更细粒度的 Agent 执行轨迹。

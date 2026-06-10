@@ -38,8 +38,9 @@ public class TicketService {
     /**
      * 按关键词、状态和优先级查询工单，供 Agent 只读工具和后续管理筛选复用。
      */
-    public List<TicketResponse> search(String keyword, String status, String priority, Integer limit) {
+    public List<TicketResponse> search(Integer id,String keyword, String status, String priority, Integer limit) {
         List<Ticket> tickets = ticketMapper.search(
+                id,
                 normalizeKeyword(keyword),
                 normalizeStatus(status),
                 normalizePriority(priority),

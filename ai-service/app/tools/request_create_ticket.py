@@ -27,7 +27,11 @@ def create_ticket(title: str, description: str, priority: str) -> dict:
     """通过 backend 内部写操作接口创建工单，并返回结构化创建结果。"""
     try:
         payload = _build_ticket_payload(title, description, priority)
-        data = _create_ticket_in_backend(payload)
+        backend_result = _create_ticket_in_backend(payload)
+        if not backend_result["ok"]:
+            return _build_create_failure_result(payload, backend_result)
+
+        data = backend_result["data"]
         ticket_id = data.get("id")
         # 工具返回结果是可以自定义的
         return {
@@ -38,11 +42,19 @@ def create_ticket(title: str, description: str, priority: str) -> dict:
                 "id": ticket_id,
             },
         }
-    except Exception as error:
-        logger.exception("工单创建工具调用失败，异常类型=%s", type(error).__name__)
+    except ValueError as error:
         return {
             "created": False,
             "ticket": _build_error_ticket_payload(title, description, priority),
+            "error_type": "validation_error",
+            "error": str(error),
+        }
+    except Exception as error:
+        logger.exception("工单创建工具发生未预期异常，异常类型=%s", type(error).__name__)
+        return {
+            "created": False,
+            "ticket": _build_error_ticket_payload(title, description, priority),
+            "error_type": type(error).__name__,
             "error": str(error),
         }
 
@@ -75,7 +87,7 @@ def _build_error_ticket_payload(title: str, description: str, priority: str) -> 
 
 
 def _create_ticket_in_backend(payload: dict[str, str]) -> dict:
-    """调用 backend 内部 Agent 工具创建接口，并解析统一 ApiResponse 中的 data。"""
+    """调用 backend 内部 Agent 工具创建接口，并以 ok/data/error 结构返回解析结果。"""
     base_url = config.backend_base_url.rstrip("/")
     request = Request(
         f"{base_url}/internal/agent-tools/tickets",
@@ -93,14 +105,43 @@ def _create_ticket_in_backend(payload: dict[str, str]) -> dict:
             response_payload = json.loads(response.read().decode("utf-8"))
     except HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"backend 工单创建失败，status={error.code}，body={body}") from error
+        logger.warning("backend 工单创建 HTTP 失败，status=%s，body=%s", error.code, body)
+        return _build_backend_failure_result("http_error", body, error.code)
     except URLError as error:
-        raise RuntimeError(f"backend 工单创建连接失败：{error.reason}") from error
+        logger.warning("backend 工单创建连接失败，reason=%s", error.reason)
+        return _build_backend_failure_result("connection_error", str(error.reason))
 
     if not response_payload.get("success"):
-        raise RuntimeError(f"backend 工单创建失败：{response_payload.get('message') or '未知错误'}")
+        message = response_payload.get("message") or "未知错误"
+        logger.warning("backend 工单创建业务失败，message=%s", message)
+        return _build_backend_failure_result("backend_error", message)
 
     data = response_payload.get("data")
     if not isinstance(data, dict):
-        raise RuntimeError("backend 工单创建返回 data 不是对象")
-    return data
+        return _build_backend_failure_result("invalid_response", "backend 工单创建返回 data 不是对象")
+    return {"ok": True, "data": data}
+
+
+def _build_backend_failure_result(error_type: str, message: str, status_code: int | None = None) -> dict:
+    """构造 backend 调用失败结果，供工具函数转换为结构化 ToolMessage 内容。"""
+    result = {
+        "ok": False,
+        "error_type": error_type,
+        "error": message,
+    }
+    if status_code is not None:
+        result["status_code"] = status_code
+    return result
+
+
+def _build_create_failure_result(ticket: dict[str, str], backend_result: dict) -> dict:
+    """构造创建工单失败的工具返回值，让 Agent 能继续解释失败原因。"""
+    result = {
+        "created": False,
+        "ticket": ticket,
+        "error_type": backend_result.get("error_type", "backend_error"),
+        "error": backend_result.get("error", "工单创建失败"),
+    }
+    if "status_code" in backend_result:
+        result["status_code"] = backend_result["status_code"]
+    return result

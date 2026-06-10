@@ -26,7 +26,7 @@ class InternalAgentToolControllerTest {
 
     @Test
     void searchTicketsRequiresInternalToken() {
-        assertThatThrownBy(() -> controller.searchTickets("wrong", "支付", "OPEN", "HIGH", 5))
+        assertThatThrownBy(() -> controller.searchTickets("wrong", "支付", "OPEN", "HIGH", 5,1))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("内部 Agent 工具 token 无效");
     }
@@ -43,13 +43,13 @@ class InternalAgentToolControllerTest {
                 LocalDateTime.now(),
                 LocalDateTime.now()
         );
-        when(ticketService.search("支付", "OPEN", "HIGH", 5)).thenReturn(List.of(ticket));
+        when(ticketService.search(1,"支付", "OPEN", "HIGH", 5)).thenReturn(List.of(ticket));
 
-        List<TicketResponse> result = controller.searchTickets("token-1", "支付", "OPEN", "HIGH", 5).data();
+        List<TicketResponse> result = controller.searchTickets("token-1", "支付", "OPEN", "HIGH", 5,1).data();
 
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().title()).isEqualTo("支付失败");
-        verify(ticketService).search("支付", "OPEN", "HIGH", 5);
+        verify(ticketService).search(1,"支付", "OPEN", "HIGH", 5);
     }
 
     @Test

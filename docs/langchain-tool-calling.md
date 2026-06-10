@@ -10,6 +10,7 @@ WorkPilot 当前保留手写工具调用循环，用于理解 Agent Runtime 的�
 ai-service/app/tools/current_time.py
 ai-service/app/tools/search_tickets.py
 ai-service/app/tools/request_create_ticket.py
+ai-service/app/tools/update_ticket_status.py
 ai-service/app/tools/__init__.py
 ai-service/app/agent/tool_executor.py
 ai-service/app/agent/nodes.py
@@ -256,6 +257,63 @@ backend 创建接口，而是生成一个取消结果交回 LLM。
 该工具说明了当前写工具的推荐边界：ai-service 不直接写业务数据库，真实写操作仍通过 backend 内部接口完成，
 并由 backend 维护业务校验、审计和后续权限扩展。
 
+### update_ticket_status
+
+`update_ticket_status` 是工单状态更新工具，用于由 Agent 提议修改真实工单状态。
+
+工具参数：
+
+```text
+ticket_id: 工单 ID
+status: OPEN / IN_PROGRESS / RESOLVED / CLOSED
+```
+
+当前实现路径：
+
+```text
+LLM 生成 update_ticket_status tool_call
+-> execute_tools_node 调用白名单工具执行器
+-> ai-service/app/tools/update_ticket_status.py
+-> 工具内部调用 interrupt(payload)
+-> 前端展示确认卡片
+-> 用户 approve / reject / edit
+-> backend POST /api/agent/runs/{runId}/resume
+-> ai-service Command(resume=decision)
+-> 工具再次执行到 interrupt(...) 时拿到人工决策
+-> approve / edit 时调用 backend PATCH /api/internal/agent-tools/tickets/{id}/status
+-> TicketService.updateStatus(...) 执行状态流转校验和写库
+-> 工具结果写入 ToolMessage
+-> LLM 基于执行结果生成最终回答
+```
+
+这个工具和 `create_ticket` 的主要区别是人工确认位置不同：
+
+```text
+create_ticket：route_after_llm -> human_approval_node -> execute_approved_action_node
+update_ticket_status：execute_tools_node -> 工具函数内部 interrupt -> 工具函数内部继续执行
+```
+
+工具内部 `interrupt(...)` 会抛出 `GraphInterrupt` 作为 LangGraph 暂停信号。因此 `execute_tools_node`
+必须单独放行 `GraphInterrupt`，不能把它当成普通工具异常转换为 fallback。
+
+### 工具失败结果
+
+当前工单相关工具会尽量把 backend 调用失败转换为结构化工具结果，而不是直接抛异常阻断 Agent：
+
+```json
+{
+  "updated": false,
+  "cancelled": false,
+  "ticket_id": 1,
+  "status": "IN_PROGRESS",
+  "error_type": "http_error",
+  "error": "..."
+}
+```
+
+这样工具执行器仍会生成 `ToolMessage`，LLM 可以基于失败原因继续回答用户，例如说明状态流转不合法、
+backend 暂时不可用或内部接口返回异常。
+
 工具执行器当前保留两个入口：
 
 - `execute_tool_calls(...)`：返回 `list[ToolMessage]`，兼容旧的手写 LLM 工具循环。
@@ -263,7 +321,7 @@ backend 创建接口，而是生成一个取消结果交回 LLM。
   `execute_tools_node` 写入 State，并最终追加到前端 `steps`。
 
 这里没有让 ai-service 直接连接 MySQL。原因是工单属于 backend 业务域，backend 负责统一维护业务规则、
-权限边界、字段结构和后续审计能力。ai-service 只通过内部只读接口拿业务数据。
+权限边界、字段结构和后续审计能力。ai-service 只通过 backend 内部接口查询或修改业务数据。
 
 内部接口使用 `X-Internal-Agent-Token` 鉴权。该 token 通过 backend 的 `AGENT_TOOL_INTERNAL_TOKEN`
 和 ai-service 的 `AGENT_TOOL_INTERNAL_TOKEN` 保持一致。
@@ -335,5 +393,5 @@ agent = create_agent(
 - 工具调用次数限制。
 - 敏感信息脱敏。
 
-当前 `create_ticket` 已完成人工确认主链路。后续写工具应优先复用 `HUMAN_APPROVAL_TOOL_CONFIGS`
-和 `execute_approved_action_node`，再逐步补齐权限、审计、幂等和失败补偿。
+当前 `create_ticket` 已完成节点级人工确认主链路，`update_ticket_status` 已作为工具内部 `interrupt`
+样例接入。后续写工具应先选择人工确认形态，再逐步补齐权限、审计、幂等和失败补偿。

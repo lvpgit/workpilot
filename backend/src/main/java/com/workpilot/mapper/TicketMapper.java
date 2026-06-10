@@ -40,11 +40,15 @@ public interface TicketMapper {
             <if test="priority != null and priority != ''">
               AND priority = #{priority}
             </if>
+            <if test="id != null and id != ''">
+              AND id = #{id}
+            </if>
             ORDER BY id DESC
             LIMIT #{limit}
             </script>
             """)
     List<Ticket> search(
+            @Param("keyword") int id,
             @Param("keyword") String keyword,
             @Param("status") String status,
             @Param("priority") String priority,

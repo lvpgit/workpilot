@@ -21,7 +21,7 @@ Agent 是系统里的 AI 助手。
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
 当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
-后续重点是继续扩展需要审批的业务写操作，并补充人工确认体验和执行轨迹展示；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
+当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。后续重点是补充人工确认体验和执行轨迹展示；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
 
 ### 知识库
 
@@ -279,6 +279,12 @@ infra/mysql/init/001_schema.sql
   - backend 新增 `POST /api/agent/runs/{runId}/resume`，用于提交人工确认结果并继续代理 ai-service resume stream。
   - 前端已展示人工确认卡片，支持确认、拒绝和编辑 JSON 后确认；三类操作均已通过真实联调并能继续返回最终结果。
   - `WAITING_FOR_HUMAN` 不长期占用会话运行锁，但会阻止同一会话提交新的 Agent run，避免覆盖未恢复的 LangGraph checkpoint。
+- Phase 9.2 已新增工单状态更新工具 `update_ticket_status`：
+  - backend 新增内部接口 `PATCH /api/internal/agent-tools/tickets/{id}/status`，复用 `TicketService.updateStatus(...)` 的状态流转规则。
+  - ai-service 新增 `update_ticket_status` 工具，并注册到 `AGENT_TOOLS`。
+  - 该工具采用工具内部 `interrupt(...)`，用于练习工具函数内暂停、前端确认后 resume、再继续执行同一工具调用。
+  - `execute_tools_node` 已单独放行 `GraphInterrupt`，避免工具内部 `interrupt` 被普通异常处理吞掉。
+  - `search_tickets`、`create_ticket`、`update_ticket_status` 的 backend 调用失败会返回结构化工具结果，让 LLM 继续基于 `ToolMessage` 生成最终回答。
 - Agent 已使用 LangGraph 拆分检索路由、知识检索、prompt 准备、LLM 调用、工具执行、响应构建和 fallback 节点
 - Agent 已基于 `conversation_id -> thread_id` 和可配置 memory/Redis checkpointer 支持短期多轮对话记忆
 - AI 服务已增加 compact `conversation_history`、follow-up query rewrite 和 history-aware retrieval
@@ -324,9 +330,9 @@ infra/mysql/init/001_schema.sql
 
 ### 1. 人工确认体验与写工具扩展
 
-- 当前 `create_ticket` 已完成 interrupt/resume 主链路，确认、拒绝、编辑均已联调通过。
+- 当前 `create_ticket` 已完成节点级 interrupt/resume 主链路，确认、拒绝、编辑均已联调通过；`update_ticket_status` 已作为工具内部 interrupt 样例接入。
 - 下一步可补充历史记录中的人工确认标记、完成后的确认摘要展示，以及更完整的执行轨迹说明。
-- 后续新增写工具时，优先复用 `HUMAN_APPROVAL_TOOL_CONFIGS` 注册表和 `execute_approved_action_node` 通用执行逻辑。
+- 后续新增写工具时先判断采用节点级审批还是工具内部 `interrupt`：节点级审批更利于集中治理，工具内部 interrupt 更适合工具自包含确认逻辑或机制练习。
 
 ### 2. Agent 工具与路由稳定
 
