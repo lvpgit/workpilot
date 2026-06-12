@@ -3,10 +3,9 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from app.config import config
-from app.rag.embedding_client import embed_text
-from app.rag.lexical_search import search_keyword_chunks
+from app.rag.embedding_client import embed_sparse_text, embed_text
 from app.rag.reranker import rerank_knowledge
-from app.rag.vector_store import search_similar_chunks
+from app.rag.vector_store import search_hybrid_chunks, search_similar_chunks
 from app.schemas import KnowledgeContextItem
 
 logger = logging.getLogger(__name__)
@@ -48,24 +47,13 @@ def retrieve_knowledge_details(
 
     # 将用户问题转换为向量后，调用 Qdrant 获取候选知识片段。
     query_embedding = embed_text(normalized_query)
-    vector_results = [
-        item.model_copy(update={"retrieval_source": "vector"})
-        for item in search_similar_chunks(query_embedding, limit)
-    ]
-    keyword_results = (
-        search_keyword_chunks(normalized_query, config.rag_keyword_top_k)
-        if config.rag_hybrid_enabled
-        else []
-    )
     results = (
-        fuse_hybrid_results(
-            vector_results,
-            keyword_results,
-            limit=limit,
-            rrf_k=config.rag_hybrid_rrf_k,
-        )
+        search_hybrid_chunks(query_embedding, embed_sparse_text(normalized_query), limit)
         if config.rag_hybrid_enabled
-        else vector_results
+        else [
+            item.model_copy(update={"retrieval_source": "vector"})
+            for item in search_similar_chunks(query_embedding, limit)
+        ]
     )
 
     # 混合检索后的分数不再等价于向量相似度，因此不使用向量阈值裁剪融合结果。

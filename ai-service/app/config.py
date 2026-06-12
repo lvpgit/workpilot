@@ -25,9 +25,11 @@ class Config(BaseSettings):
     embedding_provider: str = "openai"
     embedding_model: str = "text-embedding-3-small"
     embedding_base_url: str = "https://api.openai.com/v1"
+    sparse_embedding_model: str = "Qdrant/bm25"
+    sparse_embedding_model_path: str | None = None
 
     qdrant_url: str = "http://localhost:6333"
-    qdrant_collection: str = "workpilot_knowledge_chunks_v2"
+    qdrant_collection: str = "workpilot_knowledge_chunks_hybrid"
 
     backend_base_url: str = "http://localhost:8080/api"
     backend_request_timeout_seconds: int = Field(default=10, ge=1)

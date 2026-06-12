@@ -4,6 +4,8 @@ import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.pojo.vo.KnowledgeEmbedding;
+import com.workpilot.pojo.vo.SparseEmbeddingVector;
 import com.workpilot.service.EmbeddingService;
 import com.workpilot.service.VectorStoreService;
 import com.workpilot.service.impl.KnowledgeIndexService;
@@ -55,15 +57,23 @@ class KnowledgeIndexServiceTest {
                 .build();
         when(chunkMapper.findPendingByDocumentId(9L)).thenReturn(List.of(first, second));
         when(documentMapper.findById(9L)).thenReturn(document);
-        when(embeddingService.embed("标题路径：支付处理 > 失败排查\n正文：支付失败排查")).thenReturn(List.of(0.1f, 0.2f));
-        when(embeddingService.embed("登录会话排查")).thenReturn(List.of(0.3f, 0.4f));
-        when(vectorStoreService.upsertKnowledgeChunk(document, first, List.of(0.1f, 0.2f))).thenReturn("vector-1");
-        when(vectorStoreService.upsertKnowledgeChunk(document, second, List.of(0.3f, 0.4f))).thenReturn("vector-2");
+        KnowledgeEmbedding firstEmbedding = new KnowledgeEmbedding(
+                List.of(0.1f, 0.2f),
+                new SparseEmbeddingVector(List.of(1), List.of(1.0f))
+        );
+        KnowledgeEmbedding secondEmbedding = new KnowledgeEmbedding(
+                List.of(0.3f, 0.4f),
+                new SparseEmbeddingVector(List.of(2), List.of(1.0f))
+        );
+        when(embeddingService.embedKnowledge("标题路径：支付处理 > 失败排查\n正文：支付失败排查")).thenReturn(firstEmbedding);
+        when(embeddingService.embedKnowledge("登录会话排查")).thenReturn(secondEmbedding);
+        when(vectorStoreService.upsertKnowledgeChunk(document, first, firstEmbedding)).thenReturn("vector-1");
+        when(vectorStoreService.upsertKnowledgeChunk(document, second, secondEmbedding)).thenReturn("vector-2");
 
         service.index(9L);
 
-        verify(embeddingService).embed("标题路径：支付处理 > 失败排查\n正文：支付失败排查");
-        verify(embeddingService).embed("登录会话排查");
+        verify(embeddingService).embedKnowledge("标题路径：支付处理 > 失败排查\n正文：支付失败排查");
+        verify(embeddingService).embedKnowledge("登录会话排查");
         verify(chunkMapper).markIndexed(1L, "vector-1");
         verify(chunkMapper).markIndexed(2L, "vector-2");
         verify(documentMapper).updateStatus(9L, "INDEXED");

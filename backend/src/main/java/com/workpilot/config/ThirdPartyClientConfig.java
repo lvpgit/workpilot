@@ -51,6 +51,14 @@ public class ThirdPartyClientConfig {
     }
 
     @Bean
+    public RestClient qdrantRestClient(QdrantProperties properties) {
+        String scheme = properties.useTls() ? "https" : "http";
+        return RestClient.builder()
+                .baseUrl("%s://%s:%d".formatted(scheme, properties.host(), properties.httpPort()))
+                .build();
+    }
+
+    @Bean
     public OpenAIClientAsync embeddingClient(EmbeddingModelProperties properties) {
         return OpenAIOkHttpClientAsync.builder()
                 .apiKey(properties.apiKey())

@@ -139,6 +139,23 @@ class NodesTest(TestCase):
         get_llm_model.assert_not_called()
 
     @patch("app.agent.nodes.get_llm_model")
+    def test_decide_retrieval_node_forces_rag_for_refund_policy_query(self, get_llm_model):
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-0",
+                message="退款已经超过二十四小时还是处理中，应该怎么办？",
+            ),
+        }
+
+        result = decide_retrieval_node(state)
+
+        self.assertTrue(result["should_retrieve"])
+        self.assertEqual("rag", result["source_route"])
+        self.assertEqual("search", result["retrieval_route"])
+        self.assertIn("退款", result["retrieval_reason"])
+        get_llm_model.assert_not_called()
+
+    @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_passes_history_to_router(self, get_llm_model):
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(

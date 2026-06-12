@@ -40,12 +40,13 @@ workpilot:
     bucket: ${MINIO_BUCKET:workpilot-knowledge}
   qdrant:
     host: ${QDRANT_HOST:localhost}
+    http-port: ${QDRANT_HTTP_PORT:6333}
     grpc-port: ${QDRANT_GRPC_PORT:6334}
     use-tls: ${QDRANT_USE_TLS:false}
-    collection: ${QDRANT_COLLECTION:workpilot_knowledge_chunks}
-    vector-size: ${QDRANT_VECTOR_SIZE:8}
+    collection: ${QDRANT_COLLECTION:workpilot_knowledge_chunks_hybrid}
+    vector-size: ${QDRANT_VECTOR_SIZE:1536}
   embedding:
-    provider: ${EMBEDDING_PROVIDER:openai}
+    provider: ${EMBEDDING_PROVIDER:ai-service}
     model: ${EMBEDDING_MODEL:text-embedding-3-small}
     base-url: ${EMBEDDING_BASE_URL:https://api.openai-proxy.org/v1}
     api-key: ${OPENAI_API_KEY:}

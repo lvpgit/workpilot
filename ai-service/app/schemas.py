@@ -25,6 +25,26 @@ class KnowledgeContextItem(BaseModel):
     rerank_score: float | None = None
 
 
+class SparseEmbeddingVector(BaseModel):
+    """稀疏向量结构，用于写入 Qdrant sparse vector 字段。"""
+
+    indices: list[int]
+    values: list[float]
+
+
+class KnowledgeEmbeddingRequest(BaseModel):
+    """知识片段向量化请求，供后端索引流程调用。"""
+
+    text: str = Field(min_length=1)
+
+
+class KnowledgeEmbeddingResponse(BaseModel):
+    """知识片段向量化响应，包含 dense 和 sparse 两种向量。"""
+
+    dense: list[float]
+    sparse: SparseEmbeddingVector
+
+
 class AgentChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)
     message: str = Field(min_length=1)

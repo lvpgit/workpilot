@@ -6,7 +6,14 @@ from fastapi.responses import StreamingResponse
 
 from app.logging_config import configure_logging
 from app.observability import build_health_status
-from app.schemas import AgentChatRequest, AgentChatResponse, AgentResumeRequest
+from app.rag.embedding_client import embed_knowledge_text
+from app.schemas import (
+    AgentChatRequest,
+    AgentChatResponse,
+    AgentResumeRequest,
+    KnowledgeEmbeddingRequest,
+    KnowledgeEmbeddingResponse,
+)
 
 configure_logging()
 
@@ -40,6 +47,13 @@ def health() -> dict[str, str | bool | int | float]:
 @app.post("/agent/chat", response_model=AgentChatResponse)
 def chat(request: AgentChatRequest) -> AgentChatResponse:
     return run_agent(request)
+
+
+@app.post("/embeddings/knowledge", response_model=KnowledgeEmbeddingResponse)
+def create_knowledge_embedding(request: KnowledgeEmbeddingRequest) -> KnowledgeEmbeddingResponse:
+    """为知识库索引生成 dense 和 sparse 两种向量。"""
+    dense, sparse = embed_knowledge_text(request.text)
+    return KnowledgeEmbeddingResponse(dense=dense, sparse=sparse)
 
 
 def format_sse_event(event: dict) -> str:

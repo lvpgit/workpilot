@@ -10,7 +10,7 @@ from app.rag.retrieval import (
 )
 from app.rag.lexical_search import score_bm25, tokenize
 from app.rag.vector_store import to_knowledge_context
-from app.schemas import KnowledgeContextItem
+from app.schemas import KnowledgeContextItem, SparseEmbeddingVector
 
 
 class RetrievalTest(TestCase):
@@ -94,19 +94,20 @@ class RetrievalTest(TestCase):
 
     @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
     @patch("app.rag.retrieval.config.rag_hybrid_enabled", True)
-    @patch("app.rag.retrieval.search_keyword_chunks")
-    @patch("app.rag.retrieval.search_similar_chunks")
+    @patch("app.rag.retrieval.search_hybrid_chunks")
+    @patch("app.rag.retrieval.embed_sparse_text", return_value=SparseEmbeddingVector(indices=[1], values=[1.0]))
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
-    def test_retrieve_knowledge_uses_hybrid_results(self, _, search_similar_chunks, search_keyword_chunks):
-        vector_only = KnowledgeContextItem(chunk_id=1, content="向量命中", score=0.2)
-        keyword_only = KnowledgeContextItem(chunk_id=2, content="关键词命中", lexical_score=3.2)
-        search_similar_chunks.return_value = [vector_only]
-        search_keyword_chunks.return_value = [keyword_only]
+    def test_retrieve_knowledge_uses_hybrid_results(self, _, embed_sparse_text, search_hybrid_chunks):
+        hybrid_results = [
+            KnowledgeContextItem(chunk_id=1, content="混合命中", hybrid_score=0.5, retrieval_source="qdrant_hybrid"),
+        ]
+        search_hybrid_chunks.return_value = hybrid_results
 
         result = retrieve_knowledge_details("二级故障同步进度", top_k=2)
 
-        search_keyword_chunks.assert_called_once()
-        self.assertEqual(["向量命中", "关键词命中"], [item.content for item in result.raw_results])
+        embed_sparse_text.assert_called_once_with("二级故障同步进度")
+        search_hybrid_chunks.assert_called_once()
+        self.assertEqual(["混合命中"], [item.content for item in result.raw_results])
         self.assertEqual(result.raw_results, result.filtered_results)
         self.assertTrue(all(item.hybrid_score is not None for item in result.raw_results))
 

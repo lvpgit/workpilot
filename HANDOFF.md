@@ -278,9 +278,9 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 第二轮检索问题成功改写为“临时权限最长可以申请几天？”，回答“不超过三十天”并返回知识库引用
   - AI 服务测试当前为 `93` 项通过
 - 已知环境提示：
-  - Qdrant 服务端当前为 `qdrant/qdrant:v1.12.4`
-  - `ai-service/requirements.txt` 已将 Python `qdrant-client` 固定为 `1.12.1`，避免新环境自动安装到 `1.17.x` 后出现兼容性 warning
-  - 如果本地 `agent-dev` 环境已经安装了 `qdrant-client==1.17.1`，需要手动降级或重装依赖后 warning 才会消失
+  - Qdrant 服务端当前为 `qdrant/qdrant:v1.17.1`
+  - `ai-service/requirements.txt` 已将 Python `qdrant-client` 固定为 `1.17.1`，与当前 Qdrant 服务端版本保持一致
+  - 如果本地 `agent-dev` 环境仍是旧版 `qdrant-client`，需要重装依赖后才能使用新版 Qdrant sparse vector / hybrid search API
 - Phase 7 Agent 实时执行过程与回答流式输出：
   - `POST /api/agent/runs` 已作为前端 Agent 主入口，创建异步 run、校验会话归属并抢占运行锁。
   - `GET /api/agent/runs/{runId}/events?token=...` 已通过 `SseEmitter` 向前端推送事件。

@@ -4,6 +4,7 @@ import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.pojo.vo.KnowledgeEmbedding;
 import com.workpilot.service.EmbeddingService;
 import com.workpilot.service.VectorStoreService;
 import org.springframework.stereotype.Service;
@@ -47,7 +48,7 @@ public class KnowledgeIndexService {
 
         for (KnowledgeChunk chunk : chunks) {
             String embeddingText = buildEmbeddingText(chunk);
-            List<Float> embedding = embeddingService.embed(embeddingText);
+            KnowledgeEmbedding embedding = embeddingService.embedKnowledge(embeddingText);
             String vectorId = vectorStoreService.upsertKnowledgeChunk(document, chunk, embedding);
             chunkMapper.markIndexed(chunk.getId(), vectorId);
         }

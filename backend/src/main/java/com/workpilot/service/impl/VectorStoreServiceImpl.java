@@ -1,45 +1,60 @@
 package com.workpilot.service.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.config.QdrantProperties;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.pojo.vo.KnowledgeEmbedding;
 import com.workpilot.pojo.vo.KnowledgeSearchResult;
+import com.workpilot.pojo.vo.SparseEmbeddingVector;
 import com.workpilot.service.VectorStoreService;
-import io.qdrant.client.QdrantClient;
-import io.qdrant.client.grpc.Collections.Distance;
-import io.qdrant.client.grpc.Collections.VectorParams;
-import io.qdrant.client.grpc.Points.PointStruct;
-import io.qdrant.client.grpc.Points.ScoredPoint;
-import io.qdrant.client.grpc.Points.SearchPoints;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
-
-import static io.qdrant.client.PointIdFactory.id;
-import static io.qdrant.client.ValueFactory.value;
-import static io.qdrant.client.VectorsFactory.vectors;
-import static io.qdrant.client.WithPayloadSelectorFactory.enable;
 
 @Service
 public class VectorStoreServiceImpl implements VectorStoreService {
-    private final QdrantClient client;
+    private static final String DENSE_VECTOR_NAME = "dense";
+    private static final String SPARSE_VECTOR_NAME = "sparse";
+
+    private final RestClient qdrantRestClient;
+    private final ObjectMapper objectMapper;
     private final String collectionName;
     private final int vectorSize;
     private final AtomicBoolean collectionReady = new AtomicBoolean(false);
     private final Object collectionLock = new Object();
 
-    public VectorStoreServiceImpl(QdrantClient client, QdrantProperties properties) {
-        this.client = client;
+//    public VectorStoreServiceImpl(@Qualifier("qdrantRestClient") RestClient qdrantRestClient,
+//                                  QdrantProperties properties) {
+//        this(qdrantRestClient, properties, new ObjectMapper());
+//    }
+
+    public VectorStoreServiceImpl(RestClient qdrantRestClient,
+                                  QdrantProperties properties,
+                                  ObjectMapper objectMapper) {
+        this.qdrantRestClient = qdrantRestClient;
+        this.objectMapper = objectMapper;
         this.collectionName = properties.collection();
         this.vectorSize = properties.vectorSize();
     }
 
+
+    /**
+     * 向量检索 (检索目前已迁移到ai-service)
+     *
+     * @param embedding 向量
+     * @param limit     检索数量
+     * @return 检索结果
+     */
     @Override
     public List<KnowledgeSearchResult> searchKnowledgeChunks(List<Float> embedding, int limit) {
         validateEmbedding(embedding);
@@ -49,47 +64,59 @@ public class VectorStoreServiceImpl implements VectorStoreService {
 
         try {
             ensureCollection();
-            List<ScoredPoint> points = client.searchAsync(SearchPoints.newBuilder()
-                    .setCollectionName(collectionName)
-                    .addAllVector(embedding)
-                    .setWithPayload(enable(true))
-                    .setLimit(limit)
-                    .build()).get();
-            return points.stream()
+            JsonNode response = qdrantRestClient.post()
+                    .uri("/collections/{collection}/points/query", collectionName)
+                    .body(Map.of(
+                            "query", embedding,
+                            "using", DENSE_VECTOR_NAME,
+                            "with_payload", true,
+                            "limit", limit
+                    ))
+                    .retrieve()
+                    .body(JsonNode.class);
+            JsonNode points = response == null ? objectMapper.createArrayNode() : response.path("result").path("points");
+            List<JsonNode> pointNodes = objectMapper.convertValue(
+                    points,
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, JsonNode.class)
+            );
+            return pointNodes.stream()
                     .map(this::toSearchResult)
                     .toList();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("检索 Qdrant 被中断", e);
-        } catch (ExecutionException e) {
+        } catch (RuntimeException e) {
             throw new IllegalStateException("检索 Qdrant 失败", e);
         }
     }
 
     @Override
-    public String upsertKnowledgeChunk(KnowledgeDocument document, KnowledgeChunk chunk, List<Float> embedding) {
+    public String upsertKnowledgeChunk(KnowledgeDocument document, KnowledgeChunk chunk, KnowledgeEmbedding embedding) {
         validate(document, chunk, embedding);
         UUID vectorUuid = buildVectorUuid(chunk.getId());
 
         try {
             ensureCollection();
-            // 创建向量
-            PointStruct point = PointStruct.newBuilder()
-                    .setId(id(vectorUuid))
-                    .setVectors(vectors(embedding))
-                    .putAllPayload(buildPayload(document, chunk))
-                    .build();
-            client.upsertAsync(collectionName, List.of(point)).get();
+            Map<String, Object> point = Map.of(
+                    "id", vectorUuid.toString(),
+                    "vector", Map.of(
+                            DENSE_VECTOR_NAME, embedding.dense(),
+                            SPARSE_VECTOR_NAME, Map.of(
+                                    "indices", embedding.sparse().indices(),
+                                    "values", embedding.sparse().values()
+                            )
+                    ),
+                    "payload", buildPayload(document, chunk)
+            );
+            qdrantRestClient.put()
+                    .uri("/collections/{collection}/points?wait=true", collectionName)
+                    .body(Map.of("points", List.of(point)))
+                    .retrieve()
+                    .toBodilessEntity();
             return vectorUuid.toString();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("写入 Qdrant 被中断", e);
-        } catch (ExecutionException e) {
+        } catch (RuntimeException e) {
             throw new IllegalStateException("写入 Qdrant 失败", e);
         }
     }
 
-    private void ensureCollection() throws ExecutionException, InterruptedException {
+    private void ensureCollection() {
         if (collectionReady.get()) {
             return;
         }
@@ -97,17 +124,43 @@ public class VectorStoreServiceImpl implements VectorStoreService {
             if (collectionReady.get()) {
                 return;
             }
-            if (!client.collectionExistsAsync(collectionName).get()) {
-                client.createCollectionAsync(collectionName, VectorParams.newBuilder()
-                        .setDistance(Distance.Cosine)
-                        .setSize(vectorSize)
-                        .build()).get();
+            if (!collectionExists()) {
+                qdrantRestClient.put()
+                        .uri("/collections/{collection}", collectionName)
+                        .body(Map.of(
+                                "vectors", Map.of(
+                                        DENSE_VECTOR_NAME, Map.of(
+                                                "size", vectorSize,
+                                                "distance", "Cosine"
+                                        )
+                                ),
+                                "sparse_vectors", Map.of(
+                                        SPARSE_VECTOR_NAME, Map.of()
+                                )
+                        ))
+                        .retrieve()
+                        .toBodilessEntity();
             }
             collectionReady.set(true);
         }
     }
 
-    private void validate(KnowledgeDocument document, KnowledgeChunk chunk, List<Float> embedding) {
+    private boolean collectionExists() {
+        try {
+            qdrantRestClient.get()
+                    .uri("/collections/{collection}", collectionName)
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (RestClientResponseException error) {
+            if (error.getStatusCode().value() == 404) {
+                return false;
+            }
+            throw error;
+        }
+    }
+
+    private void validate(KnowledgeDocument document, KnowledgeChunk chunk, KnowledgeEmbedding embedding) {
         if (document == null) {
             throw new IllegalArgumentException("知识文档不能为空");
         }
@@ -132,7 +185,11 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         if (chunk.getCharCount() == null) {
             throw new IllegalArgumentException("知识片段字符数不能为空");
         }
-        validateEmbedding(embedding);
+        if (embedding == null) {
+            throw new IllegalArgumentException("知识向量不能为空");
+        }
+        validateEmbedding(embedding.dense());
+        validateSparseEmbedding(embedding.sparse());
     }
 
     private void validateEmbedding(List<Float> embedding) {
@@ -144,24 +201,39 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         }
     }
 
-    private KnowledgeSearchResult toSearchResult(ScoredPoint point) {
-        Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload = point.getPayloadMap();
+    private void validateSparseEmbedding(SparseEmbeddingVector embedding) {
+        if (embedding == null) {
+            throw new IllegalArgumentException("稀疏向量不能为空");
+        }
+        if (embedding.indices() == null || embedding.values() == null) {
+            throw new IllegalArgumentException("稀疏向量维度和值不能为空");
+        }
+        if (embedding.indices().isEmpty() || embedding.values().isEmpty()) {
+            throw new IllegalArgumentException("稀疏向量不能为空");
+        }
+        if (embedding.indices().size() != embedding.values().size()) {
+            throw new IllegalArgumentException("稀疏向量维度和值数量不一致");
+        }
+    }
+
+    private KnowledgeSearchResult toSearchResult(JsonNode point) {
+        JsonNode payload = point.path("payload");
         return new KnowledgeSearchResult(
-                toLong(payload.get("documentId")),
+                toLong(payload.path("documentId")),
                 null,
                 null,
-                toLong(payload.get("chunkId")),
-                toInteger(payload.get("chunkIndex")),
-                toText(payload.get("chunkType")),
-                toText(payload.get("sectionTitle")),
-                toText(payload.get("headingPath")),
-                toText(payload.get("content")),
-                toInteger(payload.get("charCount")),
-                toInteger(payload.get("startOffset")),
-                toInteger(payload.get("endOffset")),
-                toInteger(payload.get("prevChunkIndex")),
-                toInteger(payload.get("nextChunkIndex")),
-                (double) point.getScore()
+                toLong(payload.path("chunkId")),
+                toInteger(payload.path("chunkIndex")),
+                toText(payload.path("chunkType")),
+                toText(payload.path("sectionTitle")),
+                toText(payload.path("headingPath")),
+                toText(payload.path("content")),
+                toInteger(payload.path("charCount")),
+                toInteger(payload.path("startOffset")),
+                toInteger(payload.path("endOffset")),
+                toInteger(payload.path("prevChunkIndex")),
+                toInteger(payload.path("nextChunkIndex")),
+                point.path("score").asDouble()
         );
     }
 
@@ -169,11 +241,11 @@ public class VectorStoreServiceImpl implements VectorStoreService {
      * 构造写入 Qdrant 的知识片段 payload，非空元数据才写入，避免可选字段导致索引失败。
      *
      * @param document 知识文档
-     * @param chunk 知识片段
+     * @param chunk    知识片段
      * @return Qdrant payload
      */
-    private Map<String, io.qdrant.client.grpc.JsonWithInt.Value> buildPayload(KnowledgeDocument document, KnowledgeChunk chunk) {
-        Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload = new LinkedHashMap<>();
+    private Map<String, Object> buildPayload(KnowledgeDocument document, KnowledgeChunk chunk) {
+        Map<String, Object> payload = new LinkedHashMap<>();
         putLong(payload, "documentId", chunk.getDocumentId());
         putText(payload, "documentTitle", document.getTitle());
         putText(payload, "fileName", document.getFileName());
@@ -195,12 +267,12 @@ public class VectorStoreServiceImpl implements VectorStoreService {
      * 向 payload 写入非空字符串字段。
      *
      * @param payload Qdrant payload
-     * @param key 字段名
-     * @param text 字段值
+     * @param key     字段名
+     * @param text    字段值
      */
-    private void putText(Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload, String key, String text) {
+    private void putText(Map<String, Object> payload, String key, String text) {
         if (text != null && !text.isBlank()) {
-            payload.put(key, value(text));
+            payload.put(key, text);
         }
     }
 
@@ -208,12 +280,12 @@ public class VectorStoreServiceImpl implements VectorStoreService {
      * 向 payload 写入非空 Long 字段。
      *
      * @param payload Qdrant payload
-     * @param key 字段名
-     * @param number 字段值
+     * @param key     字段名
+     * @param number  字段值
      */
-    private void putLong(Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload, String key, Long number) {
+    private void putLong(Map<String, Object> payload, String key, Long number) {
         if (number != null) {
-            payload.put(key, value(number));
+            payload.put(key, number);
         }
     }
 
@@ -221,43 +293,41 @@ public class VectorStoreServiceImpl implements VectorStoreService {
      * 向 payload 写入非空 Integer 字段。
      *
      * @param payload Qdrant payload
-     * @param key 字段名
-     * @param number 字段值
+     * @param key     字段名
+     * @param number  字段值
      */
-    private void putInteger(Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload, String key, Integer number) {
+    private void putInteger(Map<String, Object> payload, String key, Integer number) {
         if (number != null) {
-            payload.put(key, value(number));
+            payload.put(key, number);
         }
     }
 
-    private Long toLong(io.qdrant.client.grpc.JsonWithInt.Value value) {
-        if (value == null) {
+    private Long toLong(JsonNode value) {
+        if (value == null || value.isMissingNode() || value.isNull()) {
             return null;
         }
-        return switch (value.getKindCase()) {
-            case INTEGER_VALUE -> value.getIntegerValue();
-            case DOUBLE_VALUE -> (long) value.getDoubleValue();
-            case STRING_VALUE -> value.getStringValue().isBlank() ? null : Long.valueOf(value.getStringValue());
-            default -> null;
-        };
+        if (value.isIntegralNumber()) {
+            return value.asLong();
+        }
+        if (value.isFloatingPointNumber()) {
+            return (long) value.asDouble();
+        }
+        if (value.isTextual() && !value.asText().isBlank()) {
+            return Long.valueOf(value.asText());
+        }
+        return null;
     }
 
-    private Integer toInteger(io.qdrant.client.grpc.JsonWithInt.Value value) {
+    private Integer toInteger(JsonNode value) {
         Long longValue = toLong(value);
         return longValue == null ? null : longValue.intValue();
     }
 
-    private String toText(io.qdrant.client.grpc.JsonWithInt.Value value) {
-        if (value == null) {
+    private String toText(JsonNode value) {
+        if (value == null || value.isMissingNode() || value.isNull()) {
             return null;
         }
-        return switch (value.getKindCase()) {
-            case STRING_VALUE -> value.getStringValue();
-            case INTEGER_VALUE -> String.valueOf(value.getIntegerValue());
-            case DOUBLE_VALUE -> String.valueOf(value.getDoubleValue());
-            case BOOL_VALUE -> String.valueOf(value.getBoolValue());
-            default -> null;
-        };
+        return value.asText();
     }
 
     private UUID buildVectorUuid(Long chunkId) {

@@ -1,6 +1,8 @@
 package com.workpilot.service.impl;
 
 import com.workpilot.config.QdrantProperties;
+import com.workpilot.pojo.vo.KnowledgeEmbedding;
+import com.workpilot.pojo.vo.SparseEmbeddingVector;
 import com.workpilot.service.EmbeddingService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -22,5 +24,14 @@ public class MockEmbeddingService implements EmbeddingService {
             vector[i] = (float) (text.hashCode() + i) / 1000;
         }
         return List.of(vector);
+    }
+
+    @Override
+    public KnowledgeEmbedding embedKnowledge(String text) {
+        int sparseIndex = Math.abs(text == null ? 1 : text.hashCode());
+        return new KnowledgeEmbedding(
+                embed(text),
+                new SparseEmbeddingVector(List.of(sparseIndex), List.of(1.0f))
+        );
     }
 }

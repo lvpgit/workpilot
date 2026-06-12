@@ -141,6 +141,22 @@ _INTERNAL_ACCESS_POLICY_KEYWORDS = [
     "先做什么",
     "怎么办",
 ]
+_REFUND_POLICY_SUBJECT_KEYWORDS = [
+    "退款",
+    "售后",
+    "退回",
+]
+_REFUND_POLICY_SIGNAL_KEYWORDS = [
+    "超过",
+    "二十四小时",
+    "24小时",
+    "处理中",
+    "不到账",
+    "未到账",
+    "异常",
+    "怎么办",
+    "如何处理",
+]
 
 
 class SourceRouteDecision(BaseModel):
@@ -298,9 +314,20 @@ def _is_external_web_search_query(message: str) -> bool:
 def _is_internal_access_policy_query(message: str) -> bool:
     """判断用户问题是否属于企业账号、登录、VPN、工作台访问或权限制度查询。"""
     lowered = message.lower()
+    compacted = lowered.replace(" ", "")
+    if "工作台" in compacted and any(keyword in compacted for keyword in ["公司网络外", "网络外", "外部访问", "外访问"]):
+        return True
     has_internal_subject = any(keyword in lowered for keyword in _INTERNAL_ACCESS_SUBJECT_KEYWORDS)
     has_policy_signal = any(keyword in lowered for keyword in _INTERNAL_ACCESS_POLICY_KEYWORDS)
     return has_internal_subject and has_policy_signal
+
+
+def _is_refund_policy_query(message: str) -> bool:
+    """判断用户问题是否属于企业退款或售后处理规范查询。"""
+    lowered = message.lower()
+    has_refund_subject = any(keyword in lowered for keyword in _REFUND_POLICY_SUBJECT_KEYWORDS)
+    has_policy_signal = any(keyword in lowered for keyword in _REFUND_POLICY_SIGNAL_KEYWORDS)
+    return has_refund_subject and has_policy_signal
 
 
 def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision | None:
@@ -311,16 +338,21 @@ def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision 
             tool_hint="search_tickets",
             reason="问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具",
         )
+    if _is_internal_access_policy_query(message):
+        return SourceRouteDecision(
+            route="rag",
+            reason="问题涉及企业账号登录、VPN、工作台访问或权限制度，应检索企业内部知识库",
+        )
+    if _is_refund_policy_query(message):
+        return SourceRouteDecision(
+            route="rag",
+            reason="问题涉及企业退款或售后处理规范，应检索企业内部知识库",
+        )
     if _is_external_web_search_query(message):
         return SourceRouteDecision(
             route="tool",
             tool_hint="web_search",
             reason="问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具",
-        )
-    if _is_internal_access_policy_query(message):
-        return SourceRouteDecision(
-            route="rag",
-            reason="问题涉及企业账号登录、VPN、工作台访问或权限制度，应检索企业内部知识库",
         )
     return None
 
