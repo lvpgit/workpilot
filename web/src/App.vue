@@ -86,6 +86,8 @@ type ParsedCitation = {
   documentTitle?: string
   fileName?: string
   chunkId?: string
+  sectionTitle?: string
+  headingPath?: string
   preview?: string
   score?: string
 }
@@ -877,9 +879,15 @@ function parseCitation(citation: string): ParsedCitation {
     chunkId: matched[2],
     documentTitle: params.get('title') || undefined,
     fileName: params.get('fileName') || undefined,
+    sectionTitle: params.get('sectionTitle') || undefined,
+    headingPath: params.get('headingPath') || undefined,
     preview: params.get('preview') || undefined,
     score: params.get('score') || matched[4]
   }
+}
+
+function citationSectionLabel(citation: ParsedCitation) {
+  return citation.headingPath || citation.sectionTitle || ''
 }
 
 function citationScoreLabel(score?: string) {
@@ -1196,6 +1204,9 @@ onUnmounted(() => {
                         {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
                         / 片段 #{{ parseCitation(citation).chunkId }}
                       </span>
+                      <span v-if="citationSectionLabel(parseCitation(citation))" class="citation-section">
+                        章节路径：{{ citationSectionLabel(parseCitation(citation)) }}
+                      </span>
                       <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
                     </div>
                   </div>
@@ -1264,6 +1275,9 @@ onUnmounted(() => {
                           <span>
                             {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
                             / 片段 #{{ parseCitation(citation).chunkId }}
+                          </span>
+                          <span v-if="citationSectionLabel(parseCitation(citation))" class="citation-section">
+                            章节路径：{{ citationSectionLabel(parseCitation(citation)) }}
                           </span>
                           <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
                         </div>

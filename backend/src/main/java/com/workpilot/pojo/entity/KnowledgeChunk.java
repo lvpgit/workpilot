@@ -15,8 +15,15 @@ public class KnowledgeChunk {
     private Long id;
     private Long documentId;
     private Integer chunkIndex;
+    private String chunkType;
+    private String sectionTitle;
+    private String headingPath;
     private String content;
     private Integer charCount;
+    private Integer startOffset;
+    private Integer endOffset;
+    private Integer prevChunkIndex;
+    private Integer nextChunkIndex;
     private String embeddingStatus;
     private String vectorId;
     private LocalDateTime indexedAt;

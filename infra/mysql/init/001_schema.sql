@@ -105,14 +105,30 @@ create table if not exists knowledge_chunks
     id          bigint primary key auto_increment,
     document_id bigint    not null,
     chunk_index int       not null,
+    chunk_type varchar(32) not null default 'TEXT',
+    section_title varchar(255),
+    heading_path varchar(512),
     content     text      not null,
     char_count  int       not null,
+    start_offset int,
+    end_offset int,
+    prev_chunk_index int,
+    next_chunk_index int,
     embedding_status varchar(32) not null default 'PENDING',
     vector_id varchar(128),
     indexed_at timestamp null,
     created_at  timestamp not null default current_timestamp,
     INDEX idx_knowledge_chunks_document_id (document_id)
 );
+
+ALTER TABLE knowledge_chunks
+    ADD COLUMN IF NOT EXISTS chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT' AFTER chunk_index,
+    ADD COLUMN IF NOT EXISTS section_title VARCHAR(255) AFTER chunk_type,
+    ADD COLUMN IF NOT EXISTS heading_path VARCHAR(512) AFTER section_title,
+    ADD COLUMN IF NOT EXISTS start_offset INT AFTER char_count,
+    ADD COLUMN IF NOT EXISTS end_offset INT AFTER start_offset,
+    ADD COLUMN IF NOT EXISTS prev_chunk_index INT AFTER end_offset,
+    ADD COLUMN IF NOT EXISTS next_chunk_index INT AFTER prev_chunk_index;
 
 
 

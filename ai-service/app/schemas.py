@@ -9,8 +9,15 @@ class KnowledgeContextItem(BaseModel):
     file_name: str | None = None
     chunk_id: int | None = None
     chunk_index: int | None = None
+    chunk_type: str | None = None
+    section_title: str | None = None
+    heading_path: str | None = None
     content: str
     char_count: int | None = None
+    start_offset: int | None = None
+    end_offset: int | None = None
+    prev_chunk_index: int | None = None
+    next_chunk_index: int | None = None
     score: float | None = None
     rerank_score: float | None = None
 

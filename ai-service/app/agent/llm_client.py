@@ -99,13 +99,18 @@ def build_context_text(knowledge_context: list[KnowledgeContextItem]) -> str:
 
 
 def format_context_item(index: int, item: KnowledgeContextItem) -> str:
-    return "\n".join([
+    lines = [
         f"[来源 {index}]",
         f"文档：{item.document_title or '未知文档'}",
         f"文件：{item.file_name or '未知文件'}",
         f"片段：{item.chunk_index if item.chunk_index is not None else '未知'}",
-        f"内容：{item.content.strip()}",
-    ])
+    ]
+    if item.heading_path:
+        lines.append(f"章节路径：{item.heading_path}")
+    elif item.section_title:
+        lines.append(f"章节：{item.section_title}")
+    lines.append(f"内容：{item.content.strip()}")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

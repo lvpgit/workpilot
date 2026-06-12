@@ -12,8 +12,15 @@ public interface KnowledgeChunkMapper {
               id BIGINT PRIMARY KEY AUTO_INCREMENT,
               document_id BIGINT NOT NULL,
               chunk_index INT NOT NULL,
+              chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT',
+              section_title VARCHAR(255),
+              heading_path VARCHAR(512),
               content TEXT NOT NULL,
               char_count INT NOT NULL,
+              start_offset INT,
+              end_offset INT,
+              prev_chunk_index INT,
+              next_chunk_index INT,
               embedding_status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
               vector_id VARCHAR(128),
               indexed_at TIMESTAMP NULL,
@@ -35,6 +42,27 @@ public interface KnowledgeChunkMapper {
     @Update("ALTER TABLE knowledge_chunks ADD COLUMN embedding_status VARCHAR(32) NOT NULL DEFAULT 'PENDING' AFTER char_count")
     void addEmbeddingStatusColumn();
 
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT' AFTER chunk_index")
+    void addChunkTypeColumn();
+
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN section_title VARCHAR(255) AFTER chunk_type")
+    void addSectionTitleColumn();
+
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN heading_path VARCHAR(512) AFTER section_title")
+    void addHeadingPathColumn();
+
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN start_offset INT AFTER char_count")
+    void addStartOffsetColumn();
+
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN end_offset INT AFTER start_offset")
+    void addEndOffsetColumn();
+
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN prev_chunk_index INT AFTER end_offset")
+    void addPrevChunkIndexColumn();
+
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN next_chunk_index INT AFTER prev_chunk_index")
+    void addNextChunkIndexColumn();
+
     @Update("ALTER TABLE knowledge_chunks ADD COLUMN vector_id VARCHAR(128) AFTER embedding_status")
     void addVectorIdColumn();
 
@@ -42,8 +70,16 @@ public interface KnowledgeChunkMapper {
     void addIndexedAtColumn();
 
     @Insert("""
-            INSERT INTO knowledge_chunks(document_id, chunk_index, content, char_count, embedding_status, vector_id, indexed_at)
-            VALUES(#{documentId}, #{chunkIndex}, #{content}, #{charCount}, #{embeddingStatus}, #{vectorId}, #{indexedAt})
+            INSERT INTO knowledge_chunks(
+                document_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+                start_offset, end_offset, prev_chunk_index, next_chunk_index,
+                embedding_status, vector_id, indexed_at
+            )
+            VALUES(
+                #{documentId}, #{chunkIndex}, #{chunkType}, #{sectionTitle}, #{headingPath}, #{content}, #{charCount},
+                #{startOffset}, #{endOffset}, #{prevChunkIndex}, #{nextChunkIndex},
+                #{embeddingStatus}, #{vectorId}, #{indexedAt}
+            )
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insert(KnowledgeChunk chunk);
@@ -52,7 +88,9 @@ public interface KnowledgeChunkMapper {
     void deleteByDocumentId(Long documentId);
 
     @Select("""
-            SELECT id, document_id, chunk_index, content, char_count, embedding_status, vector_id, indexed_at, created_at
+            SELECT id, document_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+                   start_offset, end_offset, prev_chunk_index, next_chunk_index,
+                   embedding_status, vector_id, indexed_at, created_at
             FROM knowledge_chunks
             WHERE document_id = #{documentId}
             ORDER BY chunk_index ASC
@@ -60,7 +98,9 @@ public interface KnowledgeChunkMapper {
     List<KnowledgeChunk> findByDocumentId(Long documentId);
 
     @Select("""
-            SELECT id, document_id, chunk_index, content, char_count, embedding_status, vector_id, indexed_at, created_at
+            SELECT id, document_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+                   start_offset, end_offset, prev_chunk_index, next_chunk_index,
+                   embedding_status, vector_id, indexed_at, created_at
             FROM knowledge_chunks
             WHERE document_id = #{documentId}
               AND embedding_status = 'PENDING'

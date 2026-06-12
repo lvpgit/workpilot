@@ -46,15 +46,26 @@ public class KnowledgeIndexService {
         }
 
         for (KnowledgeChunk chunk : chunks) {
-            //todo 1. embedding每个 chunk
-            List<Float> embedding = embeddingService.embed(chunk.getContent());
-            // todo 2. 存储向量
+            String embeddingText = buildEmbeddingText(chunk);
+            List<Float> embedding = embeddingService.embed(embeddingText);
             String vectorId = vectorStoreService.upsertKnowledgeChunk(document, chunk, embedding);
-            // todo 3. 更新 chunk 状态
             chunkMapper.markIndexed(chunk.getId(), vectorId);
         }
 
-        // todo 4.更新所属文档状态
         documentMapper.updateStatus(documentId, "INDEXED");
+    }
+
+    /**
+     * 构造用于向量化的文本，将标题路径和正文合并，让向量召回能够利用章节语义。
+     *
+     * @param chunk 待索引的知识片段
+     * @return 送入 embedding 模型的文本
+     */
+    private String buildEmbeddingText(KnowledgeChunk chunk) {
+        String content = chunk.getContent() == null ? "" : chunk.getContent().trim();
+        if (chunk.getHeadingPath() == null || chunk.getHeadingPath().isBlank()) {
+            return content;
+        }
+        return "标题路径：" + chunk.getHeadingPath().trim() + "\n正文：" + content;
     }
 }

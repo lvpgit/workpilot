@@ -122,6 +122,23 @@ class NodesTest(TestCase):
         get_llm_model.assert_not_called()
 
     @patch("app.agent.nodes.get_llm_model")
+    def test_decide_retrieval_node_forces_rag_for_internal_access_policy_query(self, get_llm_model):
+        state = {
+            "request": AgentChatRequest(
+                conversation_id="conv-0",
+                message="在公司网络外访问工作台需要先做什么？",
+            ),
+        }
+
+        result = decide_retrieval_node(state)
+
+        self.assertTrue(result["should_retrieve"])
+        self.assertEqual("rag", result["source_route"])
+        self.assertEqual("search", result["retrieval_route"])
+        self.assertIn("工作台访问", result["retrieval_reason"])
+        get_llm_model.assert_not_called()
+
+    @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_passes_history_to_router(self, get_llm_model):
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(
@@ -778,6 +795,7 @@ class NodesTest(TestCase):
                 KnowledgeContextItem(
                     document_id=1,
                     chunk_id=2,
+                    heading_path="支付处理 > 失败排查",
                     content="检查支付网关日志。",
                     score=0.9,
                 ),
@@ -798,6 +816,12 @@ class NodesTest(TestCase):
         self.assertIn("retrieval_route=search", result["steps"])
         self.assertIn("retrieval_reason=问题涉及企业排障流程", result["steps"])
         self.assertIn("retrieval_query=支付失败怎么处理？", result["steps"])
+        self.assertIn("rag_top_k=5", result["steps"])
+        self.assertIn("rag_final_count=1", result["steps"])
+        self.assertIn(
+            "rag_hit_1=score:0.9000; heading:支付处理 > 失败排查; preview:检查支付网关日志。",
+            result["steps"],
+        )
         self.assertIn("tool_call=search_tickets", result["steps"])
         self.assertIn("tool_result_count=2", result["steps"])
 

@@ -536,6 +536,12 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.citation-main .citation-section {
+  color: #24446f;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
 .citation-preview {
   color: #334155;
   font-size: 13px;

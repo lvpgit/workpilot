@@ -1,19 +1,33 @@
 {
   "summary": {
-    "totalCases": 25,
-    "routeCorrectCases": 25,
-    "routeAccuracy": 1.0,
-    "expectedDocumentCases": 19,
-    "rawExpectedDocumentHitCases": 19,
-    "rawExpectedDocumentHitRate": 1.0,
-    "filteredExpectedDocumentHitCases": 15,
-    "filteredExpectedDocumentHitRate": 0.7895,
-    "finalExpectedDocumentHitCases": 18,
-    "finalExpectedDocumentHitRate": 0.9474,
+    "totalCases": 30,
+    "routeCorrectCases": 29,
+    "routeAccuracy": 0.9667,
+    "expectedDocumentCases": 24,
+    "rawExpectedDocumentHitCases": 23,
+    "rawExpectedDocumentHitRate": 0.9583,
+    "filteredExpectedDocumentHitCases": 23,
+    "filteredExpectedDocumentHitRate": 0.9583,
+    "finalExpectedDocumentHitCases": 23,
+    "finalExpectedDocumentHitRate": 0.9583,
+    "expectedHeadingCases": 24,
+    "rawExpectedHeadingHitCases": 23,
+    "rawExpectedHeadingHitRate": 0.9583,
+    "filteredExpectedHeadingHitCases": 23,
+    "filteredExpectedHeadingHitRate": 0.9583,
+    "finalExpectedHeadingHitCases": 23,
+    "finalExpectedHeadingHitRate": 0.9583,
+    "expectedKeywordCases": 25,
+    "rawExpectedKeywordsHitCases": 19,
+    "rawExpectedKeywordsHitRate": 0.76,
+    "filteredExpectedKeywordsHitCases": 19,
+    "filteredExpectedKeywordsHitRate": 0.76,
+    "finalExpectedKeywordsHitCases": 18,
+    "finalExpectedKeywordsHitRate": 0.72,
     "falseRetrievalCases": 0,
-    "retrievedButNoResultCases": 4,
+    "retrievedButNoResultCases": 1,
     "retrievedButNoRawResultCases": 0,
-    "filteredOutAllResultCases": 4,
+    "filteredOutAllResultCases": 1,
     "rerankedButNoResultCases": 1,
     "ragTopK": 5,
     "ragScoreThreshold": 0.5,
@@ -23,11 +37,27 @@
     "ragQueryRewriteEnabled": true,
     "ragQueryRewriteHistoryLimit": 5,
     "queryRewriteCases": 4,
-    "queryRewriteCorrectCases": 4,
-    "queryRewriteAccuracy": 1.0
+    "queryRewriteCorrectCases": 3,
+    "queryRewriteAccuracy": 0.75,
+    "caseTypeCounts": {
+      "confusable_query": 3,
+      "expected_miss": 1,
+      "fact_lookup": 7,
+      "multi_section": 1,
+      "negative_wording": 2,
+      "no_retrieval": 2,
+      "procedure": 5,
+      "query_rewrite": 4,
+      "query_rewrite_no_retrieval": 1,
+      "section_title_semantic": 1,
+      "threshold_rule": 1,
+      "tool_route": 2
+    }
   },
   "results": [
     {
+      "id": "account-lock-duration",
+      "caseType": "fact_lookup",
       "query": "员工连续输错五次密码后，账号会锁定多久？",
       "retrievalQuery": "员工连续输错五次密码后，账号会锁定多久？",
       "expectedRewrittenQuery": null,
@@ -35,49 +65,81 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业内部的账号安全政策，需要参考企业内部制度或操作手册才能准确回答。",
+      "retrieval_reason": "需要根据企业文档才能准确回答关于密码锁定的规定。",
       "expected_documents": [
         "企业账号登录与权限申请指南.md"
+      ],
+      "expectedHeadingPaths": [
+        "企业账号登录与权限申请指南 > 登录异常处理"
+      ],
+      "expectedHeadingTerms": [
+        "密码错误",
+        "账号被锁定"
+      ],
+      "expectedKeywords": [
+        "连续输入错误密码五次",
+        "锁定",
+        "三十分钟"
       ],
       "rawHits": [
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.5367172,
+          "chunkId": 41,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 账号被锁定",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.3 账号被锁定",
+          "preview": "普通密码错误导致的账号锁定会在三十分钟后自动解除。若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。",
+          "score": 0.6195838,
           "rerankScore": null
         },
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.43198144,
+          "chunkId": 39,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 密码错误",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.1 密码错误",
+          "preview": "如果页面提示“用户名或密码错误”，请先确认输入法、大小写状态以及工号格式。工号不需要添加邮箱后缀。连续输入错误密码五次后，账号会锁定三十分钟。  如无法等待自动解锁，可在统一身份认证页面点击“忘记密码”，通过企业邮箱验证码和手机验证码完成密...",
+          "score": 0.57214975,
           "rerankScore": null
         },
         {
-          "documentTitle": "sample-knowledge-login-issues",
-          "fileName": "sample-knowledge-login-issues.txt",
-          "chunkId": 8,
-          "chunkIndex": 0,
-          "score": 0.42464173,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 43,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 离职与岗位调整",
+          "headingPath": "企业账号登录与权限申请指南 > 5. 离职与岗位调整",
+          "preview": "员工离职时，账号会在离职生效日自动停用。岗位调整后，原岗位权限不会自动全部保留。直属负责人应在三个工作日内完成权限复核，撤销与新岗位无关的访问权限。",
+          "score": 0.48351344,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.35450155,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 44,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 安全注意事项",
+          "headingPath": "企业账号登录与权限申请指南 > 6. 安全注意事项",
+          "preview": "- 不要将账号借给其他人员使用。 - 不要通过聊天工具发送明文密码或验证码。 - 不要在公共电脑上勾选“保持登录状态”。 - 发现异常登录通知时，应立即修改密码并联系信息安全团队。",
+          "score": 0.48069525,
           "rerankScore": null
         },
         {
-          "documentTitle": "生产系统故障分级与值班响应制度",
-          "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.35268024,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 40,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 验证码收不到",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.2 验证码收不到",
+          "preview": "邮箱验证码通常会在一分钟内送达。请先检查垃圾邮件目录，并确认邮箱容量未满。手机验证码收不到时，请确认手机号码是否为入职时登记的号码。如果号码已经变更，需要联系部门管理员提交身份信息修改申请。",
+          "score": 0.44386157,
           "rerankScore": null
         }
       ],
@@ -85,9 +147,25 @@
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.5367172,
+          "chunkId": 41,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 账号被锁定",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.3 账号被锁定",
+          "preview": "普通密码错误导致的账号锁定会在三十分钟后自动解除。若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。",
+          "score": 0.6195838,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 39,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 密码错误",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.1 密码错误",
+          "preview": "如果页面提示“用户名或密码错误”，请先确认输入法、大小写状态以及工号格式。工号不需要添加邮箱后缀。连续输入错误密码五次后，账号会锁定三十分钟。  如无法等待自动解锁，可在统一身份认证页面点击“忘记密码”，通过企业邮箱验证码和手机验证码完成密...",
+          "score": 0.57214975,
           "rerankScore": null
         }
       ],
@@ -95,17 +173,41 @@
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.43198144,
+          "chunkId": 39,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 密码错误",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.1 密码错误",
+          "preview": "如果页面提示“用户名或密码错误”，请先确认输入法、大小写状态以及工号格式。工号不需要添加邮箱后缀。连续输入错误密码五次后，账号会锁定三十分钟。  如无法等待自动解锁，可在统一身份认证页面点击“忘记密码”，通过企业邮箱验证码和手机验证码完成密...",
+          "score": 0.57214975,
           "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 41,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 账号被锁定",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.3 账号被锁定",
+          "preview": "普通密码错误导致的账号锁定会在三十分钟后自动解除。若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。",
+          "score": 0.6195838,
+          "rerankScore": 0.8
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "temporary-permission-duration",
+      "caseType": "fact_lookup",
       "query": "临时权限最长可以申请多少天？",
       "retrievalQuery": "临时权限最长可以申请多少天？",
       "expectedRewrittenQuery": null,
@@ -113,126 +215,80 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业内部权限申请的具体规则，需要查询企业的内部制度或流程文档来准确回答。",
+      "retrieval_reason": "问题涉及企业内部制度，需检索知识库以获取准确答案。",
       "expected_documents": [
         "企业账号登录与权限申请指南.md"
+      ],
+      "expectedHeadingPaths": [
+        "企业账号登录与权限申请指南 > 权限申请"
+      ],
+      "expectedHeadingTerms": [
+        "权限申请流程"
+      ],
+      "expectedKeywords": [
+        "临时权限",
+        "最长",
+        "三十天"
       ],
       "rawHits": [
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.42995,
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.53789216,
           "rerankScore": null
         },
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.36717615,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "生产系统故障分级与值班响应制度",
-          "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.25246015,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "sample-knowledge-login-issues",
-          "fileName": "sample-knowledge-login-issues.txt",
-          "chunkId": 8,
-          "chunkIndex": 0,
-          "score": 0.24626131,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.21292925,
-          "rerankScore": null
-        }
-      ],
-      "vectorFilteredHits": [],
-      "finalHits": [
-        {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.42995,
-          "rerankScore": 1.0
-        },
-        {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.36717615,
-          "rerankScore": 0.9
-        }
-      ],
-      "rawExpectedDocumentHit": true,
-      "vectorFilteredExpectedDocumentHit": false,
-      "finalExpectedDocumentHit": true
-    },
-    {
-      "query": "在公司网络外访问工作台需要先做什么？",
-      "retrievalQuery": "在公司网络外访问工作台需要先做什么？",
-      "expectedRewrittenQuery": null,
-      "expectedRewriteTerms": [],
-      "rewrittenQueryMatchesExpected": null,
-      "expected_should_retrieve": true,
-      "actual_should_retrieve": true,
-      "retrieval_reason": "用户问题涉及公司网络外访问工作台的具体操作流程，需要参考公司内部的制度或操作手册。",
-      "expected_documents": [
-        "企业账号登录与权限申请指南.md"
-      ],
-      "rawHits": [
-        {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.5268485,
+          "chunkId": 43,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 离职与岗位调整",
+          "headingPath": "企业账号登录与权限申请指南 > 5. 离职与岗位调整",
+          "preview": "员工离职时，账号会在离职生效日自动停用。岗位调整后，原岗位权限不会自动全部保留。直属负责人应在三个工作日内完成权限复核，撤销与新岗位无关的访问权限。",
+          "score": 0.4213476,
           "rerankScore": null
         },
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.47273824,
+          "chunkId": 41,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 账号被锁定",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.3 账号被锁定",
+          "preview": "普通密码错误导致的账号锁定会在三十分钟后自动解除。若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。",
+          "score": 0.33865952,
           "rerankScore": null
         },
         {
-          "documentTitle": "sample-knowledge-login-issues",
-          "fileName": "sample-knowledge-login-issues.txt",
-          "chunkId": 8,
-          "chunkIndex": 0,
-          "score": 0.3839857,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.27844802,
           "rerankScore": null
         },
         {
-          "documentTitle": "生产系统故障分级与值班响应制度",
-          "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.3218239,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.28345045,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 44,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 安全注意事项",
+          "headingPath": "企业账号登录与权限申请指南 > 6. 安全注意事项",
+          "preview": "- 不要将账号借给其他人员使用。 - 不要通过聊天工具发送明文密码或验证码。 - 不要在公共电脑上勾选“保持登录状态”。 - 发现异常登录通知时，应立即修改密码并联系信息安全团队。",
+          "score": 0.2780772,
           "rerankScore": null
         }
       ],
@@ -240,9 +296,13 @@
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.5268485,
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.53789216,
           "rerankScore": null
         }
       ],
@@ -250,17 +310,192 @@
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.5268485,
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.53789216,
           "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "external-network-access",
+      "caseType": "procedure",
+      "query": "在公司网络外访问工作台需要先做什么？",
+      "retrievalQuery": "在公司网络外访问工作台需要先做什么？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": false,
+      "retrieval_reason": "问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具",
+      "expected_documents": [
+        "企业账号登录与权限申请指南.md"
+      ],
+      "expectedHeadingPaths": [
+        "企业账号登录与权限申请指南 > 登录准备"
+      ],
+      "expectedHeadingTerms": [
+        "登录准备"
+      ],
+      "expectedKeywords": [
+        "公司网络外",
+        "VPN",
+        "访问工作台"
+      ],
+      "rawHits": [],
+      "vectorFilteredHits": [],
+      "finalHits": [],
+      "rawExpectedDocumentHit": false,
+      "vectorFilteredExpectedDocumentHit": false,
+      "finalExpectedDocumentHit": false,
+      "rawExpectedHeadingHit": false,
+      "vectorFilteredExpectedHeadingHit": false,
+      "finalExpectedHeadingHit": false,
+      "rawExpectedKeywordsHit": false,
+      "vectorFilteredExpectedKeywordsHit": false,
+      "finalExpectedKeywordsHit": false
+    },
+    {
+      "id": "permission-approval-owner",
+      "caseType": "section_title_semantic",
+      "query": "申请权限时哪些情况需要系统负责人审批？",
+      "retrievalQuery": "申请权限时哪些情况需要系统负责人审批？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "当前问题涉及企业内部制度或流程，需要检索企业知识库以获取准确的回答。",
+      "expected_documents": [
+        "企业账号登录与权限申请指南.md"
+      ],
+      "expectedHeadingPaths": [
+        "企业账号登录与权限申请指南 > 权限申请"
+      ],
+      "expectedHeadingTerms": [
+        "权限申请流程"
+      ],
+      "expectedKeywords": [
+        "权限申请",
+        "系统负责人",
+        "审批"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.62342966,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 35,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 审批流程",
+          "headingPath": "发票申请与财务报销操作说明 > 5. 审批流程",
+          "preview": "普通费用首先由直属负责人审批，再由财务审核。单笔金额超过一万元时，需要部门负责人复核。涉及招待费、礼品采购和特殊补贴的申请，应附加事前审批记录。  财务审核重点包括发票真实性、费用归属、金额合理性、预算余额和审批链完整性。资料不完整的申请会...",
+          "score": 0.49880457,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 37,
+          "chunkIndex": 0,
+          "chunkType": "SECTION",
+          "sectionTitle": "1. 文档目的",
+          "headingPath": "企业账号登录与权限申请指南 > 1. 文档目的",
+          "preview": "本文档用于说明企业工作台账号的登录方式、首次登录操作、密码重置流程、账号锁定处理方式，以及业务系统权限申请规范。适用于正式员工、实习生、外包协作人员和部门管理员。",
+          "score": 0.44016942,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 43,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 离职与岗位调整",
+          "headingPath": "企业账号登录与权限申请指南 > 5. 离职与岗位调整",
+          "preview": "员工离职时，账号会在离职生效日自动停用。岗位调整后，原岗位权限不会自动全部保留。直属负责人应在三个工作日内完成权限复核，撤销与新岗位无关的访问权限。",
+          "score": 0.43995288,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 40,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 验证码收不到",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.2 验证码收不到",
+          "preview": "邮箱验证码通常会在一分钟内送达。请先检查垃圾邮件目录，并确认邮箱容量未满。手机验证码收不到时，请确认手机号码是否为入职时登记的号码。如果号码已经变更，需要联系部门管理员提交身份信息修改申请。",
+          "score": 0.43468988,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.62342966,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.62342966,
+          "rerankScore": 1.0
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
+    },
+    {
+      "id": "paid-order-unpaid-status",
+      "caseType": "procedure",
       "query": "用户已经扣款，但是订单状态仍然是未支付，应该怎么排查？",
       "retrievalQuery": "用户已经扣款，但是订单状态仍然是未支付，应该怎么排查？",
       "expectedRewrittenQuery": null,
@@ -268,49 +503,82 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "用户的问题涉及订单支付状态的排查，属于企业内部业务流程和故障排查内容，需要检索内部知识库以获得准确的处理步骤和解决方案。",
+      "retrieval_reason": "需要根据企业内部流程和操作手册排查订单状态问题。",
       "expected_documents": [
         "支付失败排查与应急处理手册.md"
+      ],
+      "expectedHeadingPaths": [
+        "支付失败排查与应急处理手册 > 订单已扣款但未支付"
+      ],
+      "expectedHeadingTerms": [
+        "用户已扣款但订单仍未支付"
+      ],
+      "expectedKeywords": [
+        "已扣款",
+        "未支付",
+        "支付网关",
+        "回调",
+        "订单状态"
       ],
       "rawHits": [
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.6206762,
+          "chunkId": 55,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 用户已扣款但订单仍未支付",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.2 用户已扣款但订单仍未支付",
+          "preview": "这种情况通常与异步回调延迟或回调处理失败有关。应使用订单号查询支付单状态，再使用渠道流水号查询第三方支付机构状态。  如果第三方状态为支付成功，而内部支付单仍为处理中，应检查回调消费队列是否积压、回调签名是否校验通过、订单服务接口是否超时。...",
+          "score": 0.7457947,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.5543115,
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.66425097,
           "rerankScore": null
         },
         {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 53,
           "chunkIndex": 1,
-          "score": 0.5272628,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 支付链路概览",
+          "headingPath": "支付失败排查与应急处理手册 > 2. 支付链路概览",
+          "preview": "用户提交订单后，订单服务会创建待支付订单，并向支付网关发送支付请求。支付网关根据支付渠道调用对应的第三方支付机构。第三方机构返回受理结果后，会通过异步回调通知支付网关。支付网关校验签名并更新支付单状态，随后通知订单服务更新订单状态。  支付...",
+          "score": 0.6302059,
           "rerankScore": null
         },
         {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 52,
           "chunkIndex": 0,
-          "score": 0.49748647,
+          "chunkType": "SECTION",
+          "sectionTitle": "1. 适用范围",
+          "headingPath": "支付失败排查与应急处理手册 > 1. 适用范围",
+          "preview": "本文档用于处理订单支付失败、支付结果长时间未更新、重复扣款、退款状态异常等问题。适用于客服、运营值班人员、后端开发和支付系统负责人。",
+          "score": 0.5853677,
           "rerankScore": null
         },
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.4158498,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.5835208,
           "rerankScore": null
         }
       ],
@@ -318,25 +586,61 @@
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.6206762,
+          "chunkId": 55,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 用户已扣款但订单仍未支付",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.2 用户已扣款但订单仍未支付",
+          "preview": "这种情况通常与异步回调延迟或回调处理失败有关。应使用订单号查询支付单状态，再使用渠道流水号查询第三方支付机构状态。  如果第三方状态为支付成功，而内部支付单仍为处理中，应检查回调消费队列是否积压、回调签名是否校验通过、订单服务接口是否超时。...",
+          "score": 0.7457947,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.66425097,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 53,
           "chunkIndex": 1,
-          "score": 0.5543115,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 支付链路概览",
+          "headingPath": "支付失败排查与应急处理手册 > 2. 支付链路概览",
+          "preview": "用户提交订单后，订单服务会创建待支付订单，并向支付网关发送支付请求。支付网关根据支付渠道调用对应的第三方支付机构。第三方机构返回受理结果后，会通过异步回调通知支付网关。支付网关校验签名并更新支付单状态，随后通知订单服务更新订单状态。  支付...",
+          "score": 0.6302059,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 52,
+          "chunkIndex": 0,
+          "chunkType": "SECTION",
+          "sectionTitle": "1. 适用范围",
+          "headingPath": "支付失败排查与应急处理手册 > 1. 适用范围",
+          "preview": "本文档用于处理订单支付失败、支付结果长时间未更新、重复扣款、退款状态异常等问题。适用于客服、运营值班人员、后端开发和支付系统负责人。",
+          "score": 0.5853677,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.5272628,
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.5835208,
           "rerankScore": null
         }
       ],
@@ -344,25 +648,53 @@
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.6206762,
+          "chunkId": 55,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 用户已扣款但订单仍未支付",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.2 用户已扣款但订单仍未支付",
+          "preview": "这种情况通常与异步回调延迟或回调处理失败有关。应使用订单号查询支付单状态，再使用渠道流水号查询第三方支付机构状态。  如果第三方状态为支付成功，而内部支付单仍为处理中，应检查回调消费队列是否积压、回调签名是否校验通过、订单服务接口是否超时。...",
+          "score": 0.7457947,
           "rerankScore": 1.0
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
+          "chunkId": 53,
           "chunkIndex": 1,
-          "score": 0.5543115,
-          "rerankScore": 0.9
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 支付链路概览",
+          "headingPath": "支付失败排查与应急处理手册 > 2. 支付链路概览",
+          "preview": "用户提交订单后，订单服务会创建待支付订单，并向支付网关发送支付请求。支付网关根据支付渠道调用对应的第三方支付机构。第三方机构返回受理结果后，会通过异步回调通知支付网关。支付网关校验签名并更新支付单状态，随后通知订单服务更新订单状态。  支付...",
+          "score": 0.6302059,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.66425097,
+          "rerankScore": 0.7
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "payment-failure-escalation",
+      "caseType": "threshold_rule",
       "query": "五分钟内支付失败率超过百分之十，需要升级故障吗？",
       "retrievalQuery": "五分钟内支付失败率超过百分之十，需要升级故障吗？",
       "expectedRewrittenQuery": null,
@@ -370,49 +702,81 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "支付失败率的故障升级标准属于企业内部的运维流程和业务规则，需要检索相关内部制度或操作手册以准确判断是否需要升级故障。",
+      "retrieval_reason": "需要根据企业内部知识库确认有关故障升级的具体规定和流程。",
       "expected_documents": [
         "支付失败排查与应急处理手册.md"
+      ],
+      "expectedHeadingPaths": [
+        "支付失败排查与应急处理手册 > 故障升级标准"
+      ],
+      "expectedHeadingTerms": [
+        "升级标准"
+      ],
+      "expectedKeywords": [
+        "五分钟",
+        "支付失败率",
+        "百分之十",
+        "升级"
       ],
       "rawHits": [
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.6265277,
+          "chunkId": 57,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 升级标准",
+          "headingPath": "支付失败排查与应急处理手册 > 5. 升级标准",
+          "preview": "满足以下任一条件时，应立即创建紧急故障工单：  - 五分钟内支付失败率超过百分之十。 - 出现批量重复扣款。 - 支付回调队列持续积压超过十分钟。 - 单一支付渠道完全不可用。 - 财务对账出现大范围金额不一致。",
+          "score": 0.70056367,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.5237884,
+          "chunkId": 54,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 支付页面提示失败",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.1 支付页面提示失败",
+          "preview": "首先检查支付网关日志中是否存在超时、签名校验失败或渠道限流错误。若第三方渠道返回明确错误码，应根据渠道错误码说明处理。若日志显示连接超时，可在确认无重复支付风险后引导用户重新发起支付。",
+          "score": 0.5883631,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.4918645,
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.54004556,
           "rerankScore": null
         },
         {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.4608763,
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.53559107,
           "rerankScore": null
         },
         {
-          "documentTitle": "生产系统故障分级与值班响应制度",
-          "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.45891485,
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 55,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 用户已扣款但订单仍未支付",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.2 用户已扣款但订单仍未支付",
+          "preview": "这种情况通常与异步回调延迟或回调处理失败有关。应使用订单号查询支付单状态，再使用渠道流水号查询第三方支付机构状态。  如果第三方状态为支付成功，而内部支付单仍为处理中，应检查回调消费队列是否积压、回调签名是否校验通过、订单服务接口是否超时。...",
+          "score": 0.53396714,
           "rerankScore": null
         }
       ],
@@ -420,17 +784,61 @@
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.6265277,
+          "chunkId": 57,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 升级标准",
+          "headingPath": "支付失败排查与应急处理手册 > 5. 升级标准",
+          "preview": "满足以下任一条件时，应立即创建紧急故障工单：  - 五分钟内支付失败率超过百分之十。 - 出现批量重复扣款。 - 支付回调队列持续积压超过十分钟。 - 单一支付渠道完全不可用。 - 财务对账出现大范围金额不一致。",
+          "score": 0.70056367,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.5237884,
+          "chunkId": 54,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 支付页面提示失败",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.1 支付页面提示失败",
+          "preview": "首先检查支付网关日志中是否存在超时、签名校验失败或渠道限流错误。若第三方渠道返回明确错误码，应根据渠道错误码说明处理。若日志显示连接超时，可在确认无重复支付风险后引导用户重新发起支付。",
+          "score": 0.5883631,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.54004556,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.53559107,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 55,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 用户已扣款但订单仍未支付",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.2 用户已扣款但订单仍未支付",
+          "preview": "这种情况通常与异步回调延迟或回调处理失败有关。应使用订单号查询支付单状态，再使用渠道流水号查询第三方支付机构状态。  如果第三方状态为支付成功，而内部支付单仍为处理中，应检查回调消费队列是否积压、回调签名是否校验通过、订单服务接口是否超时。...",
+          "score": 0.53396714,
           "rerankScore": null
         }
       ],
@@ -438,25 +846,41 @@
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.6265277,
+          "chunkId": 57,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 升级标准",
+          "headingPath": "支付失败排查与应急处理手册 > 5. 升级标准",
+          "preview": "满足以下任一条件时，应立即创建紧急故障工单：  - 五分钟内支付失败率超过百分之十。 - 出现批量重复扣款。 - 支付回调队列持续积压超过十分钟。 - 单一支付渠道完全不可用。 - 财务对账出现大范围金额不一致。",
+          "score": 0.70056367,
           "rerankScore": 1.0
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.5237884,
-          "rerankScore": 0.9
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.54004556,
+          "rerankScore": 0.5
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "duplicate-charge-first-step",
+      "caseType": "procedure",
       "query": "发现批量重复扣款后，第一步应该怎么处理？",
       "retrievalQuery": "发现批量重复扣款后，第一步应该怎么处理？",
       "expectedRewrittenQuery": null,
@@ -464,67 +888,118 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "用户询问关于批量重复扣款处理的具体步骤，涉及企业内部操作流程，需参考企业内部制度或流程文档。",
+      "retrieval_reason": "需要根据企业内部流程和规则才能准确回答如何处理批量重复扣款的问题。",
       "expected_documents": [
         "支付失败排查与应急处理手册.md"
       ],
+      "expectedHeadingPaths": [
+        "支付失败排查与应急处理手册 > 重复扣款处理"
+      ],
+      "expectedHeadingTerms": [
+        "重复扣款"
+      ],
+      "expectedKeywords": [
+        "批量重复扣款",
+        "暂停",
+        "支付渠道"
+      ],
       "rawHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.6521888,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5526128,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 57,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 升级标准",
+          "headingPath": "支付失败排查与应急处理手册 > 5. 升级标准",
+          "preview": "满足以下任一条件时，应立即创建紧急故障工单：  - 五分钟内支付失败率超过百分之十。 - 出现批量重复扣款。 - 支付回调队列持续积压超过十分钟。 - 单一支付渠道完全不可用。 - 财务对账出现大范围金额不一致。",
+          "score": 0.51468486,
+          "rerankScore": null
+        },
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.55463415,
+          "chunkId": 33,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 开票金额不一致",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.3 开票金额不一致",
+          "preview": "应核对订单实付金额、退款记录和历史开票记录。订单发生部分退款后，可开票金额会相应减少。发现系统计算异常时，不得手工扩大开票金额，应升级给财务系统负责人。",
+          "score": 0.4979397,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.5189836,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.49443915,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.46598834,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.4433587,
+          "chunkId": 55,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 用户已扣款但订单仍未支付",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.2 用户已扣款但订单仍未支付",
+          "preview": "这种情况通常与异步回调延迟或回调处理失败有关。应使用订单号查询支付单状态，再使用渠道流水号查询第三方支付机构状态。  如果第三方状态为支付成功，而内部支付单仍为处理中，应检查回调消费队列是否积压、回调签名是否校验通过、订单服务接口是否超时。...",
+          "score": 0.4974562,
           "rerankScore": null
         }
       ],
       "vectorFilteredHits": [
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.55463415,
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.6521888,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5526128,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.5189836,
+          "chunkId": 57,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 升级标准",
+          "headingPath": "支付失败排查与应急处理手册 > 5. 升级标准",
+          "preview": "满足以下任一条件时，应立即创建紧急故障工单：  - 五分钟内支付失败率超过百分之十。 - 出现批量重复扣款。 - 支付回调队列持续积压超过十分钟。 - 单一支付渠道完全不可用。 - 财务对账出现大范围金额不一致。",
+          "score": 0.51468486,
           "rerankScore": null
         }
       ],
@@ -532,25 +1007,215 @@
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.5189836,
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.6521888,
           "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5526128,
+          "rerankScore": 0.7
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.49443915,
-          "rerankScore": 1.0
+          "chunkId": 57,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 升级标准",
+          "headingPath": "支付失败排查与应急处理手册 > 5. 升级标准",
+          "preview": "满足以下任一条件时，应立即创建紧急故障工单：  - 五分钟内支付失败率超过百分之十。 - 出现批量重复扣款。 - 支付回调队列持续积压超过十分钟。 - 单一支付渠道完全不可用。 - 财务对账出现大范围金额不一致。",
+          "score": 0.51468486,
+          "rerankScore": 0.6
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "payment-timeout-vs-duplicate-charge",
+      "caseType": "confusable_query",
+      "query": "支付超时和重复扣款的处理流程有什么区别？",
+      "retrievalQuery": "支付超时和重复扣款的处理流程有什么区别？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "需要检索企业内部知识库以获取支付超时和重复扣款的处理流程的具体区别。",
+      "expected_documents": [
+        "支付失败排查与应急处理手册.md"
+      ],
+      "expectedHeadingPaths": [
+        "支付失败排查与应急处理手册 > 支付超时处理",
+        "支付失败排查与应急处理手册 > 重复扣款处理"
+      ],
+      "expectedHeadingTerms": [
+        "支付超时",
+        "重复扣款"
+      ],
+      "expectedKeywords": [
+        "支付超时",
+        "重复扣款"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.57841027,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.505378,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 55,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 用户已扣款但订单仍未支付",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.2 用户已扣款但订单仍未支付",
+          "preview": "这种情况通常与异步回调延迟或回调处理失败有关。应使用订单号查询支付单状态，再使用渠道流水号查询第三方支付机构状态。  如果第三方状态为支付成功，而内部支付单仍为处理中，应检查回调消费队列是否积压、回调签名是否校验通过、订单服务接口是否超时。...",
+          "score": 0.502647,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.49939024,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 57,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 升级标准",
+          "headingPath": "支付失败排查与应急处理手册 > 5. 升级标准",
+          "preview": "满足以下任一条件时，应立即创建紧急故障工单：  - 五分钟内支付失败率超过百分之十。 - 出现批量重复扣款。 - 支付回调队列持续积压超过十分钟。 - 单一支付渠道完全不可用。 - 财务对账出现大范围金额不一致。",
+          "score": 0.48394388,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.57841027,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.505378,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 55,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 用户已扣款但订单仍未支付",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.2 用户已扣款但订单仍未支付",
+          "preview": "这种情况通常与异步回调延迟或回调处理失败有关。应使用订单号查询支付单状态，再使用渠道流水号查询第三方支付机构状态。  如果第三方状态为支付成功，而内部支付单仍为处理中，应检查回调消费队列是否积压、回调签名是否校验通过、订单服务接口是否超时。...",
+          "score": 0.502647,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.57841027,
+          "rerankScore": 0.8
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 57,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 升级标准",
+          "headingPath": "支付失败排查与应急处理手册 > 5. 升级标准",
+          "preview": "满足以下任一条件时，应立即创建紧急故障工单：  - 五分钟内支付失败率超过百分之十。 - 出现批量重复扣款。 - 支付回调队列持续积压超过十分钟。 - 单一支付渠道完全不可用。 - 财务对账出现大范围金额不一致。",
+          "score": 0.48394388,
+          "rerankScore": 0.5
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": false,
+      "vectorFilteredExpectedKeywordsHit": false,
+      "finalExpectedKeywordsHit": false
+    },
+    {
+      "id": "refund-stuck-over-24h",
+      "caseType": "procedure",
       "query": "退款已经超过二十四小时还是处理中，应该怎么办？",
       "retrievalQuery": "退款已经超过二十四小时还是处理中，应该怎么办？",
       "expectedRewrittenQuery": null,
@@ -558,49 +1223,80 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "用户咨询的是退款流程和处理时限，这属于企业的内部业务规则或操作流程，需要检索企业内部知识库以获取准确的处理方式。",
+      "retrieval_reason": "当前问题涉及退款处理流程，需要根据企业内部知识库获取相关信息进行准确回答。",
       "expected_documents": [
         "订单退款与售后处理规范.md"
+      ],
+      "expectedHeadingPaths": [
+        "订单退款与售后处理规范 > 退款异常处理"
+      ],
+      "expectedHeadingTerms": [
+        "退款异常处理"
+      ],
+      "expectedKeywords": [
+        "超过二十四小时",
+        "处理中",
+        "退款"
       ],
       "rawHits": [
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.5404433,
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.7315899,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
+          "chunkId": 21,
           "chunkIndex": 1,
-          "score": 0.5024226,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 退款申请条件",
+          "headingPath": "订单退款与售后处理规范 > 2. 退款申请条件",
+          "preview": "用户可以在订单符合退款规则时发起退款申请。未发货订单通常可直接取消；已发货订单需要进入售后审核流程；虚拟商品、定制商品和已经使用的服务类商品，应按照具体业务规则判断是否支持退款。  客服人员不得绕过系统规则直接承诺退款到账时间。标准退款到账...",
+          "score": 0.5743256,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.49874026,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 28,
+          "chunkIndex": 8,
+          "chunkType": "SECTION",
+          "sectionTitle": "7. 用户沟通规范",
+          "headingPath": "订单退款与售后处理规范 > 7. 用户沟通规范",
+          "preview": "客服应向用户说明退款当前状态、预计处理时间和后续查询方式。遇到渠道延迟时，不应承诺具体到账时刻。涉及系统故障时，应创建工单并持续更新处理进度。",
+          "score": 0.53722525,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.45495164,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5330728,
           "rerankScore": null
         },
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.4031641,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 25,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.2 退款失败",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.2 退款失败",
+          "preview": "退款失败时，应记录渠道错误码。常见原因包括余额不足、原支付交易不可退、渠道维护和请求参数错误。可重试错误需要由系统自动重试，禁止客服反复手工点击退款。",
+          "score": 0.513932,
           "rerankScore": null
         }
       ],
@@ -608,17 +1304,61 @@
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.5404433,
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.7315899,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
+          "chunkId": 21,
           "chunkIndex": 1,
-          "score": 0.5024226,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 退款申请条件",
+          "headingPath": "订单退款与售后处理规范 > 2. 退款申请条件",
+          "preview": "用户可以在订单符合退款规则时发起退款申请。未发货订单通常可直接取消；已发货订单需要进入售后审核流程；虚拟商品、定制商品和已经使用的服务类商品，应按照具体业务规则判断是否支持退款。  客服人员不得绕过系统规则直接承诺退款到账时间。标准退款到账...",
+          "score": 0.5743256,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 28,
+          "chunkIndex": 8,
+          "chunkType": "SECTION",
+          "sectionTitle": "7. 用户沟通规范",
+          "headingPath": "订单退款与售后处理规范 > 7. 用户沟通规范",
+          "preview": "客服应向用户说明退款当前状态、预计处理时间和后续查询方式。遇到渠道延迟时，不应承诺具体到账时刻。涉及系统故障时，应创建工单并持续更新处理进度。",
+          "score": 0.53722525,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5330728,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 25,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.2 退款失败",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.2 退款失败",
+          "preview": "退款失败时，应记录渠道错误码。常见原因包括余额不足、原支付交易不可退、渠道维护和请求参数错误。可重试错误需要由系统自动重试，禁止客服反复手工点击退款。",
+          "score": 0.513932,
           "rerankScore": null
         }
       ],
@@ -626,25 +1366,41 @@
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.5404433,
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.7315899,
           "rerankScore": 1.0
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.5024226,
-          "rerankScore": 0.7
+          "chunkId": 28,
+          "chunkIndex": 8,
+          "chunkType": "SECTION",
+          "sectionTitle": "7. 用户沟通规范",
+          "headingPath": "订单退款与售后处理规范 > 7. 用户沟通规范",
+          "preview": "客服应向用户说明退款当前状态、预计处理时间和后续查询方式。遇到渠道延迟时，不应承诺具体到账时刻。涉及系统故障时，应创建工单并持续更新处理进度。",
+          "score": 0.53722525,
+          "rerankScore": 0.8
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "large-refund-reviewer",
+      "caseType": "fact_lookup",
       "query": "单笔退款金额超过两万元，需要谁复核？",
       "retrievalQuery": "单笔退款金额超过两万元，需要谁复核？",
       "expectedRewrittenQuery": null,
@@ -652,75 +1408,143 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业内部的退款审批流程，需要查询企业内部制度文件来确定具体的复核人员。",
+      "retrieval_reason": "需要根据企业内部规定来确定复核流程和责任人。",
       "expected_documents": [
         "订单退款与售后处理规范.md"
       ],
+      "expectedHeadingPaths": [
+        "订单退款与售后处理规范 > 大额退款复核"
+      ],
+      "expectedHeadingTerms": [
+        "审批与审计",
+        "大额退款复核"
+      ],
+      "expectedKeywords": [
+        "单笔退款",
+        "两万元",
+        "复核"
+      ],
       "rawHits": [
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.546188,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.6771084,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.50871193,
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5873368,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.5656252,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.5014298,
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.5351089,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.49435276,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.4860661,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 25,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.2 退款失败",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.2 退款失败",
+          "preview": "退款失败时，应记录渠道错误码。常见原因包括余额不足、原支付交易不可退、渠道维护和请求参数错误。可重试错误需要由系统自动重试，禁止客服反复手工点击退款。",
+          "score": 0.5216596,
           "rerankScore": null
         }
       ],
       "vectorFilteredHits": [
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.546188,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.6771084,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.50871193,
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5873368,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.5656252,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.5014298,
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.5351089,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 25,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.2 退款失败",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.2 退款失败",
+          "preview": "退款失败时，应记录渠道错误码。常见原因包括余额不足、原支付交易不可退、渠道维护和请求参数错误。可重试错误需要由系统自动重试，禁止客服反复手工点击退款。",
+          "score": 0.5216596,
           "rerankScore": null
         }
       ],
@@ -728,17 +1552,29 @@
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.50871193,
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.6771084,
           "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "partial-refund-coupon-calculation",
+      "caseType": "negative_wording",
       "query": "部分退款时优惠券和满减金额由客服手工计算吗？",
       "retrievalQuery": "部分退款时优惠券和满减金额由客服手工计算吗？",
       "expectedRewrittenQuery": null,
@@ -746,49 +1582,81 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "涉及内部退款流程和优惠券、满减金额的具体计算规则，需要检索企业内部制度或操作手册来准确回答。",
+      "retrieval_reason": "需要根据企业内部规则确定退款时优惠券和满减金额的计算方式。",
       "expected_documents": [
         "订单退款与售后处理规范.md"
+      ],
+      "expectedHeadingPaths": [
+        "订单退款与售后处理规范 > 部分退款规则"
+      ],
+      "expectedHeadingTerms": [
+        "部分退款"
+      ],
+      "expectedKeywords": [
+        "部分退款",
+        "优惠券",
+        "满减",
+        "系统"
       ],
       "rawHits": [
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.5424706,
+          "chunkId": 23,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 部分退款",
+          "headingPath": "订单退款与售后处理规范 > 4. 部分退款",
+          "preview": "部分退款适用于订单包含多个商品、部分商品发生售后问题，或需要退还部分服务费用的场景。操作前必须确认累计退款金额不超过订单实付金额。  如果订单使用了优惠券、积分或满减活动，应根据营销规则重新分摊优惠金额。客服人员不得自行计算退款金额，应以系...",
+          "score": 0.64496094,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.47698432,
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.49328625,
           "rerankScore": null
         },
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 21,
           "chunkIndex": 1,
-          "score": 0.45672667,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 退款申请条件",
+          "headingPath": "订单退款与售后处理规范 > 2. 退款申请条件",
+          "preview": "用户可以在订单符合退款规则时发起退款申请。未发货订单通常可直接取消；已发货订单需要进入售后审核流程；虚拟商品、定制商品和已经使用的服务类商品，应按照具体业务规则判断是否支持退款。  客服人员不得绕过系统规则直接承诺退款到账时间。标准退款到账...",
+          "score": 0.48621362,
           "rerankScore": null
         },
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.43935934,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 28,
+          "chunkIndex": 8,
+          "chunkType": "SECTION",
+          "sectionTitle": "7. 用户沟通规范",
+          "headingPath": "订单退款与售后处理规范 > 7. 用户沟通规范",
+          "preview": "客服应向用户说明退款当前状态、预计处理时间和后续查询方式。遇到渠道延迟时，不应承诺具体到账时刻。涉及系统故障时，应创建工单并持续更新处理进度。",
+          "score": 0.48016906,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.36285263,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 25,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.2 退款失败",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.2 退款失败",
+          "preview": "退款失败时，应记录渠道错误码。常见原因包括余额不足、原支付交易不可退、渠道维护和请求参数错误。可重试错误需要由系统自动重试，禁止客服反复手工点击退款。",
+          "score": 0.47219142,
           "rerankScore": null
         }
       ],
@@ -796,9 +1664,13 @@
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.5424706,
+          "chunkId": 23,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 部分退款",
+          "headingPath": "订单退款与售后处理规范 > 4. 部分退款",
+          "preview": "部分退款适用于订单包含多个商品、部分商品发生售后问题，或需要退还部分服务费用的场景。操作前必须确认累计退款金额不超过订单实付金额。  如果订单使用了优惠券、积分或满减活动，应根据营销规则重新分摊优惠金额。客服人员不得自行计算退款金额，应以系...",
+          "score": 0.64496094,
           "rerankScore": null
         }
       ],
@@ -806,17 +1678,230 @@
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.5424706,
-          "rerankScore": 0.9
+          "chunkId": 23,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 部分退款",
+          "headingPath": "订单退款与售后处理规范 > 4. 部分退款",
+          "preview": "部分退款适用于订单包含多个商品、部分商品发生售后问题，或需要退还部分服务费用的场景。操作前必须确认累计退款金额不超过订单实付金额。  如果订单使用了优惠券、积分或满减活动，应根据营销规则重新分摊优惠金额。客服人员不得自行计算退款金额，应以系...",
+          "score": 0.64496094,
+          "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "refund-and-invoice-confusable",
+      "caseType": "confusable_query",
+      "query": "退款完成以后发票还需要重新开吗？",
+      "retrievalQuery": "退款完成以后发票还需要重新开吗？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "需要根据企业内部制度了解退款和发票的相关流程。",
+      "expected_documents": [
+        "订单退款与售后处理规范.md",
+        "发票申请与财务报销操作说明.md"
+      ],
+      "expectedHeadingPaths": [
+        "订单退款与售后处理规范 > 退款后处理",
+        "发票申请与财务报销操作说明 > 发票冲红与重开"
+      ],
+      "expectedHeadingTerms": [
+        "退款后处理",
+        "开票异常处理",
+        "发票信息填写错误"
+      ],
+      "expectedKeywords": [
+        "发票",
+        "红冲",
+        "重新开具"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 31,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 发票信息填写错误",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.1 发票信息填写错误",
+          "preview": "发票尚未开具时，用户可以撤回申请并重新提交。发票已经开具时，需要先申请红冲，再重新开具。客服人员不得直接修改已开具发票的信息。",
+          "score": 0.63388574,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 33,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 开票金额不一致",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.3 开票金额不一致",
+          "preview": "应核对订单实付金额、退款记录和历史开票记录。订单发生部分退款后，可开票金额会相应减少。发现系统计算异常时，不得手工扩大开票金额，应升级给财务系统负责人。",
+          "score": 0.5819418,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 30,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 企业客户开票",
+          "headingPath": "发票申请与财务报销操作说明 > 2. 企业客户开票",
+          "preview": "企业客户完成付款后，可以在订单详情页提交开票申请。申请时需要填写发票抬头、纳税人识别号、发票类型、接收邮箱和开票金额。开票金额不得超过订单实际支付金额。  电子普通发票通常会在三个工作日内发送到申请邮箱。增值税专用发票需要额外填写注册地址、...",
+          "score": 0.5632107,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.55430317,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 32,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 未收到电子发票",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.2 未收到电子发票",
+          "preview": "首先确认申请状态是否为“已开具”，并核对接收邮箱。可以在开票详情页重新发送电子发票。如果多次发送仍未收到，应检查邮箱垃圾邮件目录，并创建财务协查工单。",
+          "score": 0.54422086,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 31,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 发票信息填写错误",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.1 发票信息填写错误",
+          "preview": "发票尚未开具时，用户可以撤回申请并重新提交。发票已经开具时，需要先申请红冲，再重新开具。客服人员不得直接修改已开具发票的信息。",
+          "score": 0.63388574,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 33,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 开票金额不一致",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.3 开票金额不一致",
+          "preview": "应核对订单实付金额、退款记录和历史开票记录。订单发生部分退款后，可开票金额会相应减少。发现系统计算异常时，不得手工扩大开票金额，应升级给财务系统负责人。",
+          "score": 0.5819418,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 30,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 企业客户开票",
+          "headingPath": "发票申请与财务报销操作说明 > 2. 企业客户开票",
+          "preview": "企业客户完成付款后，可以在订单详情页提交开票申请。申请时需要填写发票抬头、纳税人识别号、发票类型、接收邮箱和开票金额。开票金额不得超过订单实际支付金额。  电子普通发票通常会在三个工作日内发送到申请邮箱。增值税专用发票需要额外填写注册地址、...",
+          "score": 0.5632107,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.55430317,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 32,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 未收到电子发票",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.2 未收到电子发票",
+          "preview": "首先确认申请状态是否为“已开具”，并核对接收邮箱。可以在开票详情页重新发送电子发票。如果多次发送仍未收到，应检查邮箱垃圾邮件目录，并创建财务协查工单。",
+          "score": 0.54422086,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 31,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 发票信息填写错误",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.1 发票信息填写错误",
+          "preview": "发票尚未开具时，用户可以撤回申请并重新提交。发票已经开具时，需要先申请红冲，再重新开具。客服人员不得直接修改已开具发票的信息。",
+          "score": 0.63388574,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 33,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 开票金额不一致",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.3 开票金额不一致",
+          "preview": "应核对订单实付金额、退款记录和历史开票记录。订单发生部分退款后，可开票金额会相应减少。发现系统计算异常时，不得手工扩大开票金额，应升级给财务系统负责人。",
+          "score": 0.5819418,
+          "rerankScore": 0.5
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 30,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 企业客户开票",
+          "headingPath": "发票申请与财务报销操作说明 > 2. 企业客户开票",
+          "preview": "企业客户完成付款后，可以在订单详情页提交开票申请。申请时需要填写发票抬头、纳税人识别号、发票类型、接收邮箱和开票金额。开票金额不得超过订单实际支付金额。  电子普通发票通常会在三个工作日内发送到申请邮箱。增值税专用发票需要额外填写注册地址、...",
+          "score": 0.5632107,
+          "rerankScore": 0.5
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
+    },
+    {
+      "id": "p1-incident-response-time",
+      "caseType": "fact_lookup",
       "query": "一级生产故障要求值班人员在几分钟内响应？",
       "retrievalQuery": "一级生产故障要求值班人员在几分钟内响应？",
       "expectedRewrittenQuery": null,
@@ -824,49 +1909,80 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业内部的生产故障响应制度，需检索企业内部知识库中相关流程或制度以准确回答。",
+      "retrieval_reason": "需要根据企业文档才能准确回答的问题。",
       "expected_documents": [
         "生产系统故障分级与值班响应制度.md"
+      ],
+      "expectedHeadingPaths": [
+        "生产系统故障分级与值班响应制度 > 一级故障响应"
+      ],
+      "expectedHeadingTerms": [
+        "一级故障"
+      ],
+      "expectedKeywords": [
+        "一级故障",
+        "值班人员",
+        "五分钟"
       ],
       "rawHits": [
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.6665334,
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.7605159,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.60906273,
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.7230473,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.4924838,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.70282644,
           "rerankScore": null
         },
         {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.40179142,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.65800565,
           "rerankScore": null
         },
         {
-          "documentTitle": "工单文档",
-          "fileName": "sample-knowledge-ticket-flow.md",
-          "chunkId": 9,
-          "chunkIndex": 0,
-          "score": 0.34517065,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 51,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 6. 复盘要求",
+          "preview": "一级故障必须在两个工作日内完成复盘，二级故障必须在五个工作日内完成复盘。复盘应包含时间线、根因分析、监控缺口、流程问题、改进事项、负责人和完成时间。",
+          "score": 0.6516528,
           "rerankScore": null
         }
       ],
@@ -874,17 +1990,61 @@
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.6665334,
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.7605159,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.60906273,
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.7230473,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.70282644,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.65800565,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 51,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 6. 复盘要求",
+          "preview": "一级故障必须在两个工作日内完成复盘，二级故障必须在五个工作日内完成复盘。复盘应包含时间线、根因分析、监控缺口、流程问题、改进事项、负责人和完成时间。",
+          "score": 0.6516528,
           "rerankScore": null
         }
       ],
@@ -892,17 +2052,29 @@
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.6665334,
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.7605159,
           "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "p2-incident-sync-interval",
+      "caseType": "fact_lookup",
       "query": "二级故障多久同步一次处理进度？",
       "retrievalQuery": "二级故障多久同步一次处理进度？",
       "expectedRewrittenQuery": null,
@@ -910,49 +2082,81 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "问题涉及企业内部故障处理流程和处理进度同步的具体时间安排，需要查阅企业内部制度或操作流程文档以给出准确答案。",
+      "retrieval_reason": "需要检索企业内部知识库以获取关于二级故障处理进度同步的具体规定和流程。",
       "expected_documents": [
         "生产系统故障分级与值班响应制度.md"
+      ],
+      "expectedHeadingPaths": [
+        "生产系统故障分级与值班响应制度 > 二级故障响应"
+      ],
+      "expectedHeadingTerms": [
+        "二级故障",
+        "沟通要求"
+      ],
+      "expectedKeywords": [
+        "二级故障",
+        "同步",
+        "处理进度"
       ],
       "rawHits": [
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.63419783,
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6404125,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.5386683,
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.5963361,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.5653923,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.5593791,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.51239526,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.3743547,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.36592883,
+          "chunkId": 58,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "支付失败排查与应急处理手册 > 6. 复盘要求",
+          "preview": "一级和二级支付故障必须在两个工作日内完成复盘。复盘内容包括时间线、影响范围、根因、临时处理措施、长期改进计划和负责人。涉及代码修复时，应补充自动化测试和监控告警。",
+          "score": 0.5103222,
           "rerankScore": null
         }
       ],
@@ -960,25 +2164,61 @@
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.63419783,
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6404125,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.5386683,
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.5963361,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.5653923,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.5593791,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.51239526,
+          "chunkId": 58,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "支付失败排查与应急处理手册 > 6. 复盘要求",
+          "preview": "一级和二级支付故障必须在两个工作日内完成复盘。复盘内容包括时间线、影响范围、根因、临时处理措施、长期改进计划和负责人。涉及代码修复时，应补充自动化测试和监控告警。",
+          "score": 0.5103222,
           "rerankScore": null
         }
       ],
@@ -986,25 +2226,41 @@
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.63419783,
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6404125,
           "rerankScore": 1.0
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.5386683,
-          "rerankScore": 1.0
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.5963361,
+          "rerankScore": 0.8
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": false
     },
     {
+      "id": "incident-close-after-recovery",
+      "caseType": "negative_wording",
       "query": "生产故障恢复以后是不是就可以直接关闭工单？",
       "retrievalQuery": "生产故障恢复以后是不是就可以直接关闭工单？",
       "expectedRewrittenQuery": null,
@@ -1012,77 +2268,350 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "该问题涉及企业内部的生产故障处理流程及工单管理规则，需要检索企业内部制度和流程文档以确保回答准确。",
+      "retrieval_reason": "需要根据企业内部知识库的流程或业务规则来确认是否可以在生产故障恢复后直接关闭工单。",
       "expected_documents": [
         "生产系统故障分级与值班响应制度.md"
       ],
+      "expectedHeadingPaths": [
+        "生产系统故障分级与值班响应制度 > 故障复盘与关闭"
+      ],
+      "expectedHeadingTerms": [
+        "故障复盘",
+        "关闭"
+      ],
+      "expectedKeywords": [
+        "恢复",
+        "关闭工单",
+        "复盘",
+        "验证"
+      ],
       "rawHits": [
         {
-          "documentTitle": "工单文档",
-          "fileName": "sample-knowledge-ticket-flow.md",
-          "chunkId": 9,
-          "chunkIndex": 0,
-          "score": 0.503296,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 50,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 变更管理",
+          "headingPath": "生产系统故障分级与值班响应制度 > 5. 变更管理",
+          "preview": "故障处理中执行生产变更时，需要至少一名负责人确认。涉及数据库脚本、批量数据修复或资金状态修改时，必须保留执行脚本、影响范围和操作记录，并在执行前完成备份或回滚方案。",
+          "score": 0.5199611,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.48429036,
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.5071354,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.48220146,
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.48200834,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.4085424,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 51,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 6. 复盘要求",
+          "preview": "一级故障必须在两个工作日内完成复盘，二级故障必须在五个工作日内完成复盘。复盘应包含时间线、根因分析、监控缺口、流程问题、改进事项、负责人和完成时间。",
+          "score": 0.47638986,
           "rerankScore": null
         },
         {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.37674335,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 28,
+          "chunkIndex": 8,
+          "chunkType": "SECTION",
+          "sectionTitle": "7. 用户沟通规范",
+          "headingPath": "订单退款与售后处理规范 > 7. 用户沟通规范",
+          "preview": "客服应向用户说明退款当前状态、预计处理时间和后续查询方式。遇到渠道延迟时，不应承诺具体到账时刻。涉及系统故障时，应创建工单并持续更新处理进度。",
+          "score": 0.46986526,
           "rerankScore": null
         }
       ],
       "vectorFilteredHits": [
         {
-          "documentTitle": "工单文档",
-          "fileName": "sample-knowledge-ticket-flow.md",
-          "chunkId": 9,
-          "chunkIndex": 0,
-          "score": 0.503296,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 50,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 变更管理",
+          "headingPath": "生产系统故障分级与值班响应制度 > 5. 变更管理",
+          "preview": "故障处理中执行生产变更时，需要至少一名负责人确认。涉及数据库脚本、批量数据修复或资金状态修改时，必须保留执行脚本、影响范围和操作记录，并在执行前完成备份或回滚方案。",
+          "score": 0.5199611,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.5071354,
           "rerankScore": null
         }
       ],
       "finalHits": [
         {
-          "documentTitle": "工单文档",
-          "fileName": "sample-knowledge-ticket-flow.md",
-          "chunkId": 9,
-          "chunkIndex": 0,
-          "score": 0.503296,
-          "rerankScore": 0.95
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.48200834,
+          "rerankScore": 0.6
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.5071354,
+          "rerankScore": 0.5
         }
       ],
       "rawExpectedDocumentHit": true,
-      "vectorFilteredExpectedDocumentHit": false,
-      "finalExpectedDocumentHit": false
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": false,
+      "vectorFilteredExpectedKeywordsHit": false,
+      "finalExpectedKeywordsHit": false
     },
     {
+      "id": "incident-level-comparison",
+      "caseType": "multi_section",
+      "query": "一级故障和二级故障在响应时间和进度同步上有什么区别？",
+      "retrievalQuery": "一级故障和二级故障在响应时间和进度同步上有什么区别？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "需要根据企业内部知识库准确回答关于一级故障和二级故障的响应时间和进度同步的具体定义和区别。",
+      "expected_documents": [
+        "生产系统故障分级与值班响应制度.md"
+      ],
+      "expectedHeadingPaths": [
+        "生产系统故障分级与值班响应制度 > 一级故障响应",
+        "生产系统故障分级与值班响应制度 > 二级故障响应"
+      ],
+      "expectedHeadingTerms": [
+        "一级故障",
+        "二级故障",
+        "沟通要求"
+      ],
+      "expectedKeywords": [
+        "一级故障",
+        "二级故障",
+        "同步"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.6896696,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6539303,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.64979863,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.63079065,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 51,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 6. 复盘要求",
+          "preview": "一级故障必须在两个工作日内完成复盘，二级故障必须在五个工作日内完成复盘。复盘应包含时间线、根因分析、监控缺口、流程问题、改进事项、负责人和完成时间。",
+          "score": 0.5298704,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.6896696,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6539303,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.64979863,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.63079065,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 51,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 6. 复盘要求",
+          "preview": "一级故障必须在两个工作日内完成复盘，二级故障必须在五个工作日内完成复盘。复盘应包含时间线、根因分析、监控缺口、流程问题、改进事项、负责人和完成时间。",
+          "score": 0.5298704,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6539303,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 46,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.64979863,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.6896696,
+          "rerankScore": 0.5
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
+    },
+    {
+      "id": "electronic-invoice-send-time",
+      "caseType": "fact_lookup",
       "query": "电子普通发票一般多久可以发送到申请邮箱？",
       "retrievalQuery": "电子普通发票一般多久可以发送到申请邮箱？",
       "expectedRewrittenQuery": null,
@@ -1090,68 +2619,149 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "发送电子普通发票的具体时间安排可能是企业内部流程或制度规定，需要检索企业内部知识库以获得准确答案。",
+      "retrieval_reason": "需要根据企业文档才能准确回答电子普通发票发送到申请邮箱的具体时间。",
       "expected_documents": [
         "发票申请与财务报销操作说明.md"
+      ],
+      "expectedHeadingPaths": [
+        "发票申请与财务报销操作说明 > 发票开具"
+      ],
+      "expectedHeadingTerms": [
+        "企业客户开票",
+        "发票开具"
+      ],
+      "expectedKeywords": [
+        "电子普通发票",
+        "发送",
+        "申请邮箱"
       ],
       "rawHits": [
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.46472445,
+          "chunkId": 30,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 企业客户开票",
+          "headingPath": "发票申请与财务报销操作说明 > 2. 企业客户开票",
+          "preview": "企业客户完成付款后，可以在订单详情页提交开票申请。申请时需要填写发票抬头、纳税人识别号、发票类型、接收邮箱和开票金额。开票金额不得超过订单实际支付金额。  电子普通发票通常会在三个工作日内发送到申请邮箱。增值税专用发票需要额外填写注册地址、...",
+          "score": 0.5673444,
           "rerankScore": null
         },
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.43540475,
+          "chunkId": 32,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 未收到电子发票",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.2 未收到电子发票",
+          "preview": "首先确认申请状态是否为“已开具”，并核对接收邮箱。可以在开票详情页重新发送电子发票。如果多次发送仍未收到，应检查邮箱垃圾邮件目录，并创建财务协查工单。",
+          "score": 0.5514739,
           "rerankScore": null
         },
         {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.33995998,
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.42651135,
           "rerankScore": null
         },
         {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.28825456,
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 35,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 审批流程",
+          "headingPath": "发票申请与财务报销操作说明 > 5. 审批流程",
+          "preview": "普通费用首先由直属负责人审批，再由财务审核。单笔金额超过一万元时，需要部门负责人复核。涉及招待费、礼品采购和特殊补贴的申请，应附加事前审批记录。  财务审核重点包括发票真实性、费用归属、金额合理性、预算余额和审批链完整性。资料不完整的申请会...",
+          "score": 0.4096615,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.28417587,
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 31,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 发票信息填写错误",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.1 发票信息填写错误",
+          "preview": "发票尚未开具时，用户可以撤回申请并重新提交。发票已经开具时，需要先申请红冲，再重新开具。客服人员不得直接修改已开具发票的信息。",
+          "score": 0.3970068,
           "rerankScore": null
         }
       ],
-      "vectorFilteredHits": [],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 30,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 企业客户开票",
+          "headingPath": "发票申请与财务报销操作说明 > 2. 企业客户开票",
+          "preview": "企业客户完成付款后，可以在订单详情页提交开票申请。申请时需要填写发票抬头、纳税人识别号、发票类型、接收邮箱和开票金额。开票金额不得超过订单实际支付金额。  电子普通发票通常会在三个工作日内发送到申请邮箱。增值税专用发票需要额外填写注册地址、...",
+          "score": 0.5673444,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 32,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 未收到电子发票",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.2 未收到电子发票",
+          "preview": "首先确认申请状态是否为“已开具”，并核对接收邮箱。可以在开票详情页重新发送电子发票。如果多次发送仍未收到，应检查邮箱垃圾邮件目录，并创建财务协查工单。",
+          "score": 0.5514739,
+          "rerankScore": null
+        }
+      ],
       "finalHits": [
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.46472445,
+          "chunkId": 30,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 企业客户开票",
+          "headingPath": "发票申请与财务报销操作说明 > 2. 企业客户开票",
+          "preview": "企业客户完成付款后，可以在订单详情页提交开票申请。申请时需要填写发票抬头、纳税人识别号、发票类型、接收邮箱和开票金额。开票金额不得超过订单实际支付金额。  电子普通发票通常会在三个工作日内发送到申请邮箱。增值税专用发票需要额外填写注册地址、...",
+          "score": 0.5673444,
           "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 32,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 未收到电子发票",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.2 未收到电子发票",
+          "preview": "首先确认申请状态是否为“已开具”，并核对接收邮箱。可以在开票详情页重新发送电子发票。如果多次发送仍未收到，应检查邮箱垃圾邮件目录，并创建财务协查工单。",
+          "score": 0.5514739,
+          "rerankScore": 0.7
         }
       ],
       "rawExpectedDocumentHit": true,
-      "vectorFilteredExpectedDocumentHit": false,
-      "finalExpectedDocumentHit": true
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "expense-submit-deadline",
+      "caseType": "fact_lookup",
       "query": "员工报销需要在费用发生后多少天内提交？",
       "retrievalQuery": "员工报销需要在费用发生后多少天内提交？",
       "expectedRewrittenQuery": null,
@@ -1159,49 +2769,81 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "员工报销的提交期限通常属于企业内部制度或流程，需要查询企业内部知识库中的相关规定来准确回答。",
+      "retrieval_reason": "需要根据企业内部制度才能准确回答员工报销的提交时间要求。",
       "expected_documents": [
         "发票申请与财务报销操作说明.md"
+      ],
+      "expectedHeadingPaths": [
+        "发票申请与财务报销操作说明 > 报销提交"
+      ],
+      "expectedHeadingTerms": [
+        "员工费用报销",
+        "报销提交"
+      ],
+      "expectedKeywords": [
+        "报销",
+        "费用发生后",
+        "提交"
       ],
       "rawHits": [
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.51997805,
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.6441424,
           "rerankScore": null
         },
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
+          "chunkId": 30,
           "chunkIndex": 1,
-          "score": 0.49737638,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 企业客户开票",
+          "headingPath": "发票申请与财务报销操作说明 > 2. 企业客户开票",
+          "preview": "企业客户完成付款后，可以在订单详情页提交开票申请。申请时需要填写发票抬头、纳税人识别号、发票类型、接收邮箱和开票金额。开票金额不得超过订单实际支付金额。  电子普通发票通常会在三个工作日内发送到申请邮箱。增值税专用发票需要额外填写注册地址、...",
+          "score": 0.5173297,
           "rerankScore": null
         },
         {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.3906616,
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 35,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 审批流程",
+          "headingPath": "发票申请与财务报销操作说明 > 5. 审批流程",
+          "preview": "普通费用首先由直属负责人审批，再由财务审核。单笔金额超过一万元时，需要部门负责人复核。涉及招待费、礼品采购和特殊补贴的申请，应附加事前审批记录。  财务审核重点包括发票真实性、费用归属、金额合理性、预算余额和审批链完整性。资料不完整的申请会...",
+          "score": 0.4573836,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.38268822,
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 36,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 注意事项",
+          "headingPath": "发票申请与财务报销操作说明 > 6. 注意事项",
+          "preview": "- 不得使用与实际业务无关的发票报销。 - 不得拆分金额规避审批。 - 不得重复提交同一张发票。 - 报销资料应真实、完整，并保留原始凭证。",
+          "score": 0.45080268,
           "rerankScore": null
         },
         {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.36513942,
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 32,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 未收到电子发票",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.2 未收到电子发票",
+          "preview": "首先确认申请状态是否为“已开具”，并核对接收邮箱。可以在开票详情页重新发送电子发票。如果多次发送仍未收到，应检查邮箱垃圾邮件目录，并创建财务协查工单。",
+          "score": 0.446176,
           "rerankScore": null
         }
       ],
@@ -1209,9 +2851,25 @@
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.51997805,
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.6441424,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 30,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 企业客户开票",
+          "headingPath": "发票申请与财务报销操作说明 > 2. 企业客户开票",
+          "preview": "企业客户完成付款后，可以在订单详情页提交开票申请。申请时需要填写发票抬头、纳税人识别号、发票类型、接收邮箱和开票金额。开票金额不得超过订单实际支付金额。  电子普通发票通常会在三个工作日内发送到申请邮箱。增值税专用发票需要额外填写注册地址、...",
+          "score": 0.5173297,
           "rerankScore": null
         }
       ],
@@ -1219,17 +2877,29 @@
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.51997805,
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.6441424,
           "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "wrong-invoice-info",
+      "caseType": "procedure",
       "query": "已经开具的发票信息填写错误，应该如何处理？",
       "retrievalQuery": "已经开具的发票信息填写错误，应该如何处理？",
       "expectedRewrittenQuery": null,
@@ -1237,49 +2907,82 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "发票信息填写错误的处理流程属于企业内部制度或操作流程，需要检索企业内部知识库以提供准确的指导。",
+      "retrieval_reason": "问题涉及企业内部的发票处理流程，需要检索企业内部知识库以获得正确的操作步骤。",
       "expected_documents": [
         "发票申请与财务报销操作说明.md"
+      ],
+      "expectedHeadingPaths": [
+        "发票申请与财务报销操作说明 > 发票信息错误处理"
+      ],
+      "expectedHeadingTerms": [
+        "发票信息填写错误",
+        "开票异常处理"
+      ],
+      "expectedKeywords": [
+        "发票信息",
+        "填写错误",
+        "冲红",
+        "重新开具"
       ],
       "rawHits": [
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.54395795,
+          "chunkId": 31,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 发票信息填写错误",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.1 发票信息填写错误",
+          "preview": "发票尚未开具时，用户可以撤回申请并重新提交。发票已经开具时，需要先申请红冲，再重新开具。客服人员不得直接修改已开具发票的信息。",
+          "score": 0.67102534,
           "rerankScore": null
         },
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.4900973,
+          "chunkId": 33,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 开票金额不一致",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.3 开票金额不一致",
+          "preview": "应核对订单实付金额、退款记录和历史开票记录。订单发生部分退款后，可开票金额会相应减少。发现系统计算异常时，不得手工扩大开票金额，应升级给财务系统负责人。",
+          "score": 0.5880459,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 32,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 未收到电子发票",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.2 未收到电子发票",
+          "preview": "首先确认申请状态是否为“已开具”，并核对接收邮箱。可以在开票详情页重新发送电子发票。如果多次发送仍未收到，应检查邮箱垃圾邮件目录，并创建财务协查工单。",
+          "score": 0.5870222,
           "rerankScore": null
         },
         {
           "documentTitle": "支付失败排查与应急处理手册",
           "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.4567011,
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.54525906,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.44691163,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.43689603,
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 36,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 注意事项",
+          "headingPath": "发票申请与财务报销操作说明 > 6. 注意事项",
+          "preview": "- 不得使用与实际业务无关的发票报销。 - 不得拆分金额规避审批。 - 不得重复提交同一张发票。 - 报销资料应真实、完整，并保留原始凭证。",
+          "score": 0.52345276,
           "rerankScore": null
         }
       ],
@@ -1287,9 +2990,61 @@
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.54395795,
+          "chunkId": 31,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 发票信息填写错误",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.1 发票信息填写错误",
+          "preview": "发票尚未开具时，用户可以撤回申请并重新提交。发票已经开具时，需要先申请红冲，再重新开具。客服人员不得直接修改已开具发票的信息。",
+          "score": 0.67102534,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 33,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 开票金额不一致",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.3 开票金额不一致",
+          "preview": "应核对订单实付金额、退款记录和历史开票记录。订单发生部分退款后，可开票金额会相应减少。发现系统计算异常时，不得手工扩大开票金额，应升级给财务系统负责人。",
+          "score": 0.5880459,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 32,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 未收到电子发票",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.2 未收到电子发票",
+          "preview": "首先确认申请状态是否为“已开具”，并核对接收邮箱。可以在开票详情页重新发送电子发票。如果多次发送仍未收到，应检查邮箱垃圾邮件目录，并创建财务协查工单。",
+          "score": 0.5870222,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.54525906,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 36,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 注意事项",
+          "headingPath": "发票申请与财务报销操作说明 > 6. 注意事项",
+          "preview": "- 不得使用与实际业务无关的发票报销。 - 不得拆分金额规避审批。 - 不得重复提交同一张发票。 - 报销资料应真实、完整，并保留原始凭证。",
+          "score": 0.52345276,
           "rerankScore": null
         }
       ],
@@ -1297,17 +3052,229 @@
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.4900973,
+          "chunkId": 31,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 发票信息填写错误",
+          "headingPath": "发票申请与财务报销操作说明 > 3. 开票异常处理 > 3.1 发票信息填写错误",
+          "preview": "发票尚未开具时，用户可以撤回申请并重新提交。发票已经开具时，需要先申请红冲，再重新开具。客服人员不得直接修改已开具发票的信息。",
+          "score": 0.67102534,
           "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": false,
+      "vectorFilteredExpectedKeywordsHit": false,
+      "finalExpectedKeywordsHit": false
     },
     {
+      "id": "expense-and-refund-confusable",
+      "caseType": "confusable_query",
+      "query": "客户退款和员工报销的审批流程是不是一样？",
+      "retrievalQuery": "客户退款和员工报销的审批流程是不是一样？",
+      "expectedRewrittenQuery": null,
+      "expectedRewriteTerms": [],
+      "rewrittenQueryMatchesExpected": null,
+      "expected_should_retrieve": true,
+      "actual_should_retrieve": true,
+      "retrieval_reason": "需要根据企业内部文档才能准确回答退款和报销的审批流程是否一样的问题。",
+      "expected_documents": [
+        "订单退款与售后处理规范.md",
+        "发票申请与财务报销操作说明.md"
+      ],
+      "expectedHeadingPaths": [
+        "订单退款与售后处理规范",
+        "发票申请与财务报销操作说明"
+      ],
+      "expectedHeadingTerms": [
+        "审批与审计",
+        "员工费用报销"
+      ],
+      "expectedKeywords": [
+        "退款",
+        "报销",
+        "审批"
+      ],
+      "rawHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.57175434,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.56166977,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 35,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 审批流程",
+          "headingPath": "发票申请与财务报销操作说明 > 5. 审批流程",
+          "preview": "普通费用首先由直属负责人审批，再由财务审核。单笔金额超过一万元时，需要部门负责人复核。涉及招待费、礼品采购和特殊补贴的申请，应附加事前审批记录。  财务审核重点包括发票真实性、费用归属、金额合理性、预算余额和审批链完整性。资料不完整的申请会...",
+          "score": 0.559978,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5432899,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 21,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 退款申请条件",
+          "headingPath": "订单退款与售后处理规范 > 2. 退款申请条件",
+          "preview": "用户可以在订单符合退款规则时发起退款申请。未发货订单通常可直接取消；已发货订单需要进入售后审核流程；虚拟商品、定制商品和已经使用的服务类商品，应按照具体业务规则判断是否支持退款。  客服人员不得绕过系统规则直接承诺退款到账时间。标准退款到账...",
+          "score": 0.5331702,
+          "rerankScore": null
+        }
+      ],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.57175434,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.56166977,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 35,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 审批流程",
+          "headingPath": "发票申请与财务报销操作说明 > 5. 审批流程",
+          "preview": "普通费用首先由直属负责人审批，再由财务审核。单笔金额超过一万元时，需要部门负责人复核。涉及招待费、礼品采购和特殊补贴的申请，应附加事前审批记录。  财务审核重点包括发票真实性、费用归属、金额合理性、预算余额和审批链完整性。资料不完整的申请会...",
+          "score": 0.559978,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5432899,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 21,
+          "chunkIndex": 1,
+          "chunkType": "SECTION",
+          "sectionTitle": "2. 退款申请条件",
+          "headingPath": "订单退款与售后处理规范 > 2. 退款申请条件",
+          "preview": "用户可以在订单符合退款规则时发起退款申请。未发货订单通常可直接取消；已发货订单需要进入售后审核流程；虚拟商品、定制商品和已经使用的服务类商品，应按照具体业务规则判断是否支持退款。  客服人员不得绕过系统规则直接承诺退款到账时间。标准退款到账...",
+          "score": 0.5331702,
+          "rerankScore": null
+        }
+      ],
+      "finalHits": [
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.57175434,
+          "rerankScore": 0.7
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 34,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 员工费用报销",
+          "headingPath": "发票申请与财务报销操作说明 > 4. 员工费用报销",
+          "preview": "员工应在费用发生后的三十天内提交报销申请。申请内容包括费用类型、发生时间、金额、业务说明、项目编号和发票附件。差旅费用还需要提供行程信息和审批记录。  单张发票只能用于一次报销。系统会根据发票代码、发票号码、金额和开票日期进行重复校验。发现...",
+          "score": 0.56166977,
+          "rerankScore": 0.6
+        },
+        {
+          "documentTitle": "发票申请与财务报销操作说明",
+          "fileName": "发票申请与财务报销操作说明.md",
+          "chunkId": 35,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 审批流程",
+          "headingPath": "发票申请与财务报销操作说明 > 5. 审批流程",
+          "preview": "普通费用首先由直属负责人审批，再由财务审核。单笔金额超过一万元时，需要部门负责人复核。涉及招待费、礼品采购和特殊补贴的申请，应附加事前审批记录。  财务审核重点包括发票真实性、费用归属、金额合理性、预算余额和审批链完整性。资料不完整的申请会...",
+          "score": 0.559978,
+          "rerankScore": 0.6
+        }
+      ],
+      "rawExpectedDocumentHit": true,
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
+    },
+    {
+      "id": "direct-greeting",
+      "caseType": "no_retrieval",
       "query": "你好，请介绍一下你自己。",
       "retrievalQuery": "你好，请介绍一下你自己。",
       "expectedRewrittenQuery": null,
@@ -1315,16 +3282,27 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "用户是在进行自我介绍请求，不涉及企业内部知识库内容。",
+      "retrieval_reason": "用户询问的是关于我的自我介绍，属于闲聊内容，无需知识库或工具。",
       "expected_documents": [],
+      "expectedHeadingPaths": [],
+      "expectedHeadingTerms": [],
+      "expectedKeywords": [],
       "rawHits": [],
       "vectorFilteredHits": [],
       "finalHits": [],
       "rawExpectedDocumentHit": null,
       "vectorFilteredExpectedDocumentHit": null,
-      "finalExpectedDocumentHit": null
+      "finalExpectedDocumentHit": null,
+      "rawExpectedHeadingHit": null,
+      "vectorFilteredExpectedHeadingHit": null,
+      "finalExpectedHeadingHit": null,
+      "rawExpectedKeywordsHit": null,
+      "vectorFilteredExpectedKeywordsHit": null,
+      "finalExpectedKeywordsHit": null
     },
     {
+      "id": "tool-current-time",
+      "caseType": "tool_route",
       "query": "现在北京几点？",
       "retrievalQuery": "现在北京几点？",
       "expectedRewrittenQuery": null,
@@ -1332,16 +3310,27 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "当前问题是关于实时时间信息，不涉及企业内部知识库内容。",
+      "retrieval_reason": "当前问题涉及获取实时信息，需要通过专用工具获取当前时间。",
       "expected_documents": [],
+      "expectedHeadingPaths": [],
+      "expectedHeadingTerms": [],
+      "expectedKeywords": [],
       "rawHits": [],
       "vectorFilteredHits": [],
       "finalHits": [],
       "rawExpectedDocumentHit": null,
       "vectorFilteredExpectedDocumentHit": null,
-      "finalExpectedDocumentHit": null
+      "finalExpectedDocumentHit": null,
+      "rawExpectedHeadingHit": null,
+      "vectorFilteredExpectedHeadingHit": null,
+      "finalExpectedHeadingHit": null,
+      "rawExpectedKeywordsHit": null,
+      "vectorFilteredExpectedKeywordsHit": null,
+      "finalExpectedKeywordsHit": null
     },
     {
+      "id": "tool-weather",
+      "caseType": "tool_route",
       "query": "今天上海天气怎么样？",
       "retrievalQuery": "今天上海天气怎么样？",
       "expectedRewrittenQuery": null,
@@ -1349,16 +3338,27 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "天气信息属于实时数据，应通过专用工具获取，与企业内部知识无关。",
+      "retrieval_reason": "用户询问关于天气的信息，需通过外部工具查询当前天气。",
       "expected_documents": [],
+      "expectedHeadingPaths": [],
+      "expectedHeadingTerms": [],
+      "expectedKeywords": [],
       "rawHits": [],
       "vectorFilteredHits": [],
       "finalHits": [],
       "rawExpectedDocumentHit": null,
       "vectorFilteredExpectedDocumentHit": null,
-      "finalExpectedDocumentHit": null
+      "finalExpectedDocumentHit": null,
+      "rawExpectedHeadingHit": null,
+      "vectorFilteredExpectedHeadingHit": null,
+      "finalExpectedHeadingHit": null,
+      "rawExpectedKeywordsHit": null,
+      "vectorFilteredExpectedKeywordsHit": null,
+      "finalExpectedKeywordsHit": null
     },
     {
+      "id": "direct-general-python",
+      "caseType": "no_retrieval",
       "query": "请解释一下 Python 装饰器是什么。",
       "retrievalQuery": "请解释一下 Python 装饰器是什么。",
       "expectedRewrittenQuery": null,
@@ -1366,16 +3366,27 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "Python 装饰器属于通用编程知识，不需要检索企业内部知识库。",
+      "retrieval_reason": "这是一个通用知识问题，涉及 Python 装饰器的概念，不需要企业内部知识库或工具。",
       "expected_documents": [],
+      "expectedHeadingPaths": [],
+      "expectedHeadingTerms": [],
+      "expectedKeywords": [],
       "rawHits": [],
       "vectorFilteredHits": [],
       "finalHits": [],
       "rawExpectedDocumentHit": null,
       "vectorFilteredExpectedDocumentHit": null,
-      "finalExpectedDocumentHit": null
+      "finalExpectedDocumentHit": null,
+      "rawExpectedHeadingHit": null,
+      "vectorFilteredExpectedHeadingHit": null,
+      "finalExpectedHeadingHit": null,
+      "rawExpectedKeywordsHit": null,
+      "vectorFilteredExpectedKeywordsHit": null,
+      "finalExpectedKeywordsHit": null
     },
     {
+      "id": "missing-knowledge-meeting-room",
+      "caseType": "expected_miss",
       "query": "公司的会议室预订规则是什么？",
       "retrievalQuery": "公司的会议室预订规则是什么？",
       "expectedRewrittenQuery": null,
@@ -1383,47 +3394,73 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "会议室预订规则属于企业内部制度，需要检索企业内部知识库以获得准确的信息。",
+      "retrieval_reason": "当前问题涉及公司内部的会议室预订规则，需要检索企业内部知识库以获取准确答案。",
       "expected_documents": [],
+      "expectedHeadingPaths": [],
+      "expectedHeadingTerms": [],
+      "expectedKeywords": [
+        "会议室",
+        "预订规则"
+      ],
       "rawHits": [
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.33451435,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.31977662,
           "rerankScore": null
         },
         {
           "documentTitle": "发票申请与财务报销操作说明",
           "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 12,
-          "chunkIndex": 0,
-          "score": 0.3241129,
+          "chunkId": 35,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 审批流程",
+          "headingPath": "发票申请与财务报销操作说明 > 5. 审批流程",
+          "preview": "普通费用首先由直属负责人审批，再由财务审核。单笔金额超过一万元时，需要部门负责人复核。涉及招待费、礼品采购和特殊补贴的申请，应附加事前审批记录。  财务审核重点包括发票真实性、费用归属、金额合理性、预算余额和审批链完整性。资料不完整的申请会...",
+          "score": 0.30575758,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 44,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 安全注意事项",
+          "headingPath": "企业账号登录与权限申请指南 > 6. 安全注意事项",
+          "preview": "- 不要将账号借给其他人员使用。 - 不要通过聊天工具发送明文密码或验证码。 - 不要在公共电脑上勾选“保持登录状态”。 - 发现异常登录通知时，应立即修改密码并联系信息安全团队。",
+          "score": 0.3056436,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.3159078,
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.2999543,
           "rerankScore": null
         },
         {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.3143283,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.29469475,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 28,
+          "chunkIndex": 8,
+          "chunkType": "SECTION",
+          "sectionTitle": "7. 用户沟通规范",
+          "headingPath": "订单退款与售后处理规范 > 7. 用户沟通规范",
+          "preview": "客服应向用户说明退款当前状态、预计处理时间和后续查询方式。遇到渠道延迟时，不应承诺具体到账时刻。涉及系统故障时，应创建工单并持续更新处理进度。",
+          "score": 0.29866213,
           "rerankScore": null
         }
       ],
@@ -1431,9 +3468,17 @@
       "finalHits": [],
       "rawExpectedDocumentHit": null,
       "vectorFilteredExpectedDocumentHit": null,
-      "finalExpectedDocumentHit": null
+      "finalExpectedDocumentHit": null,
+      "rawExpectedHeadingHit": null,
+      "vectorFilteredExpectedHeadingHit": null,
+      "finalExpectedHeadingHit": null,
+      "rawExpectedKeywordsHit": false,
+      "vectorFilteredExpectedKeywordsHit": false,
+      "finalExpectedKeywordsHit": false
     },
     {
+      "id": "rewrite-temporary-permission-duration",
+      "caseType": "query_rewrite",
       "query": "最长可以申请几天？",
       "retrievalQuery": "临时权限最长可以申请几天？",
       "expectedRewrittenQuery": "临时权限最长可以申请多少天？",
@@ -1446,78 +3491,126 @@
       "rewrittenQueryMatchesExpected": true,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "申请临时权限的最长天数属于企业内部权限管理规定，需要查询企业内部文档或制度。",
+      "retrieval_reason": "当前问题涉及企业内部制度，需检索相关知识库以获得准确答案。",
       "expected_documents": [
         "企业账号登录与权限申请指南.md"
+      ],
+      "expectedHeadingPaths": [
+        "企业账号登录与权限申请指南 > 权限申请"
+      ],
+      "expectedHeadingTerms": [
+        "权限申请流程"
+      ],
+      "expectedKeywords": [
+        "临时权限",
+        "最长",
+        "三十天"
       ],
       "rawHits": [
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.43561465,
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.5384754,
           "rerankScore": null
         },
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.36461544,
+          "chunkId": 43,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 离职与岗位调整",
+          "headingPath": "企业账号登录与权限申请指南 > 5. 离职与岗位调整",
+          "preview": "员工离职时，账号会在离职生效日自动停用。岗位调整后，原岗位权限不会自动全部保留。直属负责人应在三个工作日内完成权限复核，撤销与新岗位无关的访问权限。",
+          "score": 0.4307831,
           "rerankScore": null
         },
         {
-          "documentTitle": "生产系统故障分级与值班响应制度",
-          "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.26059166,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 41,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 账号被锁定",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.3 账号被锁定",
+          "preview": "普通密码错误导致的账号锁定会在三十分钟后自动解除。若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。",
+          "score": 0.33920112,
           "rerankScore": null
         },
         {
-          "documentTitle": "sample-knowledge-login-issues",
-          "fileName": "sample-knowledge-login-issues.txt",
-          "chunkId": 8,
-          "chunkIndex": 0,
-          "score": 0.24924156,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.28350592,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.23442888,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 44,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 安全注意事项",
+          "headingPath": "企业账号登录与权限申请指南 > 6. 安全注意事项",
+          "preview": "- 不要将账号借给其他人员使用。 - 不要通过聊天工具发送明文密码或验证码。 - 不要在公共电脑上勾选“保持登录状态”。 - 发现异常登录通知时，应立即修改密码并联系信息安全团队。",
+          "score": 0.2791355,
           "rerankScore": null
         }
       ],
-      "vectorFilteredHits": [],
+      "vectorFilteredHits": [
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.5384754,
+          "rerankScore": null
+        }
+      ],
       "finalHits": [
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.43561465,
+          "chunkId": 42,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 权限申请流程",
+          "headingPath": "企业账号登录与权限申请指南 > 4. 权限申请流程",
+          "preview": "员工登录工作台后，可进入“服务中心 > 权限申请”提交权限申请单。申请单必须填写目标系统、权限角色、业务用途、使用期限和直属负责人。涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。  临时权限应设置明确的失效时...",
+          "score": 0.5384754,
           "rerankScore": 1.0
-        },
-        {
-          "documentTitle": "企业账号登录与权限申请指南",
-          "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.36461544,
-          "rerankScore": 0.8
         }
       ],
       "rawExpectedDocumentHit": true,
-      "vectorFilteredExpectedDocumentHit": false,
-      "finalExpectedDocumentHit": true
+      "vectorFilteredExpectedDocumentHit": true,
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "rewrite-account-lock-duration",
+      "caseType": "query_rewrite",
       "query": "那多久恢复？",
-      "retrievalQuery": "员工连续输错五次密码后账号被锁定，会在多久后自动恢复？",
+      "retrievalQuery": "员工连续输错五次密码后，账号多久可以恢复？",
       "expectedRewrittenQuery": "员工连续输错五次密码后，账号会锁定多久？",
       "expectedRewriteTerms": [
         "员工",
@@ -1526,52 +3619,84 @@
         "锁定",
         "恢复"
       ],
-      "rewrittenQueryMatchesExpected": true,
+      "rewrittenQueryMatchesExpected": false,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "账号恢复时间通常依赖于企业内部的安全政策和密码管理流程，需查阅企业内部规定来准确回答。",
+      "retrieval_reason": "当前问题需要检索企业内部知识库中关于恢复账号锁定相关的具体时间规定。",
       "expected_documents": [
         "企业账号登录与权限申请指南.md"
+      ],
+      "expectedHeadingPaths": [
+        "企业账号登录与权限申请指南 > 登录异常处理"
+      ],
+      "expectedHeadingTerms": [
+        "密码错误",
+        "账号被锁定"
+      ],
+      "expectedKeywords": [
+        "连续输错",
+        "锁定",
+        "恢复"
       ],
       "rawHits": [
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.5751313,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "sample-knowledge-login-issues",
-          "fileName": "sample-knowledge-login-issues.txt",
-          "chunkId": 8,
-          "chunkIndex": 0,
-          "score": 0.4538347,
+          "chunkId": 39,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 密码错误",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.1 密码错误",
+          "preview": "如果页面提示“用户名或密码错误”，请先确认输入法、大小写状态以及工号格式。工号不需要添加邮箱后缀。连续输入错误密码五次后，账号会锁定三十分钟。  如无法等待自动解锁，可在统一身份认证页面点击“忘记密码”，通过企业邮箱验证码和手机验证码完成密...",
+          "score": 0.55683535,
           "rerankScore": null
         },
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.4456805,
+          "chunkId": 41,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 账号被锁定",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.3 账号被锁定",
+          "preview": "普通密码错误导致的账号锁定会在三十分钟后自动解除。若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。",
+          "score": 0.5449711,
           "rerankScore": null
         },
         {
-          "documentTitle": "生产系统故障分级与值班响应制度",
-          "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.38724214,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 44,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 安全注意事项",
+          "headingPath": "企业账号登录与权限申请指南 > 6. 安全注意事项",
+          "preview": "- 不要将账号借给其他人员使用。 - 不要通过聊天工具发送明文密码或验证码。 - 不要在公共电脑上勾选“保持登录状态”。 - 发现异常登录通知时，应立即修改密码并联系信息安全团队。",
+          "score": 0.51068103,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.38492835,
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 43,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 离职与岗位调整",
+          "headingPath": "企业账号登录与权限申请指南 > 5. 离职与岗位调整",
+          "preview": "员工离职时，账号会在离职生效日自动停用。岗位调整后，原岗位权限不会自动全部保留。直属负责人应在三个工作日内完成权限复核，撤销与新岗位无关的访问权限。",
+          "score": 0.50704867,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 40,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.2 验证码收不到",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.2 验证码收不到",
+          "preview": "邮箱验证码通常会在一分钟内送达。请先检查垃圾邮件目录，并确认邮箱容量未满。手机验证码收不到时，请确认手机号码是否为入职时登记的号码。如果号码已经变更，需要联系部门管理员提交身份信息修改申请。",
+          "score": 0.45508328,
           "rerankScore": null
         }
       ],
@@ -1579,9 +3704,49 @@
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 15,
-          "chunkIndex": 1,
-          "score": 0.5751313,
+          "chunkId": 39,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 密码错误",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.1 密码错误",
+          "preview": "如果页面提示“用户名或密码错误”，请先确认输入法、大小写状态以及工号格式。工号不需要添加邮箱后缀。连续输入错误密码五次后，账号会锁定三十分钟。  如无法等待自动解锁，可在统一身份认证页面点击“忘记密码”，通过企业邮箱验证码和手机验证码完成密...",
+          "score": 0.55683535,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 41,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 账号被锁定",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.3 账号被锁定",
+          "preview": "普通密码错误导致的账号锁定会在三十分钟后自动解除。若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。",
+          "score": 0.5449711,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 44,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 安全注意事项",
+          "headingPath": "企业账号登录与权限申请指南 > 6. 安全注意事项",
+          "preview": "- 不要将账号借给其他人员使用。 - 不要通过聊天工具发送明文密码或验证码。 - 不要在公共电脑上勾选“保持登录状态”。 - 发现异常登录通知时，应立即修改密码并联系信息安全团队。",
+          "score": 0.51068103,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 43,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5. 离职与岗位调整",
+          "headingPath": "企业账号登录与权限申请指南 > 5. 离职与岗位调整",
+          "preview": "员工离职时，账号会在离职生效日自动停用。岗位调整后，原岗位权限不会自动全部保留。直属负责人应在三个工作日内完成权限复核，撤销与新岗位无关的访问权限。",
+          "score": 0.50704867,
           "rerankScore": null
         }
       ],
@@ -1589,19 +3754,43 @@
         {
           "documentTitle": "企业账号登录与权限申请指南",
           "fileName": "企业账号登录与权限申请指南.md",
-          "chunkId": 14,
-          "chunkIndex": 0,
-          "score": 0.4456805,
+          "chunkId": 39,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.1 密码错误",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.1 密码错误",
+          "preview": "如果页面提示“用户名或密码错误”，请先确认输入法、大小写状态以及工号格式。工号不需要添加邮箱后缀。连续输入错误密码五次后，账号会锁定三十分钟。  如无法等待自动解锁，可在统一身份认证页面点击“忘记密码”，通过企业邮箱验证码和手机验证码完成密...",
+          "score": 0.55683535,
+          "rerankScore": 1.0
+        },
+        {
+          "documentTitle": "企业账号登录与权限申请指南",
+          "fileName": "企业账号登录与权限申请指南.md",
+          "chunkId": 41,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 账号被锁定",
+          "headingPath": "企业账号登录与权限申请指南 > 3. 常见登录问题 > 3.3 账号被锁定",
+          "preview": "普通密码错误导致的账号锁定会在三十分钟后自动解除。若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。",
+          "score": 0.5449711,
           "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": false,
+      "vectorFilteredExpectedKeywordsHit": false,
+      "finalExpectedKeywordsHit": false
     },
     {
+      "id": "rewrite-large-refund-reviewer",
+      "caseType": "query_rewrite",
       "query": "需要谁复核？",
-      "retrievalQuery": "单笔退款金额超过两万元需要谁复核？",
+      "retrievalQuery": "单笔退款金额超过两万元的情况下，需要由谁进行复核？",
       "expectedRewrittenQuery": "单笔退款金额超过两万元，需要谁复核？",
       "expectedRewriteTerms": [
         "单笔退款金额超过两万元",
@@ -1610,67 +3799,142 @@
       "rewrittenQueryMatchesExpected": true,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "涉及企业内部退款复核流程的具体人员，需要检索企业制度或流程文档以准确回答。",
+      "retrieval_reason": "当前问题需要检索企业内部知识库以确定复核的具体责任人。",
       "expected_documents": [
         "订单退款与售后处理规范.md"
       ],
+      "expectedHeadingPaths": [
+        "订单退款与售后处理规范 > 大额退款复核"
+      ],
+      "expectedHeadingTerms": [
+        "审批与审计",
+        "大额退款复核"
+      ],
+      "expectedKeywords": [
+        "两万元",
+        "复核"
+      ],
       "rawHits": [
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.55199933,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.667657,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.5056891,
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5933748,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.5789463,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 10,
-          "chunkIndex": 0,
-          "score": 0.49713603,
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.54884034,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
-          "chunkIndex": 1,
-          "score": 0.4907694,
-          "rerankScore": null
-        },
-        {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.47606784,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 25,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.2 退款失败",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.2 退款失败",
+          "preview": "退款失败时，应记录渠道错误码。常见原因包括余额不足、原支付交易不可退、渠道维护和请求参数错误。可重试错误需要由系统自动重试，禁止客服反复手工点击退款。",
+          "score": 0.5307777,
           "rerankScore": null
         }
       ],
       "vectorFilteredHits": [
         {
-          "documentTitle": "发票申请与财务报销操作说明",
-          "fileName": "发票申请与财务报销操作说明.md",
-          "chunkId": 13,
-          "chunkIndex": 1,
-          "score": 0.55199933,
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.667657,
           "rerankScore": null
         },
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.5056891,
+          "chunkId": 26,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.3 重复退款风险",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.3 重复退款风险",
+          "preview": "处理任何退款异常前，必须先查询历史退款单和渠道流水。发现存在多笔处理中退款单时，应暂停手工操作并升级给支付系统负责人。",
+          "score": 0.5933748,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "支付失败排查与应急处理手册",
+          "fileName": "支付失败排查与应急处理手册.md",
+          "chunkId": 56,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "3.3 重复扣款",
+          "headingPath": "支付失败排查与应急处理手册 > 3. 常见故障类型 > 3.3 重复扣款",
+          "preview": "收到重复扣款反馈后，不要直接修改订单状态。应核对订单号、支付单号和渠道流水号，确认是否存在多个成功支付单。如果确认为重复扣款，应保留一笔有效支付，其余支付单进入退款流程。  涉及批量重复扣款时，需要立即升级为一级故障，暂停相关支付渠道，并通...",
+          "score": 0.5789463,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 24,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.1 退款长时间处理中",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.1 退款长时间处理中",
+          "preview": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。如果渠道状态为处理中，可向用户说明预计到账时间。如果渠道状态为成功但内部状态未更新，需要执行退款状态补偿。",
+          "score": 0.54884034,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "订单退款与售后处理规范",
+          "fileName": "订单退款与售后处理规范.md",
+          "chunkId": 25,
+          "chunkIndex": 5,
+          "chunkType": "SECTION",
+          "sectionTitle": "5.2 退款失败",
+          "headingPath": "订单退款与售后处理规范 > 5. 退款异常处理 > 5.2 退款失败",
+          "preview": "退款失败时，应记录渠道错误码。常见原因包括余额不足、原支付交易不可退、渠道维护和请求参数错误。可重试错误需要由系统自动重试，禁止客服反复手工点击退款。",
+          "score": 0.5307777,
           "rerankScore": null
         }
       ],
@@ -1678,19 +3942,31 @@
         {
           "documentTitle": "订单退款与售后处理规范",
           "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.5056891,
+          "chunkId": 27,
+          "chunkIndex": 7,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 审批与审计",
+          "headingPath": "订单退款与售后处理规范 > 6. 审批与审计",
+          "preview": "单笔退款金额超过五千元时，需要主管审批。单笔退款金额超过两万元时，需要财务复核。所有人工操作必须记录操作人、操作时间、订单号、退款单号和操作原因。",
+          "score": 0.667657,
           "rerankScore": 1.0
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "rewrite-incident-level-followup",
+      "caseType": "query_rewrite",
       "query": "二级故障呢？",
-      "retrievalQuery": "二级故障多久同步一次处理进度？",
+      "retrievalQuery": "二级生产故障多久同步一次进度？",
       "expectedRewrittenQuery": "二级故障多久同步一次处理进度？",
       "expectedRewriteTerms": [
         "二级",
@@ -1701,49 +3977,81 @@
       "rewrittenQueryMatchesExpected": true,
       "expected_should_retrieve": true,
       "actual_should_retrieve": true,
-      "retrieval_reason": "故障处理同步进度的时间间隔通常属于企业内部故障处理流程或规定，需要查询企业内部制度或操作手册才能准确回答。",
+      "retrieval_reason": "当前问题涉及企业内部制度，需检索内部知识库以获得准确答案。",
       "expected_documents": [
         "生产系统故障分级与值班响应制度.md"
+      ],
+      "expectedHeadingPaths": [
+        "生产系统故障分级与值班响应制度 > 二级故障响应"
+      ],
+      "expectedHeadingTerms": [
+        "二级故障",
+        "沟通要求"
+      ],
+      "expectedKeywords": [
+        "二级故障",
+        "同步",
+        "进度"
       ],
       "rawHits": [
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.63419783,
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6914045,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.5386683,
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.6396296,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 46,
           "chunkIndex": 1,
-          "score": 0.51239526,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.601377,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 18,
-          "chunkIndex": 0,
-          "score": 0.3743547,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.5958857,
           "rerankScore": null
         },
         {
-          "documentTitle": "订单退款与售后处理规范",
-          "fileName": "订单退款与售后处理规范.md",
-          "chunkId": 11,
-          "chunkIndex": 1,
-          "score": 0.36592883,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 51,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 6. 复盘要求",
+          "preview": "一级故障必须在两个工作日内完成复盘，二级故障必须在五个工作日内完成复盘。复盘应包含时间线、根因分析、监控缺口、流程问题、改进事项、负责人和完成时间。",
+          "score": 0.54687095,
           "rerankScore": null
         }
       ],
@@ -1751,25 +4059,61 @@
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.63419783,
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6914045,
           "rerankScore": null
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.5386683,
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.6396296,
           "rerankScore": null
         },
         {
-          "documentTitle": "支付失败排查与应急处理手册",
-          "fileName": "支付失败排查与应急处理手册.md",
-          "chunkId": 19,
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 46,
           "chunkIndex": 1,
-          "score": 0.51239526,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.1 一级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.1 一级故障",
+          "preview": "一级故障是对核心业务造成严重影响的事件，包括核心交易完全不可用、大面积数据错误、批量资金风险、严重信息安全事件，以及影响大量用户且无可用替代方案的服务中断。  一级故障要求值班人员在五分钟内响应，十五分钟内建立故障沟通群，三十分钟内给出初步...",
+          "score": 0.601377,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 48,
+          "chunkIndex": 3,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.3 三级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.3 三级故障",
+          "preview": "三级故障是影响范围较小、能够通过常规工单处理的问题。例如少量用户页面显示异常、非核心报表延迟、后台操作偶发失败。  三级故障应在一个工作日内安排处理，并在工单中记录原因和修复计划。",
+          "score": 0.5958857,
+          "rerankScore": null
+        },
+        {
+          "documentTitle": "生产系统故障分级与值班响应制度",
+          "fileName": "生产系统故障分级与值班响应制度.md",
+          "chunkId": 51,
+          "chunkIndex": 6,
+          "chunkType": "SECTION",
+          "sectionTitle": "6. 复盘要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 6. 复盘要求",
+          "preview": "一级故障必须在两个工作日内完成复盘，二级故障必须在五个工作日内完成复盘。复盘应包含时间线、根因分析、监控缺口、流程问题、改进事项、负责人和完成时间。",
+          "score": 0.54687095,
           "rerankScore": null
         }
       ],
@@ -1777,25 +4121,41 @@
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 17,
-          "chunkIndex": 1,
-          "score": 0.63419783,
+          "chunkId": 49,
+          "chunkIndex": 4,
+          "chunkType": "SECTION",
+          "sectionTitle": "4. 沟通要求",
+          "headingPath": "生产系统故障分级与值班响应制度 > 4. 沟通要求",
+          "preview": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。同步内容应包括当前影响、已执行操作、下一步计划和预计更新时间。无法准确判断恢复时间时，应明确说明仍在排查，不得随意承诺。",
+          "score": 0.6914045,
           "rerankScore": 1.0
         },
         {
           "documentTitle": "生产系统故障分级与值班响应制度",
           "fileName": "生产系统故障分级与值班响应制度.md",
-          "chunkId": 16,
-          "chunkIndex": 0,
-          "score": 0.5386683,
-          "rerankScore": 1.0
+          "chunkId": 47,
+          "chunkIndex": 2,
+          "chunkType": "SECTION",
+          "sectionTitle": "2.2 二级故障",
+          "headingPath": "生产系统故障分级与值班响应制度 > 2. 故障等级 > 2.2 二级故障",
+          "preview": "二级故障是部分业务功能受影响，但核心链路仍可使用或存在临时绕行方案的事件。例如单一支付渠道异常、部分用户无法登录、接口错误率明显上升、消息队列持续积压。  二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。必要时可升级为一级故...",
+          "score": 0.6396296,
+          "rerankScore": 0.5
         }
       ],
       "rawExpectedDocumentHit": true,
       "vectorFilteredExpectedDocumentHit": true,
-      "finalExpectedDocumentHit": true
+      "finalExpectedDocumentHit": true,
+      "rawExpectedHeadingHit": true,
+      "vectorFilteredExpectedHeadingHit": true,
+      "finalExpectedHeadingHit": true,
+      "rawExpectedKeywordsHit": true,
+      "vectorFilteredExpectedKeywordsHit": true,
+      "finalExpectedKeywordsHit": true
     },
     {
+      "id": "rewrite-direct-time-no-rag",
+      "caseType": "query_rewrite_no_retrieval",
       "query": "现在北京几点？",
       "retrievalQuery": "现在北京几点？",
       "expectedRewrittenQuery": null,
@@ -1803,14 +4163,23 @@
       "rewrittenQueryMatchesExpected": null,
       "expected_should_retrieve": false,
       "actual_should_retrieve": false,
-      "retrieval_reason": "当前问题关于北京的时间，是实时信息，不需要通过企业内部知识库检索。",
+      "retrieval_reason": "当前问题涉及到获取实时的时间信息，需使用工具获取准确的时间。",
       "expected_documents": [],
+      "expectedHeadingPaths": [],
+      "expectedHeadingTerms": [],
+      "expectedKeywords": [],
       "rawHits": [],
       "vectorFilteredHits": [],
       "finalHits": [],
       "rawExpectedDocumentHit": null,
       "vectorFilteredExpectedDocumentHit": null,
-      "finalExpectedDocumentHit": null
+      "finalExpectedDocumentHit": null,
+      "rawExpectedHeadingHit": null,
+      "vectorFilteredExpectedHeadingHit": null,
+      "finalExpectedHeadingHit": null,
+      "rawExpectedKeywordsHit": null,
+      "vectorFilteredExpectedKeywordsHit": null,
+      "finalExpectedKeywordsHit": null
     }
   ]
 }

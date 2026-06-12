@@ -24,6 +24,13 @@ public class KnowledgeSchemaInitializer implements ApplicationRunner {
         ensureColumn("file_size", documentMapper::addFileSizeColumn);
         ensureColumn("content_text", documentMapper::addContentTextColumn);
         chunkMapper.ensureTable();
+        ensureChunkColumn("chunk_type", chunkMapper::addChunkTypeColumn);
+        ensureChunkColumn("section_title", chunkMapper::addSectionTitleColumn);
+        ensureChunkColumn("heading_path", chunkMapper::addHeadingPathColumn);
+        ensureChunkColumn("start_offset", chunkMapper::addStartOffsetColumn);
+        ensureChunkColumn("end_offset", chunkMapper::addEndOffsetColumn);
+        ensureChunkColumn("prev_chunk_index", chunkMapper::addPrevChunkIndexColumn);
+        ensureChunkColumn("next_chunk_index", chunkMapper::addNextChunkIndexColumn);
         ensureChunkColumn("embedding_status", chunkMapper::addEmbeddingStatusColumn);
         ensureChunkColumn("vector_id", chunkMapper::addVectorIdColumn);
         ensureChunkColumn("indexed_at", chunkMapper::addIndexedAtColumn);

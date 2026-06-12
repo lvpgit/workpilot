@@ -20,6 +20,7 @@ from app.agent.context_window import build_llm_context_window, estimate_messages
 from app.agent.response_builder import (
     build_citations,
     build_fallback_answer,
+    build_retrieval_observations,
     build_steps,
     should_suggest_ticket,
 )
@@ -115,6 +116,30 @@ _WEB_SEARCH_TOPIC_KEYWORDS = [
     "产品",
     "公司",
     "行业",
+]
+_INTERNAL_ACCESS_SUBJECT_KEYWORDS = [
+    "工作台",
+    "账号",
+    "登录",
+    "权限",
+    "认证",
+    "验证码",
+    "密码",
+    "vpn",
+]
+_INTERNAL_ACCESS_POLICY_KEYWORDS = [
+    "公司网络",
+    "网络外",
+    "外访问",
+    "访问",
+    "申请",
+    "锁定",
+    "恢复",
+    "收不到",
+    "负责人",
+    "审批",
+    "先做什么",
+    "怎么办",
 ]
 
 
@@ -270,6 +295,14 @@ def _is_external_web_search_query(message: str) -> bool:
     return has_realtime_signal and has_external_topic
 
 
+def _is_internal_access_policy_query(message: str) -> bool:
+    """判断用户问题是否属于企业账号、登录、VPN、工作台访问或权限制度查询。"""
+    lowered = message.lower()
+    has_internal_subject = any(keyword in lowered for keyword in _INTERNAL_ACCESS_SUBJECT_KEYWORDS)
+    has_policy_signal = any(keyword in lowered for keyword in _INTERNAL_ACCESS_POLICY_KEYWORDS)
+    return has_internal_subject and has_policy_signal
+
+
 def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision | None:
     """对低误伤的高置信场景做确定性信息来源路由，避免常见工具查询误入 RAG。"""
     if _is_ticket_business_query(message):
@@ -283,6 +316,11 @@ def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision 
             route="tool",
             tool_hint="web_search",
             reason="问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具",
+        )
+    if _is_internal_access_policy_query(message):
+        return SourceRouteDecision(
+            route="rag",
+            reason="问题涉及企业账号登录、VPN、工作台访问或权限制度，应检索企业内部知识库",
         )
     return None
 
@@ -857,6 +895,10 @@ def build_response_node(state: AgentState) -> dict:
             retrieval_reason=state.get("retrieval_reason", ""),
             retrieval_query=state.get("retrieval_query", ""),
             retrieval_error=state.get("retrieval_error"),
+            retrieval_observations=build_retrieval_observations(
+                knowledge_context,
+                top_k=config.rag_top_k,
+            ),
             tool_observations=state.get("tool_observations", []),
         ),
     }
@@ -880,6 +922,10 @@ def fallback_node(state: AgentState) -> dict:
             retrieval_reason=state.get("retrieval_reason", ""),
             retrieval_query=state.get("retrieval_query", ""),
             retrieval_error=state.get("retrieval_error"),
+            retrieval_observations=build_retrieval_observations(
+                knowledge_context,
+                top_k=config.rag_top_k,
+            ),
             tool_observations=state.get("tool_observations", []),
         ),
     }

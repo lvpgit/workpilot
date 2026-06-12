@@ -41,6 +41,7 @@ class KnowledgeIndexServiceTest {
     void indexEmbedsPendingChunksAndUpdatesDocumentStatus() {
         KnowledgeChunk first = KnowledgeChunk.builder()
                 .id(1L)
+                .headingPath("支付处理 > 失败排查")
                 .content("支付失败排查")
                 .build();
         KnowledgeChunk second = KnowledgeChunk.builder()
@@ -54,13 +55,15 @@ class KnowledgeIndexServiceTest {
                 .build();
         when(chunkMapper.findPendingByDocumentId(9L)).thenReturn(List.of(first, second));
         when(documentMapper.findById(9L)).thenReturn(document);
-        when(embeddingService.embed("支付失败排查")).thenReturn(List.of(0.1f, 0.2f));
+        when(embeddingService.embed("标题路径：支付处理 > 失败排查\n正文：支付失败排查")).thenReturn(List.of(0.1f, 0.2f));
         when(embeddingService.embed("登录会话排查")).thenReturn(List.of(0.3f, 0.4f));
         when(vectorStoreService.upsertKnowledgeChunk(document, first, List.of(0.1f, 0.2f))).thenReturn("vector-1");
         when(vectorStoreService.upsertKnowledgeChunk(document, second, List.of(0.3f, 0.4f))).thenReturn("vector-2");
 
         service.index(9L);
 
+        verify(embeddingService).embed("标题路径：支付处理 > 失败排查\n正文：支付失败排查");
+        verify(embeddingService).embed("登录会话排查");
         verify(chunkMapper).markIndexed(1L, "vector-1");
         verify(chunkMapper).markIndexed(2L, "vector-2");
         verify(documentMapper).updateStatus(9L, "INDEXED");

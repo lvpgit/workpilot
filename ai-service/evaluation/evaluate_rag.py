@@ -21,9 +21,14 @@ class RagEvaluationCase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
+    id: str | None = None
+    case_type: str | None = Field(default=None, alias="caseType")
     query: str = Field(min_length=1)
     should_retrieve: bool = Field(alias="shouldRetrieve")
     expected_documents: list[str] = Field(default_factory=list, alias="expectedDocuments")
+    expected_heading_paths: list[str] = Field(default_factory=list, alias="expectedHeadingPaths")
+    expected_heading_terms: list[str] = Field(default_factory=list, alias="expectedHeadingTerms")
+    expected_keywords: list[str] = Field(default_factory=list, alias="expectedKeywords")
     history: list["RagEvaluationConversationTurn"] = Field(default_factory=list)
     expected_rewritten_query: str | None = Field(default=None, alias="expectedRewrittenQuery")
     expected_rewrite_terms: list[str] = Field(default_factory=list, alias="expectedRewriteTerms")
@@ -43,6 +48,8 @@ class RagEvaluationResult(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
+    id: str | None = None
+    case_type: str | None = Field(serialization_alias="caseType")
     query: str
     retrieval_query: str = Field(serialization_alias="retrievalQuery")
     expected_rewritten_query: str | None = Field(serialization_alias="expectedRewrittenQuery")
@@ -54,6 +61,9 @@ class RagEvaluationResult(BaseModel):
     actual_should_retrieve: bool
     retrieval_reason: str
     expected_documents: list[str]
+    expected_heading_paths: list[str] = Field(serialization_alias="expectedHeadingPaths")
+    expected_heading_terms: list[str] = Field(serialization_alias="expectedHeadingTerms")
+    expected_keywords: list[str] = Field(serialization_alias="expectedKeywords")
     raw_hits: list[dict[str, Any]] = Field(serialization_alias="rawHits")
     filtered_hits: list[dict[str, Any]] = Field(serialization_alias="vectorFilteredHits")
     final_hits: list[dict[str, Any]] = Field(serialization_alias="finalHits")
@@ -65,6 +75,24 @@ class RagEvaluationResult(BaseModel):
     )
     final_expected_document_hit: bool | None = Field(
         serialization_alias="finalExpectedDocumentHit",
+    )
+    raw_expected_heading_hit: bool | None = Field(
+        serialization_alias="rawExpectedHeadingHit",
+    )
+    filtered_expected_heading_hit: bool | None = Field(
+        serialization_alias="vectorFilteredExpectedHeadingHit",
+    )
+    final_expected_heading_hit: bool | None = Field(
+        serialization_alias="finalExpectedHeadingHit",
+    )
+    raw_expected_keywords_hit: bool | None = Field(
+        serialization_alias="rawExpectedKeywordsHit",
+    )
+    filtered_expected_keywords_hit: bool | None = Field(
+        serialization_alias="vectorFilteredExpectedKeywordsHit",
+    )
+    final_expected_keywords_hit: bool | None = Field(
+        serialization_alias="finalExpectedKeywordsHit",
     )
 
 
@@ -198,6 +226,42 @@ def evaluate_case(
             retrieval_result.final_results,
             case.expected_documents,
         )
+    raw_expected_heading_hit = None
+    filtered_expected_heading_hit = None
+    final_expected_heading_hit = None
+    expected_heading_terms = [
+        *case.expected_heading_paths,
+        *case.expected_heading_terms,
+    ]
+    if expected_heading_terms:
+        raw_expected_heading_hit = matches_expected_heading(
+            retrieval_result.raw_results,
+            expected_heading_terms,
+        )
+        filtered_expected_heading_hit = matches_expected_heading(
+            retrieval_result.filtered_results,
+            expected_heading_terms,
+        )
+        final_expected_heading_hit = matches_expected_heading(
+            retrieval_result.final_results,
+            expected_heading_terms,
+        )
+    raw_expected_keywords_hit = None
+    filtered_expected_keywords_hit = None
+    final_expected_keywords_hit = None
+    if case.expected_keywords:
+        raw_expected_keywords_hit = matches_expected_keywords(
+            retrieval_result.raw_results,
+            case.expected_keywords,
+        )
+        filtered_expected_keywords_hit = matches_expected_keywords(
+            retrieval_result.filtered_results,
+            case.expected_keywords,
+        )
+        final_expected_keywords_hit = matches_expected_keywords(
+            retrieval_result.final_results,
+            case.expected_keywords,
+        )
     rewritten_query_matches_expected = None
     if case.expected_rewritten_query is not None or case.expected_rewrite_terms:
         rewritten_query_matches_expected = matches_expected_rewrite(
@@ -207,6 +271,8 @@ def evaluate_case(
         )
 
     return RagEvaluationResult(
+        id=case.id,
+        case_type=case.case_type,
         query=case.query,
         retrieval_query=retrieval_query,
         expected_rewritten_query=case.expected_rewritten_query,
@@ -216,12 +282,21 @@ def evaluate_case(
         actual_should_retrieve=should_retrieve,
         retrieval_reason=reason,
         expected_documents=case.expected_documents,
+        expected_heading_paths=case.expected_heading_paths,
+        expected_heading_terms=case.expected_heading_terms,
+        expected_keywords=case.expected_keywords,
         raw_hits=raw_hits,
         filtered_hits=filtered_hits,
         final_hits=final_hits,
         raw_expected_document_hit=raw_expected_document_hit,
         filtered_expected_document_hit=filtered_expected_document_hit,
         final_expected_document_hit=final_expected_document_hit,
+        raw_expected_heading_hit=raw_expected_heading_hit,
+        filtered_expected_heading_hit=filtered_expected_heading_hit,
+        final_expected_heading_hit=final_expected_heading_hit,
+        raw_expected_keywords_hit=raw_expected_keywords_hit,
+        filtered_expected_keywords_hit=filtered_expected_keywords_hit,
+        final_expected_keywords_hit=final_expected_keywords_hit,
     )
 
 
@@ -256,9 +331,25 @@ def build_hit_detail(context: KnowledgeContextItem) -> dict[str, Any]:
         "fileName": context.file_name,
         "chunkId": context.chunk_id,
         "chunkIndex": context.chunk_index,
+        "chunkType": context.chunk_type,
+        "sectionTitle": context.section_title,
+        "headingPath": context.heading_path,
+        "preview": build_preview(context.content),
         "score": context.score,
         "rerankScore": context.rerank_score,
     }
+
+
+def build_preview(content: str, max_chars: int = 120) -> str:
+    """
+    功能描述：构造评估结果中展示的知识片段预览。
+    参数描述：content 为片段正文，max_chars 为最大字符数。
+    返回值描述：返回去除换行后的短预览。
+    """
+    preview = content.strip().replace("\n", " ")
+    if len(preview) > max_chars:
+        return preview[:max_chars] + "..."
+    return preview
 
 
 def matches_expected_document(
@@ -284,6 +375,95 @@ def matches_expected_document(
         if candidate_names & normalized_expected_documents:
             return True
     return False
+
+
+def matches_expected_heading(
+    contexts: list[KnowledgeContextItem],
+    expected_headings: list[str],
+) -> bool:
+    """
+    功能描述：判断检索结果是否命中任一期望章节路径。
+    参数描述：contexts 为检索结果，expected_headings 为允许命中的章节路径、章节标题或章节关键词。
+    返回值描述：命中任一期望章节路径时返回 True，否则返回 False。
+    """
+    normalized_expected_headings = [
+        term
+        for heading in expected_headings
+        for term in build_heading_match_terms(heading)
+    ]
+    if not normalized_expected_headings:
+        return False
+
+    for context in contexts:
+        candidate_text = normalize_match_text(" ".join([
+            context.heading_path or "",
+            context.section_title or "",
+        ]))
+        if any(
+            expected in candidate_text or candidate_text in expected
+            for expected in normalized_expected_headings
+            if candidate_text
+        ):
+            return True
+    return False
+
+
+def build_heading_match_terms(heading: str) -> list[str]:
+    """
+    功能描述：从期望章节路径中提取可用于宽松匹配的章节词。
+    参数描述：heading 为完整章节路径、章节标题或章节关键词。
+    返回值描述：返回归一化后的匹配词列表。
+    """
+    terms = [normalize_match_text(heading)]
+    terms.extend(
+        normalize_match_text(part)
+        for part in re.split(r">\s*", heading)
+        if part.strip()
+    )
+    return [
+        term
+        for term in dict.fromkeys(terms)
+        if term
+    ]
+
+
+def matches_expected_keywords(
+    contexts: list[KnowledgeContextItem],
+    expected_keywords: list[str],
+) -> bool:
+    """
+    功能描述：判断检索结果正文和元数据是否覆盖所有期望关键词。
+    参数描述：contexts 为检索结果，expected_keywords 为应被召回证据覆盖的关键词。
+    返回值描述：所有关键词都出现时返回 True，否则返回 False。
+    """
+    normalized_keywords = [
+        normalize_match_text(keyword)
+        for keyword in expected_keywords
+        if keyword.strip()
+    ]
+    if not normalized_keywords:
+        return False
+
+    evidence_text = normalize_match_text(" ".join(
+        " ".join([
+            context.document_title or "",
+            context.file_name or "",
+            context.heading_path or "",
+            context.section_title or "",
+            context.content or "",
+        ])
+        for context in contexts
+    ))
+    return all(keyword in evidence_text for keyword in normalized_keywords)
+
+
+def normalize_match_text(text: str) -> str:
+    """
+    功能描述：归一化评估匹配文本，降低大小写、空白和常见符号差异影响。
+    参数描述：text 为待匹配文本。
+    返回值描述：返回用于包含关系判断的文本。
+    """
+    return re.sub(r"[\s，。、“”‘’；：:;,.!?？！（）()<>《》/\\_-]+", "", text).lower()
 
 
 def summarize_results(results: list[RagEvaluationResult]) -> dict[str, Any]:
@@ -313,6 +493,40 @@ def summarize_results(results: list[RagEvaluationResult]) -> dict[str, Any]:
     final_document_hit_cases = sum(
         result.final_expected_document_hit is True
         for result in document_cases
+    )
+    heading_cases = [
+        result
+        for result in results
+        if result.expected_heading_paths or result.expected_heading_terms
+    ]
+    raw_heading_hit_cases = sum(
+        result.raw_expected_heading_hit is True
+        for result in heading_cases
+    )
+    filtered_heading_hit_cases = sum(
+        result.filtered_expected_heading_hit is True
+        for result in heading_cases
+    )
+    final_heading_hit_cases = sum(
+        result.final_expected_heading_hit is True
+        for result in heading_cases
+    )
+    keyword_cases = [
+        result
+        for result in results
+        if result.expected_keywords
+    ]
+    raw_keyword_hit_cases = sum(
+        result.raw_expected_keywords_hit is True
+        for result in keyword_cases
+    )
+    filtered_keyword_hit_cases = sum(
+        result.filtered_expected_keywords_hit is True
+        for result in keyword_cases
+    )
+    final_keyword_hit_cases = sum(
+        result.final_expected_keywords_hit is True
+        for result in keyword_cases
     )
     false_retrieval_cases = sum(
         not result.expected_should_retrieve and result.actual_should_retrieve
@@ -358,6 +572,20 @@ def summarize_results(results: list[RagEvaluationResult]) -> dict[str, Any]:
         "filteredExpectedDocumentHitRate": calculate_rate(filtered_document_hit_cases, len(document_cases)),
         "finalExpectedDocumentHitCases": final_document_hit_cases,
         "finalExpectedDocumentHitRate": calculate_rate(final_document_hit_cases, len(document_cases)),
+        "expectedHeadingCases": len(heading_cases),
+        "rawExpectedHeadingHitCases": raw_heading_hit_cases,
+        "rawExpectedHeadingHitRate": calculate_rate(raw_heading_hit_cases, len(heading_cases)),
+        "filteredExpectedHeadingHitCases": filtered_heading_hit_cases,
+        "filteredExpectedHeadingHitRate": calculate_rate(filtered_heading_hit_cases, len(heading_cases)),
+        "finalExpectedHeadingHitCases": final_heading_hit_cases,
+        "finalExpectedHeadingHitRate": calculate_rate(final_heading_hit_cases, len(heading_cases)),
+        "expectedKeywordCases": len(keyword_cases),
+        "rawExpectedKeywordsHitCases": raw_keyword_hit_cases,
+        "rawExpectedKeywordsHitRate": calculate_rate(raw_keyword_hit_cases, len(keyword_cases)),
+        "filteredExpectedKeywordsHitCases": filtered_keyword_hit_cases,
+        "filteredExpectedKeywordsHitRate": calculate_rate(filtered_keyword_hit_cases, len(keyword_cases)),
+        "finalExpectedKeywordsHitCases": final_keyword_hit_cases,
+        "finalExpectedKeywordsHitRate": calculate_rate(final_keyword_hit_cases, len(keyword_cases)),
         "falseRetrievalCases": false_retrieval_cases,
         "retrievedButNoResultCases": retrieved_but_no_result_cases,
         "retrievedButNoRawResultCases": retrieved_but_no_raw_result_cases,
@@ -376,6 +604,7 @@ def summarize_results(results: list[RagEvaluationResult]) -> dict[str, Any]:
             query_rewrite_correct_cases,
             len(query_rewrite_cases),
         ),
+        "caseTypeCounts": build_case_type_counts(results),
     }
 
 
@@ -388,6 +617,19 @@ def calculate_rate(numerator: int, denominator: int) -> float:
     if denominator == 0:
         return 0.0
     return round(numerator / denominator, 4)
+
+
+def build_case_type_counts(results: list[RagEvaluationResult]) -> dict[str, int]:
+    """
+    功能描述：按 caseType 汇总评估用例数量。
+    参数描述：results 为逐条评估结果列表。
+    返回值描述：返回 caseType 到数量的映射。
+    """
+    counts: dict[str, int] = {}
+    for result in results:
+        case_type = result.case_type or "unknown"
+        counts[case_type] = counts.get(case_type, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def evaluate_cases(

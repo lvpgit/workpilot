@@ -1,105 +1,271 @@
 [
   {
+    "id": "account-lock-duration",
+    "caseType": "fact_lookup",
     "query": "员工连续输错五次密码后，账号会锁定多久？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"],
+    "expectedHeadingPaths": ["企业账号登录与权限申请指南 > 登录异常处理"],
+    "expectedHeadingTerms": ["密码错误", "账号被锁定"],
+    "expectedKeywords": ["连续输入错误密码五次", "锁定", "三十分钟"]
   },
   {
+    "id": "temporary-permission-duration",
+    "caseType": "fact_lookup",
     "query": "临时权限最长可以申请多少天？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"],
+    "expectedHeadingPaths": ["企业账号登录与权限申请指南 > 权限申请"],
+    "expectedHeadingTerms": ["权限申请流程"],
+    "expectedKeywords": ["临时权限", "最长", "三十天"]
   },
   {
+    "id": "external-network-access",
+    "caseType": "procedure",
     "query": "在公司网络外访问工作台需要先做什么？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"],
+    "expectedHeadingPaths": ["企业账号登录与权限申请指南 > 登录准备"],
+    "expectedHeadingTerms": ["登录准备"],
+    "expectedKeywords": ["公司网络外", "VPN", "访问工作台"]
   },
   {
+    "id": "permission-approval-owner",
+    "caseType": "section_title_semantic",
+    "query": "申请权限时哪些情况需要系统负责人审批？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"],
+    "expectedHeadingPaths": ["企业账号登录与权限申请指南 > 权限申请"],
+    "expectedHeadingTerms": ["权限申请流程"],
+    "expectedKeywords": ["权限申请", "系统负责人", "审批"]
+  },
+  {
+    "id": "paid-order-unpaid-status",
+    "caseType": "procedure",
     "query": "用户已经扣款，但是订单状态仍然是未支付，应该怎么排查？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["支付失败排查与应急处理手册.md"]
+    "expectedDocuments": ["支付失败排查与应急处理手册.md"],
+    "expectedHeadingPaths": ["支付失败排查与应急处理手册 > 订单已扣款但未支付"],
+    "expectedHeadingTerms": ["用户已扣款但订单仍未支付"],
+    "expectedKeywords": ["已扣款", "未支付", "支付网关", "回调", "订单状态"]
   },
   {
+    "id": "payment-failure-escalation",
+    "caseType": "threshold_rule",
     "query": "五分钟内支付失败率超过百分之十，需要升级故障吗？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["支付失败排查与应急处理手册.md"]
+    "expectedDocuments": ["支付失败排查与应急处理手册.md"],
+    "expectedHeadingPaths": ["支付失败排查与应急处理手册 > 故障升级标准"],
+    "expectedHeadingTerms": ["升级标准"],
+    "expectedKeywords": ["五分钟", "支付失败率", "百分之十", "升级"]
   },
   {
+    "id": "duplicate-charge-first-step",
+    "caseType": "procedure",
     "query": "发现批量重复扣款后，第一步应该怎么处理？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["支付失败排查与应急处理手册.md"]
+    "expectedDocuments": ["支付失败排查与应急处理手册.md"],
+    "expectedHeadingPaths": ["支付失败排查与应急处理手册 > 重复扣款处理"],
+    "expectedHeadingTerms": ["重复扣款"],
+    "expectedKeywords": ["批量重复扣款", "暂停", "支付渠道"]
   },
   {
+    "id": "payment-timeout-vs-duplicate-charge",
+    "caseType": "confusable_query",
+    "query": "支付超时和重复扣款的处理流程有什么区别？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["支付失败排查与应急处理手册.md"],
+    "expectedHeadingPaths": [
+      "支付失败排查与应急处理手册 > 支付超时处理",
+      "支付失败排查与应急处理手册 > 重复扣款处理"
+    ],
+    "expectedHeadingTerms": ["支付超时", "重复扣款"],
+    "expectedKeywords": ["支付超时", "重复扣款"]
+  },
+  {
+    "id": "refund-stuck-over-24h",
+    "caseType": "procedure",
     "query": "退款已经超过二十四小时还是处理中，应该怎么办？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["订单退款与售后处理规范.md"]
+    "expectedDocuments": ["订单退款与售后处理规范.md"],
+    "expectedHeadingPaths": ["订单退款与售后处理规范 > 退款异常处理"],
+    "expectedHeadingTerms": ["退款异常处理"],
+    "expectedKeywords": ["超过二十四小时", "处理中", "退款"]
   },
   {
+    "id": "large-refund-reviewer",
+    "caseType": "fact_lookup",
     "query": "单笔退款金额超过两万元，需要谁复核？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["订单退款与售后处理规范.md"]
+    "expectedDocuments": ["订单退款与售后处理规范.md"],
+    "expectedHeadingPaths": ["订单退款与售后处理规范 > 大额退款复核"],
+    "expectedHeadingTerms": ["审批与审计", "大额退款复核"],
+    "expectedKeywords": ["单笔退款", "两万元", "复核"]
   },
   {
+    "id": "partial-refund-coupon-calculation",
+    "caseType": "negative_wording",
     "query": "部分退款时优惠券和满减金额由客服手工计算吗？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["订单退款与售后处理规范.md"]
+    "expectedDocuments": ["订单退款与售后处理规范.md"],
+    "expectedHeadingPaths": ["订单退款与售后处理规范 > 部分退款规则"],
+    "expectedHeadingTerms": ["部分退款"],
+    "expectedKeywords": ["部分退款", "优惠券", "满减", "系统"]
   },
   {
+    "id": "refund-and-invoice-confusable",
+    "caseType": "confusable_query",
+    "query": "退款完成以后发票还需要重新开吗？",
+    "shouldRetrieve": true,
+    "expectedDocuments": [
+      "订单退款与售后处理规范.md",
+      "发票申请与财务报销操作说明.md"
+    ],
+    "expectedHeadingPaths": [
+      "订单退款与售后处理规范 > 退款后处理",
+      "发票申请与财务报销操作说明 > 发票冲红与重开"
+    ],
+    "expectedHeadingTerms": ["退款后处理", "开票异常处理", "发票信息填写错误"],
+    "expectedKeywords": ["发票", "红冲", "重新开具"]
+  },
+  {
+    "id": "p1-incident-response-time",
+    "caseType": "fact_lookup",
     "query": "一级生产故障要求值班人员在几分钟内响应？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"]
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"],
+    "expectedHeadingPaths": ["生产系统故障分级与值班响应制度 > 一级故障响应"],
+    "expectedHeadingTerms": ["一级故障"],
+    "expectedKeywords": ["一级故障", "值班人员", "五分钟"]
   },
   {
+    "id": "p2-incident-sync-interval",
+    "caseType": "fact_lookup",
     "query": "二级故障多久同步一次处理进度？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"]
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"],
+    "expectedHeadingPaths": ["生产系统故障分级与值班响应制度 > 二级故障响应"],
+    "expectedHeadingTerms": ["二级故障", "沟通要求"],
+    "expectedKeywords": ["二级故障", "同步", "处理进度"]
   },
   {
+    "id": "incident-close-after-recovery",
+    "caseType": "negative_wording",
     "query": "生产故障恢复以后是不是就可以直接关闭工单？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"]
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"],
+    "expectedHeadingPaths": ["生产系统故障分级与值班响应制度 > 故障复盘与关闭"],
+    "expectedHeadingTerms": ["故障复盘", "关闭"],
+    "expectedKeywords": ["恢复", "关闭工单", "复盘", "验证"]
   },
   {
+    "id": "incident-level-comparison",
+    "caseType": "multi_section",
+    "query": "一级故障和二级故障在响应时间和进度同步上有什么区别？",
+    "shouldRetrieve": true,
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"],
+    "expectedHeadingPaths": [
+      "生产系统故障分级与值班响应制度 > 一级故障响应",
+      "生产系统故障分级与值班响应制度 > 二级故障响应"
+    ],
+    "expectedHeadingTerms": ["一级故障", "二级故障", "沟通要求"],
+    "expectedKeywords": ["一级故障", "二级故障", "同步"]
+  },
+  {
+    "id": "electronic-invoice-send-time",
+    "caseType": "fact_lookup",
     "query": "电子普通发票一般多久可以发送到申请邮箱？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["发票申请与财务报销操作说明.md"]
+    "expectedDocuments": ["发票申请与财务报销操作说明.md"],
+    "expectedHeadingPaths": ["发票申请与财务报销操作说明 > 发票开具"],
+    "expectedHeadingTerms": ["企业客户开票", "发票开具"],
+    "expectedKeywords": ["电子普通发票", "发送", "申请邮箱"]
   },
   {
+    "id": "expense-submit-deadline",
+    "caseType": "fact_lookup",
     "query": "员工报销需要在费用发生后多少天内提交？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["发票申请与财务报销操作说明.md"]
+    "expectedDocuments": ["发票申请与财务报销操作说明.md"],
+    "expectedHeadingPaths": ["发票申请与财务报销操作说明 > 报销提交"],
+    "expectedHeadingTerms": ["员工费用报销", "报销提交"],
+    "expectedKeywords": ["报销", "费用发生后", "提交"]
   },
   {
+    "id": "wrong-invoice-info",
+    "caseType": "procedure",
     "query": "已经开具的发票信息填写错误，应该如何处理？",
     "shouldRetrieve": true,
-    "expectedDocuments": ["发票申请与财务报销操作说明.md"]
+    "expectedDocuments": ["发票申请与财务报销操作说明.md"],
+    "expectedHeadingPaths": ["发票申请与财务报销操作说明 > 发票信息错误处理"],
+    "expectedHeadingTerms": ["发票信息填写错误", "开票异常处理"],
+    "expectedKeywords": ["发票信息", "填写错误", "冲红", "重新开具"]
   },
   {
+    "id": "expense-and-refund-confusable",
+    "caseType": "confusable_query",
+    "query": "客户退款和员工报销的审批流程是不是一样？",
+    "shouldRetrieve": true,
+    "expectedDocuments": [
+      "订单退款与售后处理规范.md",
+      "发票申请与财务报销操作说明.md"
+    ],
+    "expectedHeadingPaths": [
+      "订单退款与售后处理规范",
+      "发票申请与财务报销操作说明"
+    ],
+    "expectedHeadingTerms": ["审批与审计", "员工费用报销"],
+    "expectedKeywords": ["退款", "报销", "审批"]
+  },
+  {
+    "id": "direct-greeting",
+    "caseType": "no_retrieval",
     "query": "你好，请介绍一下你自己。",
     "shouldRetrieve": false,
-    "expectedDocuments": []
+    "expectedDocuments": [],
+    "expectedHeadingPaths": [],
+    "expectedKeywords": []
   },
   {
+    "id": "tool-current-time",
+    "caseType": "tool_route",
     "query": "现在北京几点？",
     "shouldRetrieve": false,
-    "expectedDocuments": []
+    "expectedDocuments": [],
+    "expectedHeadingPaths": [],
+    "expectedKeywords": []
   },
   {
+    "id": "tool-weather",
+    "caseType": "tool_route",
     "query": "今天上海天气怎么样？",
     "shouldRetrieve": false,
-    "expectedDocuments": []
+    "expectedDocuments": [],
+    "expectedHeadingPaths": [],
+    "expectedKeywords": []
   },
   {
+    "id": "direct-general-python",
+    "caseType": "no_retrieval",
     "query": "请解释一下 Python 装饰器是什么。",
     "shouldRetrieve": false,
-    "expectedDocuments": []
+    "expectedDocuments": [],
+    "expectedHeadingPaths": [],
+    "expectedKeywords": []
   },
   {
+    "id": "missing-knowledge-meeting-room",
+    "caseType": "expected_miss",
     "query": "公司的会议室预订规则是什么？",
     "shouldRetrieve": true,
-    "expectedDocuments": []
+    "expectedDocuments": [],
+    "expectedHeadingPaths": [],
+    "expectedKeywords": ["会议室", "预订规则"],
+    "note": "当前知识库若没有会议室文档，应暴露为检索不到或低置信命中。"
   },
   {
+    "id": "rewrite-temporary-permission-duration",
+    "caseType": "query_rewrite",
     "history": [
       {
         "userMessage": "临时权限怎么申请？",
@@ -110,9 +276,14 @@
     "expectedRewrittenQuery": "临时权限最长可以申请多少天？",
     "expectedRewriteTerms": ["临时权限", "最长", "申请", "天"],
     "shouldRetrieve": true,
-    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"],
+    "expectedHeadingPaths": ["企业账号登录与权限申请指南 > 权限申请"],
+    "expectedHeadingTerms": ["权限申请流程"],
+    "expectedKeywords": ["临时权限", "最长", "三十天"]
   },
   {
+    "id": "rewrite-account-lock-duration",
+    "caseType": "query_rewrite",
     "history": [
       {
         "userMessage": "员工连续输错五次密码会怎样？",
@@ -123,9 +294,14 @@
     "expectedRewrittenQuery": "员工连续输错五次密码后，账号会锁定多久？",
     "expectedRewriteTerms": ["员工", "连续输错五次密码", "账号", "锁定", "恢复"],
     "shouldRetrieve": true,
-    "expectedDocuments": ["企业账号登录与权限申请指南.md"]
+    "expectedDocuments": ["企业账号登录与权限申请指南.md"],
+    "expectedHeadingPaths": ["企业账号登录与权限申请指南 > 登录异常处理"],
+    "expectedHeadingTerms": ["密码错误", "账号被锁定"],
+    "expectedKeywords": ["连续输错", "锁定", "恢复"]
   },
   {
+    "id": "rewrite-large-refund-reviewer",
+    "caseType": "query_rewrite",
     "history": [
       {
         "userMessage": "单笔退款金额超过两万元怎么处理？",
@@ -136,9 +312,14 @@
     "expectedRewrittenQuery": "单笔退款金额超过两万元，需要谁复核？",
     "expectedRewriteTerms": ["单笔退款金额超过两万元", "复核"],
     "shouldRetrieve": true,
-    "expectedDocuments": ["订单退款与售后处理规范.md"]
+    "expectedDocuments": ["订单退款与售后处理规范.md"],
+    "expectedHeadingPaths": ["订单退款与售后处理规范 > 大额退款复核"],
+    "expectedHeadingTerms": ["审批与审计", "大额退款复核"],
+    "expectedKeywords": ["两万元", "复核"]
   },
   {
+    "id": "rewrite-incident-level-followup",
+    "caseType": "query_rewrite",
     "history": [
       {
         "userMessage": "一级生产故障多久同步一次进度？",
@@ -149,9 +330,14 @@
     "expectedRewrittenQuery": "二级故障多久同步一次处理进度？",
     "expectedRewriteTerms": ["二级", "故障", "同步", "进度"],
     "shouldRetrieve": true,
-    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"]
+    "expectedDocuments": ["生产系统故障分级与值班响应制度.md"],
+    "expectedHeadingPaths": ["生产系统故障分级与值班响应制度 > 二级故障响应"],
+    "expectedHeadingTerms": ["二级故障", "沟通要求"],
+    "expectedKeywords": ["二级故障", "同步", "进度"]
   },
   {
+    "id": "rewrite-direct-time-no-rag",
+    "caseType": "query_rewrite_no_retrieval",
     "history": [
       {
         "userMessage": "临时权限怎么申请？",
@@ -160,6 +346,8 @@
     ],
     "query": "现在北京几点？",
     "shouldRetrieve": false,
-    "expectedDocuments": []
+    "expectedDocuments": [],
+    "expectedHeadingPaths": [],
+    "expectedKeywords": []
   }
 ]

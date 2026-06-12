@@ -20,6 +20,7 @@ def build_steps(
     retrieval_reason: str = "",
     retrieval_query: str = "",
     retrieval_error: str | None = None,
+    retrieval_observations: list[str] | None = None,
     tool_observations: list[str] | None = None,
 ) -> list[str]:
     """构建前端展示的执行步骤，并附带结构化检索观测信息。"""
@@ -36,6 +37,8 @@ def build_steps(
         steps.append(f"retrieval_query={retrieval_query}")
     if retrieval_error:
         steps.append(f"retrieval_error={retrieval_error}")
+    if retrieval_observations:
+        steps.extend(retrieval_observations)
     if tool_observations:
         steps.extend(tool_observations)
     steps.extend([
@@ -45,6 +48,29 @@ def build_steps(
     if ticket_suggested:
         steps.append("建议转人工处理")
     return steps
+
+
+def build_retrieval_observations(
+    knowledge_context: list[KnowledgeContextItem],
+    *,
+    top_k: int,
+    max_items: int = 5,
+) -> list[str]:
+    """构建 RAG 召回观测步骤，展示最终采用片段的分数、章节路径和预览。"""
+    observations = [
+        f"rag_top_k={top_k}",
+        f"rag_final_count={len(knowledge_context)}",
+    ]
+    for index, item in enumerate(knowledge_context[:max_items], start=1):
+        score = format_score(item.score)
+        heading = item.heading_path or item.section_title or "无章节路径"
+        preview = item.content.strip().replace("\n", " ")
+        if len(preview) > 80:
+            preview = preview[:80] + "..."
+        observations.append(
+            f"rag_hit_{index}=score:{score}; heading:{heading}; preview:{preview}"
+        )
+    return observations
 
 
 def build_fallback_answer(knowledge_context: list[KnowledgeContextItem]) -> str:
@@ -75,6 +101,8 @@ def format_citation(item: KnowledgeContextItem) -> str:
         "score": format_score(item.score),
         "title": item.document_title or "",
         "fileName": item.file_name or "",
+        "sectionTitle": item.section_title or "",
+        "headingPath": item.heading_path or "",
         "preview": preview,
     })
     return f"knowledge://document/{item.document_id}/chunk/{item.chunk_id}?{query}"

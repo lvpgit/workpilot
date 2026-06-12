@@ -35,7 +35,23 @@ class KnowledgeSearchServiceTest {
         KnowledgeSearchService service = new KnowledgeSearchService(embeddingService, vectorStoreService, documentMapper);
         String query = "知识库上传与解析说明？";
         List<Float> embedding = List.of(0.1f, 0.2f);
-        KnowledgeSearchResult result = new KnowledgeSearchResult(1L, null, null, 2L, 0, "知识片段", 4, 0.95);
+        KnowledgeSearchResult result = new KnowledgeSearchResult(
+                1L,
+                null,
+                null,
+                2L,
+                0,
+                "SECTION",
+                "上传说明",
+                "知识库 > 上传说明",
+                "知识片段",
+                4,
+                10,
+                14,
+                null,
+                1,
+                0.95
+        );
         KnowledgeDocument document = KnowledgeDocument.builder()
                 .id(1L)
                 .title("知识库上传说明")
@@ -54,8 +70,15 @@ class KnowledgeSearchServiceTest {
                 "knowledge.md",
                 2L,
                 0,
+                "SECTION",
+                "上传说明",
+                "知识库 > 上传说明",
                 "知识片段",
                 4,
+                10,
+                14,
+                null,
+                1,
                 0.95
         ));
         verify(embeddingService).embed(query);

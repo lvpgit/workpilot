@@ -77,8 +77,15 @@ public class KnowledgeSearchService {
                 document.getFileName(),
                 result.chunkId(),
                 result.chunkIndex(),
+                result.chunkType(),
+                result.sectionTitle(),
+                result.headingPath(),
                 result.content(),
                 result.charCount(),
+                result.startOffset(),
+                result.endOffset(),
+                result.prevChunkIndex(),
+                result.nextChunkIndex(),
                 result.score()
         );
     }

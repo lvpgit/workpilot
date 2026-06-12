@@ -4,6 +4,8 @@ from evaluation.evaluate_rag import (
     RagEvaluationCase,
     calculate_rate,
     evaluate_cases,
+    matches_expected_heading,
+    matches_expected_keywords,
     matches_expected_rewrite,
     matches_expected_document,
 )
@@ -18,6 +20,7 @@ class EvaluateRagTest(TestCase):
         contexts = [
             KnowledgeContextItem(
                 file_name="支付失败排查与应急处理手册.md",
+                heading_path="支付失败排查与应急处理手册 > 支付网关日志检查",
                 content="检查支付网关日志。",
                 score=0.91,
             ),
@@ -25,11 +28,16 @@ class EvaluateRagTest(TestCase):
         cases = [
             RagEvaluationCase(
                 query="支付失败怎么办？",
+                caseType="procedure",
                 shouldRetrieve=True,
                 expectedDocuments=["支付失败排查与应急处理手册.md"],
+                expectedHeadingPaths=["支付失败排查与应急处理手册 > 支付网关日志检查"],
+                expectedHeadingTerms=["支付网关日志检查"],
+                expectedKeywords=["支付网关", "日志"],
             ),
             RagEvaluationCase(
                 query="现在北京几点？",
+                caseType="tool_route",
                 shouldRetrieve=False,
             ),
         ]
@@ -49,7 +57,21 @@ class EvaluateRagTest(TestCase):
         self.assertEqual(1.0, summary["rawExpectedDocumentHitRate"])
         self.assertEqual(1.0, summary["filteredExpectedDocumentHitRate"])
         self.assertEqual(1.0, summary["finalExpectedDocumentHitRate"])
+        self.assertEqual(1.0, summary["rawExpectedHeadingHitRate"])
+        self.assertEqual(1.0, summary["finalExpectedHeadingHitRate"])
+        self.assertEqual(1.0, summary["rawExpectedKeywordsHitRate"])
+        self.assertEqual(1.0, summary["finalExpectedKeywordsHitRate"])
+        self.assertEqual({"procedure": 1, "tool_route": 1}, summary["caseTypeCounts"])
         self.assertEqual(0, summary["falseRetrievalCases"])
+        self.assertEqual("procedure", results[0].case_type)
+        self.assertEqual(["支付网关日志检查"], results[0].expected_heading_terms)
+        self.assertTrue(results[0].raw_expected_heading_hit)
+        self.assertTrue(results[0].final_expected_keywords_hit)
+        self.assertEqual(
+            "支付失败排查与应急处理手册 > 支付网关日志检查",
+            results[0].raw_hits[0]["headingPath"],
+        )
+        self.assertEqual("检查支付网关日志。", results[0].raw_hits[0]["preview"])
         self.assertEqual([], results[1].raw_hits)
         self.assertEqual([], results[1].filtered_hits)
         self.assertEqual([], results[1].final_hits)
@@ -128,6 +150,41 @@ class EvaluateRagTest(TestCase):
         self.assertTrue(matches_expected_document(
             contexts,
             ["订单退款与售后处理规范.md"],
+        ))
+
+    def test_matches_expected_heading_supports_heading_path_and_section_title(self):
+        contexts = [
+            KnowledgeContextItem(
+                heading_path="企业账号登录与权限申请指南 > 权限申请",
+                section_title="权限申请",
+                content="临时权限最长可以申请 30 天。",
+            ),
+        ]
+
+        self.assertTrue(matches_expected_heading(
+            contexts,
+            ["企业账号登录与权限申请指南 > 权限申请"],
+        ))
+        self.assertTrue(matches_expected_heading(
+            contexts,
+            ["权限申请"],
+        ))
+
+    def test_matches_expected_keywords_requires_all_keywords(self):
+        contexts = [
+            KnowledgeContextItem(
+                heading_path="企业账号登录与权限申请指南 > 权限申请",
+                content="临时权限最长可以申请 30 天。",
+            ),
+        ]
+
+        self.assertTrue(matches_expected_keywords(
+            contexts,
+            ["临时权限", "30 天"],
+        ))
+        self.assertFalse(matches_expected_keywords(
+            contexts,
+            ["临时权限", "系统负责人"],
         ))
 
     def test_matches_expected_rewrite_uses_semantic_terms(self):

@@ -89,13 +89,27 @@ class RetrievalTest(TestCase):
             "documentId": 1,
             "chunkId": 2,
             "chunkIndex": 0,
+            "chunkType": "SECTION",
+            "sectionTitle": "支付失败排查",
+            "headingPath": "支付处理 > 支付失败排查",
             "content": "检查支付网关日志。",
             "charCount": 9,
+            "startOffset": 12,
+            "endOffset": 21,
+            "prevChunkIndex": None,
+            "nextChunkIndex": 1,
         }, 0.91)
 
         self.assertEqual(1, result.document_id)
         self.assertEqual(2, result.chunk_id)
+        self.assertEqual("SECTION", result.chunk_type)
+        self.assertEqual("支付失败排查", result.section_title)
+        self.assertEqual("支付处理 > 支付失败排查", result.heading_path)
         self.assertEqual("检查支付网关日志。", result.content)
+        self.assertEqual(12, result.start_offset)
+        self.assertEqual(21, result.end_offset)
+        self.assertIsNone(result.prev_chunk_index)
+        self.assertEqual(1, result.next_chunk_index)
         self.assertEqual(0.91, result.score)
 
     def test_filter_by_score_threshold_keeps_relevant_results(self):

@@ -14,6 +14,7 @@ import io.qdrant.client.grpc.Points.SearchPoints;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -76,15 +77,7 @@ public class VectorStoreServiceImpl implements VectorStoreService {
             PointStruct point = PointStruct.newBuilder()
                     .setId(id(vectorUuid))
                     .setVectors(vectors(embedding))
-                    .putAllPayload(Map.of(
-                            "documentId", value(chunk.getDocumentId()),
-                            "documentTitle", value(document.getTitle()),
-                            "fileName", value(document.getFileName() == null ? "" : document.getFileName()),
-                            "chunkId", value(chunk.getId()),
-                            "chunkIndex", value(chunk.getChunkIndex()),
-                            "content", value(chunk.getContent()),
-                            "charCount", value(chunk.getCharCount())
-                    ))
+                    .putAllPayload(buildPayload(document, chunk))
                     .build();
             client.upsertAsync(collectionName, List.of(point)).get();
             return vectorUuid.toString();
@@ -159,10 +152,82 @@ public class VectorStoreServiceImpl implements VectorStoreService {
                 null,
                 toLong(payload.get("chunkId")),
                 toInteger(payload.get("chunkIndex")),
+                toText(payload.get("chunkType")),
+                toText(payload.get("sectionTitle")),
+                toText(payload.get("headingPath")),
                 toText(payload.get("content")),
                 toInteger(payload.get("charCount")),
+                toInteger(payload.get("startOffset")),
+                toInteger(payload.get("endOffset")),
+                toInteger(payload.get("prevChunkIndex")),
+                toInteger(payload.get("nextChunkIndex")),
                 (double) point.getScore()
         );
+    }
+
+    /**
+     * 构造写入 Qdrant 的知识片段 payload，非空元数据才写入，避免可选字段导致索引失败。
+     *
+     * @param document 知识文档
+     * @param chunk 知识片段
+     * @return Qdrant payload
+     */
+    private Map<String, io.qdrant.client.grpc.JsonWithInt.Value> buildPayload(KnowledgeDocument document, KnowledgeChunk chunk) {
+        Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload = new LinkedHashMap<>();
+        putLong(payload, "documentId", chunk.getDocumentId());
+        putText(payload, "documentTitle", document.getTitle());
+        putText(payload, "fileName", document.getFileName());
+        putLong(payload, "chunkId", chunk.getId());
+        putInteger(payload, "chunkIndex", chunk.getChunkIndex());
+        putText(payload, "chunkType", chunk.getChunkType());
+        putText(payload, "sectionTitle", chunk.getSectionTitle());
+        putText(payload, "headingPath", chunk.getHeadingPath());
+        putText(payload, "content", chunk.getContent());
+        putInteger(payload, "charCount", chunk.getCharCount());
+        putInteger(payload, "startOffset", chunk.getStartOffset());
+        putInteger(payload, "endOffset", chunk.getEndOffset());
+        putInteger(payload, "prevChunkIndex", chunk.getPrevChunkIndex());
+        putInteger(payload, "nextChunkIndex", chunk.getNextChunkIndex());
+        return payload;
+    }
+
+    /**
+     * 向 payload 写入非空字符串字段。
+     *
+     * @param payload Qdrant payload
+     * @param key 字段名
+     * @param text 字段值
+     */
+    private void putText(Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload, String key, String text) {
+        if (text != null && !text.isBlank()) {
+            payload.put(key, value(text));
+        }
+    }
+
+    /**
+     * 向 payload 写入非空 Long 字段。
+     *
+     * @param payload Qdrant payload
+     * @param key 字段名
+     * @param number 字段值
+     */
+    private void putLong(Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload, String key, Long number) {
+        if (number != null) {
+            payload.put(key, value(number));
+        }
+    }
+
+    /**
+     * 向 payload 写入非空 Integer 字段。
+     *
+     * @param payload Qdrant payload
+     * @param key 字段名
+     * @param number 字段值
+     */
+    private void putInteger(Map<String, io.qdrant.client.grpc.JsonWithInt.Value> payload, String key, Integer number) {
+        if (number != null) {
+            payload.put(key, value(number));
+        }
     }
 
     private Long toLong(io.qdrant.client.grpc.JsonWithInt.Value value) {
