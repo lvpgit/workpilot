@@ -41,6 +41,10 @@ class Config(BaseSettings):
 
     rag_top_k: int = 5
     rag_score_threshold: float = 0.65
+    rag_hybrid_enabled: bool = True
+    rag_keyword_top_k: int = Field(default=20, ge=1)
+    rag_keyword_candidate_limit: int = Field(default=500, ge=1)
+    rag_hybrid_rrf_k: int = Field(default=60, ge=1)
     rag_rerank_enabled: bool = True
     rag_rerank_top_n: int = 3
     rag_rerank_score_threshold: float = 0.5

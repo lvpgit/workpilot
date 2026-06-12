@@ -336,6 +336,9 @@ def build_hit_detail(context: KnowledgeContextItem) -> dict[str, Any]:
         "headingPath": context.heading_path,
         "preview": build_preview(context.content),
         "score": context.score,
+        "lexicalScore": context.lexical_score,
+        "hybridScore": context.hybrid_score,
+        "retrievalSource": context.retrieval_source,
         "rerankScore": context.rerank_score,
     }
 
@@ -593,6 +596,10 @@ def summarize_results(results: list[RagEvaluationResult]) -> dict[str, Any]:
         "rerankedButNoResultCases": reranked_but_no_result_cases,
         "ragTopK": config.rag_top_k,
         "ragScoreThreshold": config.rag_score_threshold,
+        "ragHybridEnabled": config.rag_hybrid_enabled,
+        "ragKeywordTopK": config.rag_keyword_top_k,
+        "ragKeywordCandidateLimit": config.rag_keyword_candidate_limit,
+        "ragHybridRrfK": config.rag_hybrid_rrf_k,
         "ragRerankEnabled": config.rag_rerank_enabled,
         "ragRerankTopN": config.rag_rerank_top_n,
         "ragRerankScoreThreshold": config.rag_rerank_score_threshold,

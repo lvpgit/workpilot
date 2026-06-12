@@ -908,9 +908,64 @@ domain-adapted embedding
 
 ## 11. 索引结构
 
-### 11.1 向量索引
+### 11.1 稠密向量索引
 
-向量索引用于语义召回。
+稠密向量索引用于语义召回，也就是常说的 dense vector search。
+
+它的基本流程是：
+
+```text
+文档 chunk
+-> embedding 模型
+-> dense vector
+-> 写入向量索引
+
+用户问题
+-> 同一个或配套的 embedding 模型
+-> dense query vector
+-> 在向量索引中查相似向量
+```
+
+dense vector 的特点是每个维度通常都有值，维度数量固定，例如 384、768、1536 或 3072。每个维度一般不直接对应某个词，而是 embedding 模型学习出的语义特征。
+
+可以粗略理解为：
+
+```text
+原文：临时权限最长可以申请多少天？
+稠密向量：[0.021, -0.184, 0.336, 0.007, ...]
+```
+
+它适合处理：
+
+```text
+同义表达
+自然语言问题
+语义相近但字面不同的问题
+概念相似的问题
+```
+
+例如：
+
+```text
+“账号被锁多久恢复”
+和
+“连续输错密码后多长时间能重新登录”
+```
+
+这两个问题字面词不完全一样，但语义接近，dense vector search 更容易召回相关内容。
+
+它不擅长：
+
+```text
+错误码
+订单号
+工单号
+精确状态值
+非常短的关键词
+需要逐字匹配的专有名词
+```
+
+这些场景通常需要 BM25、全文索引或 sparse vector 互补。
 
 常见配置：
 
@@ -921,9 +976,9 @@ payload fields
 metadata filter
 ```
 
-### 11.2 全文索引
+### 11.2 全文索引与稀疏检索
 
-全文索引用于关键词召回。
+全文索引用于词项匹配召回，常被称为 lexical retrieval 或 sparse retrieval。
 
 常见技术：
 
@@ -946,9 +1001,153 @@ Qdrant sparse vector
 人名
 ```
 
-### 11.3 Sparse Vector
+#### 11.2.1 BM25
 
-sparse vector 可以理解为更现代的关键词检索表示。
+BM25 是最常见的关键词检索打分算法之一，可以理解为 TF-IDF 的增强版。
+
+它要回答的问题是：
+
+```text
+对于这个查询，哪个文档或 chunk 的关键词匹配程度最高？
+```
+
+BM25 的底层思想来自 TF-IDF。
+
+TF 是 Term Frequency，表示某个词在当前文档中出现得多不多。
+
+```text
+查询：支付失败怎么处理
+文档 A：支付失败时先检查支付网关日志...
+文档 B：登录失败时请检查验证码...
+
+"支付"、"失败" 在文档 A 中出现，文档 A 的相关性更高。
+```
+
+但 TF 不是简单“出现次数越多越好”。如果一个词在同一篇文档里重复出现很多次，相关性会增加，但增加幅度会逐渐变小，这叫词频饱和。否则一篇文档疯狂重复某个词就会被排到很前。
+
+IDF 是 Inverse Document Frequency，表示某个词在整个知识库里稀不稀有。
+
+```text
+"的"、"如何"、"处理" 这种词很多文档都有，区分度低
+"VPN"、"ERR_5027"、"重复扣款" 这种词出现少，区分度高
+```
+
+一个词越少见，命中它时越能说明文档相关，IDF 权重越高；一个词越常见，区分度越低，IDF 权重越低。
+
+BM25 在 TF-IDF 基础上又加入了文档长度归一化。
+
+原因是长文档天然更容易包含查询词，如果不校正，长文档可能因为“什么词都有一点”而占便宜。BM25 会考虑文档长度，让短文档里集中命中关键词的内容更容易排上来。
+
+可以用一个直觉公式理解：
+
+```text
+BM25 分数
+= 查询词在文档中的匹配程度
++ 查询词本身的稀有程度
+- 文档过长带来的泛匹配偏差
+```
+
+更接近算法的表达是：
+
+```text
+score(query, document)
+= 对 query 中每个词求和：
+  IDF(term)
+  * 当前词在文档中的饱和 TF 分数
+  * 文档长度归一化因子
+```
+
+常见适用场景：
+
+```text
+错误码：ERR_5027
+编号：工单号、订单号、制度编号
+专有名词：VPN、MinIO、Qdrant
+状态值：IN_PROGRESS、PENDING_APPROVAL
+精确短语：重复扣款、临时权限、发票冲红
+```
+
+BM25 的优点：
+
+```text
+简单稳定
+解释性强
+对精确词项非常有效
+不需要训练 embedding 模型
+适合作为 dense vector 的互补召回
+```
+
+BM25 的局限：
+
+```text
+不擅长同义表达
+不理解深层语义
+强依赖分词和文本规范化质量
+查询词和文档用词差异大时容易漏召回
+```
+
+因此企业 RAG 中经常把 BM25 和 dense vector search 组合使用：
+
+```text
+BM25 负责精确匹配
+dense vector 负责语义相似
+rerank 负责最终排序
+```
+
+简单伪代码：
+
+```python
+def bm25_score(query_terms, document_terms, corpus_stats):
+    score = 0
+    for term in query_terms:
+        tf = count(term, document_terms)
+        if tf == 0:
+            continue
+
+        idf = calculate_idf(term, corpus_stats)
+        saturated_tf = tf / (tf + 1.5)
+        length_penalty = normalize_document_length(document_terms, corpus_stats)
+        score += idf * saturated_tf * length_penalty
+
+    return score
+```
+
+实际 BM25 公式会使用 `k1` 和 `b` 两个参数：
+
+```text
+k1 控制词频饱和速度
+b 控制文档长度归一化强度
+```
+
+一般使用搜索引擎或向量库默认值即可，真正重要的是分词、字段权重、停用词、同义词和评估集。
+
+#### 11.2.2 Sparse Vector
+
+sparse vector 指“稀疏向量”，不是“维度更小的 embedding”。
+
+稀疏向量 = 在一个很大的词项/特征空间里，只激活少数与文本相关的位置。
+
+它通常是一个非常高维的向量，维度可以对应词表、子词、ngram 或模型学习出的词项特征，但一个文本只会激活其中很少一部分维度，大部分维度都是 0。例如，某个查询或者文档的稀疏向量表示，就是它分词后的词在词表中对应位置有权重，具体值由 BM25、SPLADE 或其他 sparse encoder 决定，其余位置为 0。
+
+可以粗略理解为：
+
+```text
+dense vector:
+  [0.12, -0.03, 0.45, 0.08, ...]
+  每个维度通常都有值，维度数相对固定，例如 384 / 768 / 1536 / 3072
+
+sparse vector:
+  { "VPN": 2.7, "工作台": 1.9, "访问": 1.2 }
+  或 { 1024: 2.7, 98331: 1.9, 7781: 1.2 }
+  只记录非零维度，维度空间很大，但实际非零项很少
+```
+
+因此，dense / sparse 的区别不在于“用不同维度大小的 embedding 模型”，而在于表示方式和匹配逻辑不同：
+
+```text
+dense vector 关注语义相似
+sparse vector 关注词项、术语、编号、实体等显式匹配
+```
 
 常见形态：
 
@@ -958,7 +1157,37 @@ SPLADE sparse
 learned sparse retrieval
 ```
 
-### 11.4 Multi-Vector
+BM25 可以看作经典关键词检索算法，也可以被一些向量库包装成 sparse vector 形式存储和检索。SPLADE 这类模型会把文本编码成带权重的稀疏词项向量，它比传统 BM25 更“语义化”，但仍属于稀疏表示。
+
+查询时也要对用户问题做同类处理：
+
+```text
+用户问题
+-> dense embedding model
+-> dense query vector
+-> dense vector search
+
+用户问题
+-> BM25 analyzer / sparse encoder
+-> sparse query vector
+-> sparse vector search
+```
+
+建库时通常也要保存对应表示：
+
+```text
+文档 chunk
+-> dense embedding
+-> 存 dense vector
+
+文档 chunk
+-> sparse encoder / BM25 analyzer
+-> 存 sparse vector 或写入全文索引
+```
+
+如果系统只保存了 dense vector，后续无法直接做真正的 sparse vector 检索；最多只能临时从原文 payload 或数据库中扫描文本做关键词匹配。扫描式关键词检索适合学习和小规模验证，不适合大规模生产。
+
+### 11.3 Multi-Vector
 
 一份文档或一个 chunk 不只存一个向量。
 
@@ -974,7 +1203,7 @@ learned sparse retrieval
 
 适合复杂文档和多视角召回。
 
-### 11.5 图索引
+### 11.4 图索引
 
 知识之间有关系时，可以引入图：
 
@@ -1300,10 +1529,76 @@ def keyword_retrieve(query, filters=None, top_k=20):
 
 ```text
 dense vector candidates
-+ sparse keyword candidates
++ sparse / lexical candidates
 -> merge
 -> deduplicate
 -> rerank
+```
+
+这里的 hybrid 通常不是“用两个不同维度的 dense embedding 模型分别查一次”，而是把两类互补召回方式结合起来：
+
+```text
+Dense Retrieval：
+  查询问题 -> dense embedding -> 稠密向量检索
+  擅长同义表达、语义相近、自然语言问题
+
+Sparse / Lexical Retrieval：
+  查询问题 -> 分词 / analyzer / sparse encoder -> 稀疏检索
+  擅长编号、错误码、产品名、人名、接口名、精确术语
+```
+
+“稀疏向量查询”和“关键词查询”关系很近，但不完全等价：
+
+```text
+传统关键词查询：
+  依赖倒排索引、分词、BM25 打分
+
+稀疏向量查询：
+  把查询和文档都表示成稀疏向量，再做稀疏向量相似度计算
+
+BM25 sparse：
+  可以把传统 BM25 的词项权重看作 sparse vector 的一种实现
+
+Learned sparse：
+  由模型学习词项权重，例如 SPLADE，保留 sparse 特性但比纯关键词更灵活
+```
+
+所以在工程表达上，经常会看到：
+
+```text
+hybrid search = dense vector search + BM25 keyword search
+hybrid search = dense vector search + sparse vector search
+```
+
+这两种说法都常见。严格一点说，BM25 keyword search 是 lexical/sparse retrieval 的经典形态；sparse vector search 是更统一、更向量库友好的表达。
+
+索引阶段通常要提前准备两套表示：
+
+```text
+chunk content
+-> dense embedding model
+-> dense vector index
+
+chunk content
+-> BM25 analyzer / sparse encoder
+-> inverted index 或 sparse vector index
+```
+
+查询阶段同样要生成两套查询表示：
+
+```text
+user query
+-> dense embedding
+-> dense candidates
+
+user query
+-> analyzer / sparse encoder
+-> sparse candidates
+
+dense candidates + sparse candidates
+-> merge / fusion
+-> rerank
+-> final contexts
 ```
 
 常见融合方式：
@@ -1320,8 +1615,18 @@ Reciprocal Rank Fusion
 ```python
 def hybrid_retrieve(query, filters):
     dense_hits = dense_retrieve(query, filters, top_k=30)
-    sparse_hits = keyword_retrieve(query, filters, top_k=30)
+    sparse_hits = sparse_retrieve(query, filters, top_k=30)
     merged = merge_candidates([dense_hits, sparse_hits])
+    return rerank(query, merged, top_n=5)
+```
+
+如果暂时没有 sparse vector index，也可以先用 BM25 或全文检索替代：
+
+```python
+def hybrid_retrieve_with_bm25(query, filters):
+    dense_hits = dense_retrieve(query, filters, top_k=30)
+    bm25_hits = bm25_retrieve(query, filters, top_k=30)
+    merged = merge_candidates([dense_hits, bm25_hits])
     return rerank(query, merged, top_n=5)
 ```
 
@@ -1352,6 +1657,9 @@ def rrf_fusion(result_lists, k=60):
 RRF 不要求 dense_score 和 sparse_score 同一量纲
 如果要加权融合，必须先归一化不同分数
 hybrid search 召回候选通常还需要 rerank
+建库时如果没有 sparse index，只能临时扫描原文做关键词匹配，不适合大规模数据
+dense top_k 和 sparse top_k 通常要大于最终上下文数量，例如各取 20-50，再 rerank 到 3-8
+需要记录 matched_by / dense_score / sparse_score / fusion_score，方便排查命中原因
 ```
 
 ### 13.4 Metadata Filtered Retrieval

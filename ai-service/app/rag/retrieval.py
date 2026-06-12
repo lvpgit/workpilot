@@ -1,14 +1,15 @@
 import logging
 from dataclasses import dataclass
+from hashlib import sha256
 
 from app.config import config
 from app.rag.embedding_client import embed_text
+from app.rag.lexical_search import search_keyword_chunks
 from app.rag.reranker import rerank_knowledge
 from app.rag.vector_store import search_similar_chunks
 from app.schemas import KnowledgeContextItem
 
 logger = logging.getLogger(__name__)
-
 
 @dataclass(frozen=True)
 class RagRetrievalResult:
@@ -47,10 +48,32 @@ def retrieve_knowledge_details(
 
     # 将用户问题转换为向量后，调用 Qdrant 获取候选知识片段。
     query_embedding = embed_text(normalized_query)
-    results = search_similar_chunks(query_embedding, limit)
+    vector_results = [
+        item.model_copy(update={"retrieval_source": "vector"})
+        for item in search_similar_chunks(query_embedding, limit)
+    ]
+    keyword_results = (
+        search_keyword_chunks(normalized_query, config.rag_keyword_top_k)
+        if config.rag_hybrid_enabled
+        else []
+    )
+    results = (
+        fuse_hybrid_results(
+            vector_results,
+            keyword_results,
+            limit=limit,
+            rrf_k=config.rag_hybrid_rrf_k,
+        )
+        if config.rag_hybrid_enabled
+        else vector_results
+    )
 
-    # 保留向量阈值过滤结果，用于评估固定阈值对召回质量的影响。
-    filtered_results = filter_by_score_threshold(results, config.rag_score_threshold)
+    # 混合检索后的分数不再等价于向量相似度，因此不使用向量阈值裁剪融合结果。
+    filtered_results = (
+        results
+        if config.rag_hybrid_enabled
+        else filter_by_score_threshold(results, config.rag_score_threshold)
+    )
     final_results = filtered_results
 
     # 开启重排序时，对原始 TopK 候选进行精排，避免固定向量阈值提前丢弃有效片段。
@@ -70,8 +93,9 @@ def retrieve_knowledge_details(
             final_results = filtered_results[:config.rag_rerank_top_n]
 
     logger.info(
-        "RAG 检索编排完成，topK=%s，原始命中数=%s，向量阈值过滤后命中数=%s，最终命中数=%s，相似度阈值=%s",
+        "RAG 检索编排完成，topK=%s，hybrid=%s，原始命中数=%s，向量阈值过滤后命中数=%s，最终命中数=%s，相似度阈值=%s",
         limit,
+        config.rag_hybrid_enabled,
         len(results),
         len(filtered_results),
         len(final_results),
@@ -82,6 +106,89 @@ def retrieve_knowledge_details(
         filtered_results=filtered_results,
         final_results=final_results,
     )
+
+
+def fuse_hybrid_results(
+    vector_results: list[KnowledgeContextItem],
+    keyword_results: list[KnowledgeContextItem],
+    *,
+    limit: int,
+    rrf_k: int,
+) -> list[KnowledgeContextItem]:
+    """
+    功能描述：使用 Reciprocal Rank Fusion 融合向量召回和关键词召回结果。
+    参数描述：vector_results 为向量结果，keyword_results 为关键词结果，limit 为返回数量，rrf_k 为 RRF 平滑参数。
+    返回值描述：返回按融合分数排序的知识片段。
+    """
+    if limit <= 0:
+        raise ValueError("融合检索数量必须大于 0")
+    if rrf_k <= 0:
+        raise ValueError("RRF 参数必须大于 0")
+
+    merged: dict[str, KnowledgeContextItem] = {}
+    scores: dict[str, float] = {}
+    for source, results in (("vector", vector_results), ("keyword", keyword_results)):
+        for rank, item in enumerate(results, start=1):
+            key = build_context_key(item)
+            scores[key] = scores.get(key, 0.0) + 1 / (rrf_k + rank)
+            if key not in merged:
+                merged[key] = item.model_copy(update={
+                    "retrieval_source": merge_retrieval_source(item.retrieval_source, source),
+                })
+                continue
+            merged[key] = merge_context_items(merged[key], item, source)
+
+    ranked_keys = sorted(scores, key=scores.get, reverse=True)
+    return [
+        merged[key].model_copy(update={
+            "hybrid_score": round(scores[key], 6),
+            "retrieval_source": merged[key].retrieval_source or "hybrid",
+        })
+        for key in ranked_keys[:limit]
+    ]
+
+
+def merge_context_items(
+    existing: KnowledgeContextItem,
+    incoming: KnowledgeContextItem,
+    source: str,
+) -> KnowledgeContextItem:
+    """
+    功能描述：合并同一知识片段在不同检索通道中的分数和来源。
+    参数描述：existing 为已存在片段，incoming 为新通道片段，source 为新通道名称。
+    返回值描述：返回合并后的知识片段。
+    """
+    retrieval_source = existing.retrieval_source or ""
+    return existing.model_copy(update={
+        "lexical_score": existing.lexical_score if existing.lexical_score is not None else incoming.lexical_score,
+        "retrieval_source": merge_retrieval_source(retrieval_source, source),
+    })
+
+
+def merge_retrieval_source(existing_source: str | None, source: str) -> str:
+    """
+    功能描述：合并知识片段的检索来源标签。
+    参数描述：existing_source 为已有来源标签，source 为新增来源标签。
+    返回值描述：返回按首次出现顺序去重后的来源字符串。
+    """
+    source_parts = [part for part in (existing_source or "").split("+") if part]
+    if source not in source_parts:
+        source_parts.append(source)
+    return "+".join(source_parts)
+
+
+def build_context_key(item: KnowledgeContextItem) -> str:
+    """
+    功能描述：为知识片段构造跨检索通道去重键。
+    参数描述：item 为知识片段。
+    返回值描述：优先使用 chunk_id，其次使用文档和片段序号，最后退化为正文 hash。
+    """
+    if item.chunk_id is not None:
+        return f"chunk:{item.chunk_id}"
+    if item.document_id is not None and item.chunk_index is not None:
+        return f"document:{item.document_id}:chunk:{item.chunk_index}"
+    content_digest = sha256(item.content.encode("utf-8")).hexdigest()
+    return f"content:{content_digest}"
 
 
 def filter_by_score_threshold(

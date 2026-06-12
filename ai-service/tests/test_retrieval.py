@@ -1,17 +1,21 @@
+from collections import Counter
 from unittest import TestCase
 from unittest.mock import patch
 
 from app.rag.retrieval import (
     filter_by_score_threshold,
+    fuse_hybrid_results,
     retrieve_knowledge,
     retrieve_knowledge_details,
 )
+from app.rag.lexical_search import score_bm25, tokenize
 from app.rag.vector_store import to_knowledge_context
 from app.schemas import KnowledgeContextItem
 
 
 class RetrievalTest(TestCase):
     @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
+    @patch("app.rag.retrieval.config.rag_hybrid_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
     def test_retrieve_knowledge_embeds_query_and_searches_qdrant(self, embed_text, search_similar_chunks):
@@ -24,6 +28,7 @@ class RetrievalTest(TestCase):
         search_similar_chunks.assert_called_once_with([0.1, 0.2], 3)
 
     @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
+    @patch("app.rag.retrieval.config.rag_hybrid_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
     def test_retrieve_knowledge_filters_low_score_results(self, _, search_similar_chunks):
@@ -37,6 +42,7 @@ class RetrievalTest(TestCase):
         self.assertEqual(["高相关片段"], [item.content for item in results])
 
     @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
+    @patch("app.rag.retrieval.config.rag_hybrid_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
     def test_retrieve_knowledge_details_returns_raw_and_filtered_results(self, _, search_similar_chunks):
@@ -54,6 +60,7 @@ class RetrievalTest(TestCase):
         self.assertEqual(result.filtered_results, result.final_results)
 
     @patch("app.rag.retrieval.rerank_knowledge")
+    @patch("app.rag.retrieval.config.rag_hybrid_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
     def test_retrieve_knowledge_uses_reranked_results(self, _, search_similar_chunks, rerank_knowledge):
@@ -72,6 +79,7 @@ class RetrievalTest(TestCase):
         self.assertEqual(["精排后更相关"], [item.content for item in result])
 
     @patch("app.rag.retrieval.rerank_knowledge", side_effect=RuntimeError("模拟重排序异常"))
+    @patch("app.rag.retrieval.config.rag_hybrid_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
     def test_retrieve_knowledge_falls_back_when_rerank_fails(self, _, search_similar_chunks, __):
@@ -83,6 +91,55 @@ class RetrievalTest(TestCase):
         result = retrieve_knowledge("支付失败怎么处理？")
 
         self.assertEqual(["高相关片段"], [item.content for item in result])
+
+    @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
+    @patch("app.rag.retrieval.config.rag_hybrid_enabled", True)
+    @patch("app.rag.retrieval.search_keyword_chunks")
+    @patch("app.rag.retrieval.search_similar_chunks")
+    @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
+    def test_retrieve_knowledge_uses_hybrid_results(self, _, search_similar_chunks, search_keyword_chunks):
+        vector_only = KnowledgeContextItem(chunk_id=1, content="向量命中", score=0.2)
+        keyword_only = KnowledgeContextItem(chunk_id=2, content="关键词命中", lexical_score=3.2)
+        search_similar_chunks.return_value = [vector_only]
+        search_keyword_chunks.return_value = [keyword_only]
+
+        result = retrieve_knowledge_details("二级故障同步进度", top_k=2)
+
+        search_keyword_chunks.assert_called_once()
+        self.assertEqual(["向量命中", "关键词命中"], [item.content for item in result.raw_results])
+        self.assertEqual(result.raw_results, result.filtered_results)
+        self.assertTrue(all(item.hybrid_score is not None for item in result.raw_results))
+
+    def test_fuse_hybrid_results_deduplicates_and_marks_sources(self):
+        shared_vector = KnowledgeContextItem(chunk_id=1, content="重复扣款", score=0.8)
+        shared_keyword = KnowledgeContextItem(chunk_id=1, content="重复扣款", lexical_score=4.2)
+        keyword_only = KnowledgeContextItem(chunk_id=2, content="支付超时", lexical_score=3.1)
+
+        result = fuse_hybrid_results(
+            [shared_vector],
+            [shared_keyword, keyword_only],
+            limit=3,
+            rrf_k=60,
+        )
+
+        self.assertEqual([1, 2], [item.chunk_id for item in result])
+        self.assertEqual("vector+keyword", result[0].retrieval_source)
+        self.assertEqual(4.2, result[0].lexical_score)
+        self.assertGreater(result[0].hybrid_score, result[1].hybrid_score)
+
+    def test_score_bm25_ranks_keyword_matched_chunk_first(self):
+        query_terms = tokenize("重复扣款怎么处理")
+        matched = KnowledgeContextItem(chunk_id=1, content="重复扣款需要先核对支付流水。")
+        unrelated = KnowledgeContextItem(chunk_id=2, content="员工登录工作台需要验证码。")
+        documents = (
+            (matched, Counter(tokenize(matched.content)), len(tokenize(matched.content))),
+            (unrelated, Counter(tokenize(unrelated.content)), len(tokenize(unrelated.content))),
+        )
+
+        result = score_bm25(query_terms, documents)
+
+        self.assertEqual(1, result[0][0].chunk_id)
+        self.assertGreater(result[0][1], 0)
 
     def test_to_knowledge_context_maps_qdrant_payload(self):
         result = to_knowledge_context({

@@ -19,6 +19,9 @@ class KnowledgeContextItem(BaseModel):
     prev_chunk_index: int | None = None
     next_chunk_index: int | None = None
     score: float | None = None
+    lexical_score: float | None = None
+    hybrid_score: float | None = None
+    retrieval_source: str | None = None
     rerank_score: float | None = None
 
 
