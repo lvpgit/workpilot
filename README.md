@@ -118,6 +118,8 @@ npm run build
 - [LangGraph 记忆机制](docs/langgraph-memory.md)
 - [实时通信协议](docs/realtime-protocols.md)
 - [LangChain / LangGraph Streaming](docs/langchain-langgraph-streaming.md)
+- [模型微调学习笔记](docs/fine-tuning-learning.md)
+- [Reranker 微调实验计划](docs/reranker-finetuning-plan.md)
 - [开发路线图](docs/roadmap.md)
 
 ## 后续演进
