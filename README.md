@@ -95,8 +95,8 @@ npm run build
 
 - 用户登录与角色模型
 - Redis Session 登录态、权限校验和审计日志
-- 知识文档上传、解析、切分、Embedding 和 Qdrant 检索
-- LangGraph Agent、工具调用、RAG 路由、query rewrite 和 rerank
+- 知识文档上传、解析、标题/段落感知切分、dense/sparse embedding 和 Qdrant native hybrid 检索
+- LangGraph Agent、工具调用、RAG 路由、query rewrite、Qdrant RRF 混合召回和本地 model rerank
 - 基于 `conversation_id -> thread_id` 的短期多轮记忆、上下文窗口裁剪和较早消息摘要
 - 可配置 Redis checkpointer、7 天 TTL、读取续期和跨服务重启恢复
 - Agent 异步 run、SSE 执行事件、最终回答流式输出和会话历史展示
@@ -107,7 +107,7 @@ npm run build
 - 工单创建与状态流转
 - 前端工作台、知识库、工单和审计日志页面
 
-当前下一步：继续围绕人工确认链路做体验增强，例如补充历史记录中的人工确认标记、确认摘要和更清晰的执行轨迹展示。
+当前进度：RAG 第一轮增强闭环已完成，覆盖标题/段落感知切片、chunk 元数据、dense/sparse 索引、Qdrant native hybrid 检索和 `BAAI/bge-reranker-v2-m3` 本地模型重排。下一步可进入 query decomposition、metadata filter、权限感知检索或 RAG 质量评估增强。
 
 ## 关键文档
 

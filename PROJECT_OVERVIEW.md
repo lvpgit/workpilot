@@ -20,8 +20,8 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
-当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。后续重点是补充人工确认体验和执行轨迹展示；SSE 断线补发、生产级网关配置和容量治理先记录为后续系统治理项。
+当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
+当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成；后续可以在 query decomposition、metadata filter、权限感知检索、RAG 质量评估或人工确认体验中选择下一条主线。
 
 ### 知识库
 
@@ -33,7 +33,7 @@ Agent 是系统里的 AI 助手。
 - 产品说明
 - 历史问题复盘
 
-知识库当前已支持文档上传、内容解析、文本切分、向量化、写入 Qdrant、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。
+知识库当前已支持文档上传、内容解析、标题/段落感知切分、dense/sparse embedding、写入 Qdrant named vectors、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。
 
 ### 工单
 
@@ -92,7 +92,7 @@ docs/         架构、接口、路线图等文档
 - Maven
 - MySQL
 - Springdoc OpenAPI
-- 官方 Qdrant Java client
+- Qdrant HTTP API / 官方 Qdrant Java client
 
 ### AI 服务
 
@@ -175,7 +175,7 @@ web -> backend /api/knowledge/documents/upload -> MinIO + MySQL knowledge_docume
 - 原始文件保存到 MinIO
 - 文档文件名、对象 key、文件大小和解析文本写入 MySQL
 - 上传后自动切分文本并写入 `knowledge_chunks`
-- 上传后自动执行 embedding 并写入 Qdrant
+- 上传后自动生成 dense/sparse embedding 并写入 Qdrant
 - 文档状态更新为 `INDEXED`
 - 查询知识文档列表
 
@@ -222,21 +222,21 @@ infra/mysql/init/001_schema.sql
 - 上传后自动完成 `PARSED -> CHUNKED -> INDEXED` 状态流转
 - Embedding 抽象和 mock 实现
 - 知识库索引编排，`PENDING` chunk 可标记为 `INDEXED`
-- VectorStore 抽象和官方 Qdrant Java client 实现，索引流程已通过 VectorStore 返回 `vectorId`
-- 上传知识文档后自动执行切分和索引，当前索引目标为 Qdrant
+- VectorStore 抽象和 Qdrant 写入实现，索引流程已通过 VectorStore 返回 `vectorId`
+- 上传知识文档后自动执行标题/段落感知切分和索引，当前索引目标为 Qdrant collection `workpilot_knowledge_chunks_hybrid`
 - 知识检索服务，输入问题后生成查询向量并调用 Qdrant search 返回相关 chunk
 - 知识检索调试接口：`POST /api/knowledge/search`
 - Agent 对话已接入知识检索命中结果，并返回真实 `knowledge://...` citations
 - Agent 问答阶段固定由 ai-service 执行 RAG 检索；backend 调用 ai-service 时只传 `conversation_id` 和 `message`
 - 前端 Agent 工作台已将知识库 citations 展示为引用卡片
 - 第三方客户端配置收敛：`MinioClient`、`QdrantClient`、AI 服务 `RestClient` 已统一声明为 Spring Bean，相关配置已通过 `@ConfigurationProperties` 管理
-- Embedding provider 可配置：默认使用 mock，本地或生产可通过 `EMBEDDING_PROVIDER=openai` 切换到基于官方 `openai-java` SDK 的 embedding 服务
+- Embedding provider 可配置：当前 native hybrid 路线使用 `EMBEDDING_PROVIDER=ai-service`，由 ai-service 返回 dense embedding 和 FastEmbed sparse embedding；mock provider 仍用于测试
 - 后端支持启动时自动加载项目 `.env`
 - 引用来源增强：Agent 引用卡片已展示文档标题、文件名、片段 ID、相似度和命中片段预览
 - ai-service 已接入真实 LLM：通过 Pydantic Settings 加载配置，LLM 客户端懒加载，workflow 基于知识片段生成回答并保留 fallback
 - ai-service prompt 已区分知识问答和普通对话：稳定行为规则放在 `SYSTEM_PROMPT`，user message 只承载本轮用户问题和知识片段；无知识片段时仍可自然回应问候、自我介绍、用户偏好和“你是谁”等会话问题
 - ai-service 可观测性：`/health` 暴露 LLM 配置状态和进程内 fallback 计数，日志记录 LLM 调用耗时和失败异常类型，支持通过 `LOG_LEVEL` 配置日志级别
-- ai-service 已新增 query embedding、Qdrant search 和 retrieval 编排模块；workflow 会自行完成问答阶段知识检索
+- ai-service 已新增 query embedding、sparse embedding、Qdrant native hybrid search 和 retrieval 编排模块；workflow 会自行完成问答阶段知识检索
 - 后端索引写入 Qdrant 时已补充 `documentTitle`、`fileName` payload
 - backend 已移除 Agent 问答阶段的 `RAG_SEARCH_LOCATION` 切换和知识片段传递逻辑
 - ai-service `/health` 已暴露 Qdrant URL、collection 和 RAG topK
@@ -302,8 +302,8 @@ infra/mysql/init/001_schema.sql
 - AI 服务已增加结构化信息来源路由，无关问题、工具类问题和可复用最近知识片段的问题会跳过 Qdrant
 - AI 服务已增加同一会话内最近知识片段复用：后续 RAG 追问会先判断上一轮 `recent_knowledge_context` 是否足够，足够时跳过 Qdrant 检索
 - Agent 响应 `steps` 已包含 `source_route`、`tool_hint`、`retrieval_route`、`retrieval_reason`、`retrieval_query` 和 `retrieval_error`，便于前端联调路由和检索行为
-- AI 服务已增加向量相似度阈值过滤和基于现有 LLM 的结构化 rerank
-- 新增 RAG 离线评估集和评估脚本，接入 query rewrite 后最终目标文档命中率为 `94.74%`
+- AI 服务已增加向量相似度阈值过滤、LLM rerank provider 和本地 model rerank provider；当前本地模型使用 `BAAI/bge-reranker-v2-m3`
+- 新增 RAG 离线评估集和评估脚本；native hybrid + model rerank 最新评估为 `routeAccuracy=100%`、`finalExpectedDocumentHitRate=100%`、`finalExpectedHeadingHitRate=100%`、`finalExpectedKeywordsHitRate=76%`、`queryRewriteAccuracy=75%`、`rerankedButNoResultCases=0`
 - 新增 `docs/rag.md` 和 `docs/langgraph.md`
 - 后端统一异常响应
 - 参数校验错误格式化
@@ -328,24 +328,23 @@ infra/mysql/init/001_schema.sql
 
 ## 下一步计划
 
-### 1. 人工确认体验与写工具扩展
+### 1. RAG 下一阶段增强
 
-- 当前 `create_ticket` 已完成节点级 interrupt/resume 主链路，确认、拒绝、编辑均已联调通过；`update_ticket_status` 已作为工具内部 interrupt 样例接入。
-- 下一步可补充历史记录中的人工确认标记、完成后的确认摘要展示，以及更完整的执行轨迹说明。
-- 后续新增写工具时先判断采用节点级审批还是工具内部 `interrupt`：节点级审批更利于集中治理，工具内部 interrupt 更适合工具自包含确认逻辑或机制练习。
+- 当前 RAG 第一轮增强已完成：标题/段落感知切片、chunk 元数据、dense/sparse 索引、Qdrant RRF 混合召回和本地 model rerank 均已接入并通过评估验证。
+- `BAAI/bge-reranker-v2-m3` 使用“按分数排序取 TopN”的策略，不再沿用 LLM rerank 的固定阈值过滤；最新评估中文档命中、标题命中和路由准确率均为 `100%`。
+- 下一阶段可选方向：query decomposition 解决多意图/对比型问题，metadata filter 支持按文档范围/部门/状态过滤，权限感知检索避免返回无权知识，或完善 RAG 质量评估与线上反馈闭环。
 
-### 2. Agent 工具与路由稳定
+### 2. 后续功能增强
 
-- `search_tickets` 和 `web_search` 已完成第一版，继续通过真实问题回归验证 `rag / reuse_recent / tool / direct` 四类信息来源路由。
-- 工单详情、知识文档查询等类似只读工具暂不作为近期重点；当前工单表数据已由 `search_tickets` 覆盖。
-- 工具结果应进入 Agent steps 或后续执行轨迹，便于前端解释“Agent 查了什么、为什么这么回答”。
+- 人工确认体验可以后续补充历史记录中的确认标记、完成后的确认摘要展示，以及更完整的执行轨迹说明。
+- 工具结果可继续沉淀到 Agent steps 或后续执行轨迹，便于前端解释“Agent 查了什么、为什么这么回答”。
 
 ### 3. 后续系统治理
 
 - SSE token 刷新、`Last-Event-ID` 断线补发、生产网关配置和 heartbeat 策略。
 - 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。
 - 长耗时文档解析、embedding、Qdrant 批量索引后续可独立异步化；Redis checkpoint 读写、普通 Qdrant 查询和小文件上传暂不需要单独异步化。
-- 扩充 RAG 离线评估集，并评估专用 rerank、metadata filter、混合检索和 context compression。
+- 扩充 RAG 离线评估集，并评估 query decomposition、metadata filter、context compression 和权限感知检索。
 
 ## 本地启动顺序
 

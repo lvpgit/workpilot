@@ -8,6 +8,7 @@ from app.rag.retrieval import (
     retrieve_knowledge,
     retrieve_knowledge_details,
 )
+from app.rag.reranker import build_model_rerank_passage, rerank_knowledge_with_model
 from app.rag.lexical_search import score_bm25, tokenize
 from app.rag.vector_store import to_knowledge_context
 from app.schemas import KnowledgeContextItem, SparseEmbeddingVector
@@ -60,6 +61,7 @@ class RetrievalTest(TestCase):
         self.assertEqual(result.filtered_results, result.final_results)
 
     @patch("app.rag.retrieval.rerank_knowledge")
+    @patch("app.rag.retrieval.config.rag_rerank_provider", "llm")
     @patch("app.rag.retrieval.config.rag_hybrid_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
@@ -78,7 +80,33 @@ class RetrievalTest(TestCase):
         rerank_knowledge.assert_called_once()
         self.assertEqual(["精排后更相关"], [item.content for item in result])
 
+    @patch("app.rag.retrieval.rerank_knowledge_with_model")
+    @patch("app.rag.retrieval.config.rag_rerank_provider", "model")
+    @patch("app.rag.retrieval.config.rag_hybrid_enabled", False)
+    @patch("app.rag.retrieval.search_similar_chunks")
+    @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
+    def test_retrieve_knowledge_uses_model_reranker_when_configured(
+        self,
+        _,
+        search_similar_chunks,
+        rerank_knowledge_with_model_mock,
+    ):
+        raw_results = [
+            KnowledgeContextItem(content="普通候选", score=0.8),
+            KnowledgeContextItem(content="模型精排候选", score=0.4),
+        ]
+        rerank_knowledge_with_model_mock.return_value = [
+            raw_results[1].model_copy(update={"rerank_score": 0.93}),
+        ]
+        search_similar_chunks.return_value = raw_results
+
+        result = retrieve_knowledge("支付失败怎么处理？")
+
+        rerank_knowledge_with_model_mock.assert_called_once()
+        self.assertEqual(["模型精排候选"], [item.content for item in result])
+
     @patch("app.rag.retrieval.rerank_knowledge", side_effect=RuntimeError("模拟重排序异常"))
+    @patch("app.rag.retrieval.config.rag_rerank_provider", "llm")
     @patch("app.rag.retrieval.config.rag_hybrid_enabled", False)
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
@@ -187,3 +215,37 @@ class RetrievalTest(TestCase):
     def test_filter_by_score_threshold_rejects_invalid_threshold(self):
         with self.assertRaisesRegex(ValueError, "相似度阈值必须在 0 到 1 之间"):
             filter_by_score_threshold([], 1.01)
+
+    @patch("app.rag.reranker.compute_model_rerank_scores", return_value=[0.001, 0.91, 0.02])
+    def test_rerank_knowledge_with_model_sorts_and_returns_top_n_candidates(self, compute_scores):
+        candidates = [
+            KnowledgeContextItem(content="低相关", document_title="文档 A"),
+            KnowledgeContextItem(content="最高相关", document_title="文档 B"),
+            KnowledgeContextItem(content="中等相关", document_title="文档 C"),
+        ]
+
+        result = rerank_knowledge_with_model(
+            "怎么处理支付失败？",
+            candidates,
+            top_n=2,
+            score_threshold=0.5,
+        )
+
+        compute_scores.assert_called_once()
+        self.assertEqual(["最高相关", "中等相关"], [item.content for item in result])
+        self.assertEqual([0.91, 0.02], [item.rerank_score for item in result])
+
+    @patch("app.rag.reranker.config.rag_rerank_passage_max_chars", 40)
+    def test_build_model_rerank_passage_includes_metadata_and_truncates_content(self):
+        item = KnowledgeContextItem(
+            document_title="支付失败手册",
+            file_name="pay.md",
+            heading_path="支付失败手册 > 重复扣款",
+            section_title="重复扣款",
+            content="收到重复扣款反馈后，应先核对订单号和支付流水。",
+        )
+
+        passage = build_model_rerank_passage(item)
+
+        self.assertIn("文档标题：支付失败手册", passage)
+        self.assertLessEqual(len(passage), 40)

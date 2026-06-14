@@ -19,11 +19,11 @@
 ## 已完成：Phase 3 RAG 与质量控制
 
 - 文档上传到 MinIO
-- 文档解析、切分、向量化
-- Qdrant 检索
+- 文档解析、标题/段落感知切分、向量化
+- Qdrant dense 检索与 native hybrid 检索
 - 答案引用来源展示
 - 检索质量评价
-- 检索路由、query rewrite、向量阈值过滤和 LLM rerank
+- 检索路由、query rewrite、向量阈值过滤、Qdrant RRF 混合召回和本地 model rerank
 
 ## 已完成：Phase 4 LangGraph 短期记忆持久化
 
@@ -123,12 +123,32 @@
 - 工具内部 `interrupt` 场景已补充 `GraphInterrupt` 放行逻辑，避免暂停信号被工具执行节点当作普通异常吞掉
 - 工单查询、创建、状态更新工具的 backend 调用失败已改为结构化工具结果，避免普通业务失败直接阻断 Agent 后续回答
 
-## 当前：Phase 9.5 人工确认体验与写工具扩展
+## 已完成：Phase 10 RAG 增强
 
-- 补充历史记录中的人工确认标记和审批摘要展示
-- 为更多写操作工具选择合适的人工确认形态：节点级审批适合统一治理，工具内部 `interrupt` 适合工具自包含确认
-- 继续补权限、审计、幂等和失败补偿细节
-- 评估是否将更细粒度的真实 Agent 节点执行轨迹落库
+- 已新增更丰富的 `rag_cases.json` 评估集，并支持保存 raw / filtered / final hits。
+- 已完成标题/段落感知 chunker，chunk metadata 支持更细的标题、层级和预览信息。
+- 已升级 Qdrant 到 `v1.17.1`，并接入 Qdrant native hybrid search。
+- 索引阶段由 backend 调用 ai-service `/embeddings/knowledge`，同时获取 dense embedding 和 FastEmbed sparse embedding。
+- Qdrant collection 使用 `workpilot_knowledge_chunks_hybrid`，写入 named dense vector 和 named sparse vector。
+- 查询阶段由 ai-service 生成 dense/sparse query，使用 Qdrant prefetch + RRF fusion 做混合召回。
+- 已新增 rerank provider：保留原 LLM rerank，新接入 `BAAI/bge-reranker-v2-m3` 本地模型重排。
+- model rerank 已改为按分数排序取 TopN，不再使用固定阈值过滤，避免不同问题分数分布差异导致候选被清空。
+- 用户已完成前后端联调：知识文档可重建为 dense/sparse 索引，Agent 问答可检索出相关片段并展示引用。
+- 最新一次 model rerank 评估结果为：`routeAccuracy=100%`、`finalExpectedDocumentHitRate=100%`、`finalExpectedHeadingHitRate=100%`、`finalExpectedKeywordsHitRate=76%`、`queryRewriteAccuracy=75%`、`rerankedButNoResultCases=0`。
+
+## 后续：RAG 深化方向
+
+- Query decomposition：将对比型、多意图、跨章节问题拆成多个子查询分别检索，再合并证据。
+- Metadata filter：按租户、部门、文档状态、知识库范围、文档类型等元数据限制召回范围。
+- 权限感知检索：结合用户角色、部门和知识权限，避免返回无权查看的片段。
+- RAG 质量评估增强：区分召回、重排、答案事实性和最终回答采纳反馈。
+
+## 后续：人工确认体验与写工具扩展
+
+- 补充历史记录中的人工确认标记和审批摘要展示。
+- 为更多写操作工具选择合适的人工确认形态：节点级审批适合统一治理，工具内部 `interrupt` 适合工具自包含确认。
+- 继续补权限、审计、幂等和失败补偿细节。
+- 评估是否将更细粒度的真实 Agent 节点执行轨迹落库。
 
 ## 后续：系统治理与生产化边界
 

@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-06-08
+更新时间：2026-06-14
 
 ## 当前项目位置
 
@@ -17,6 +17,61 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 ```text
 用户提问 -> Agent 分析 -> 工具/RAG/联网搜索 -> 敏感写操作人工确认 -> resume 继续执行 -> 运行记录落库 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
+
+## 2026-06-14 主要变更
+
+- RAG 第一轮增强闭环已完成：
+  - 标题/段落感知 chunker 已接入，chunk 元数据包含 `chunkType`、`sectionTitle`、`headingPath`、offset 和前后片段信息。
+  - 索引阶段已由 backend 调用 ai-service `/embeddings/knowledge`，同时写入 dense vector 和 sparse vector。
+  - Qdrant collection 使用 `workpilot_knowledge_chunks_hybrid`，正式检索链路使用 Qdrant native hybrid search。
+  - 查询阶段由 ai-service 生成 dense/sparse query，使用 Qdrant `prefetch` + `FusionQuery(RRF)` 融合召回。
+  - rerank 已新增 provider 分支：保留原 LLM rerank，同时接入 `BAAI/bge-reranker-v2-m3` 本地 model rerank。
+  - model rerank 已改为按分数排序取 TopN，不再使用固定阈值过滤，避免不同 query 分数分布差异导致有效候选被清空。
+- 最新 model rerank 评估结果：
+  - `totalCases=30`
+  - `routeAccuracy=100.00%`
+  - `rawExpectedDocumentHitRate=100.00%`
+  - `filteredExpectedDocumentHitRate=100.00%`
+  - `finalExpectedDocumentHitRate=100.00%`
+  - `finalExpectedHeadingHitRate=100.00%`
+  - `finalExpectedKeywordsHitRate=76.00%`
+  - `queryRewriteAccuracy=75.00%`
+  - `falseRetrievalCases=0`
+  - `filteredOutAllResultCases=0`
+  - `rerankedButNoResultCases=0`
+- 当前判断：
+  - 本轮 RAG 升级链路已经覆盖切片、索引元数据、dense/sparse 索引、hybrid 检索和 model rerank。
+  - 剩余 `finalExpectedKeywordsHitRate=76%` 更偏向评估口径、多意图问题和对比型问题的证据覆盖，不是 RAG 主链路不可用。
+  - 下一阶段可从 query decomposition、metadata filter、权限感知检索、RAG 质量评估或线上反馈闭环中选择。
+
+## 2026-06-12 主要变更
+
+- RAG 增强主线进入 native hybrid search：
+  - Qdrant 服务端已升级到 `qdrant/qdrant:v1.17.1`，Python `qdrant-client[fastembed]` 固定到 `1.17.1`。
+  - 当前知识库 collection 为 `workpilot_knowledge_chunks_hybrid`。
+  - backend 索引阶段通过 ai-service `/embeddings/knowledge` 获取 dense embedding 和 FastEmbed sparse embedding。
+  - Qdrant point 已写入 named dense vector 和 named sparse vector，payload 继续保留文档、chunk、标题、文件名和预览相关信息。
+  - ai-service 查询阶段会同时生成 dense/sparse query，使用 Qdrant `prefetch` + `FusionQuery(RRF)` 做 native hybrid 召回。
+  - 用户已完成前后端联调：知识文档可重建为 dense/sparse 索引，Agent 问答可检索出相关片段并在前端展示引用。
+- 新增 Qdrant hybrid smoke 脚本：
+  - `ai-service/evaluation/smoke_qdrant_hybrid.py`
+  - 已验证本地 dense 模型 `BAAI/bge-small-zh-v1.5` 和 sparse 模型 `Qdrant/bm25` 可以写入、查询并清理临时 collection。
+- RAG 离线评估已扩充并完成全量文档运行；修正信息来源路由后的最新结果：
+  - `totalCases=30`
+  - `routeAccuracy=100.00%`
+  - `rawExpectedDocumentHitRate=100.00%`
+  - `filteredExpectedDocumentHitRate=100.00%`
+  - `finalExpectedDocumentHitRate=100.00%`
+  - `finalExpectedHeadingHitRate=100.00%`
+  - `finalExpectedKeywordsHitRate=76.00%`
+  - `queryRewriteAccuracy=75.00%`
+  - `falseRetrievalCases=0`
+  - `filteredOutAllResultCases=0`
+  - `rerankedButNoResultCases=1`
+- 已对两个明显误路由问题做小范围修正：
+  - “公司网络外访问工作台”优先走企业知识库 RAG，避免被“网络外”误判为联网搜索。
+  - “退款超过 24 小时仍处理中”优先走企业知识库 RAG，避免被误判为 direct。
+  - 重新评估后路由准确率已恢复到 `100%`。
 
 ## 2026-06-08 主要变更
 
@@ -400,11 +455,13 @@ cd backend
 mvn test
 ```
 
-当前结果：
+当前最新完整测试状态：
 
 ```text
-Tests run: 53, Failures: 0, Errors: 0, Skipped: 0
-BUILD SUCCESS
+本轮 RAG 改造后，mvn -q -DskipTests compile 已通过。
+mvn test 暂未全量通过，失败点在既有 TicketResponseServiceTest 签名未同步：
+TicketService.search / TicketMapper.search 已新增 priority 等参数，但测试仍按旧参数调用。
+该失败与 native hybrid RAG 改造无直接关系。
 ```
 
 AI 服务：
@@ -414,11 +471,12 @@ cd ai-service
 conda run -n agent-dev python -m unittest discover -s tests
 ```
 
-当前结果：
+当前最新验证：
 
 ```text
-Ran 93 tests
-OK
+python -m compileall ai-service\app 通过。
+python -m unittest ai-service.tests.test_retrieval -v 通过。
+decide_retrieval_node 定向路由验证通过：internal access -> rag，refund timeout -> rag，ticket query -> search_tickets，recent AI news -> web_search。
 ```
 
 前端：
@@ -432,7 +490,7 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：围绕已跑通的人工确认链路做体验增强和新审批工具扩展，而不是继续堆类似只读查询工具。
+下一步建议做：RAG 第一轮增强已经收口，建议从 query decomposition、metadata filter、权限感知检索、RAG 质量评估或新的 Agent 功能增强中选择下一条主线。
 
 当前完成情况：
 
@@ -447,12 +505,18 @@ npm run build
 9. `decide_retrieval_node` 已升级为信息来源路由，前端步骤会展示 `source_route` 和 `tool_hint`。
 10. `create_ticket` 人工确认写操作链路已完成，确认、拒绝、编辑三类 resume 均已真实联调通过。
 11. `update_ticket_status` 已作为第二个写工具接入，采用工具内部 `interrupt`，用于修改工单状态并练习工具级暂停 / 恢复。
+12. 标题/段落感知 chunker 已接入，前端引用卡片可展示更准确的文档标题、片段和预览。
+13. Qdrant native hybrid RAG 已接入，索引阶段写入 dense/sparse vectors，查询阶段使用 Qdrant RRF 混合召回。
+14. Qdrant native hybrid RAG 已接入，索引阶段写入 dense/sparse vectors，查询阶段使用 Qdrant RRF 混合召回。
+15. Rerank provider 已升级：保留 LLM rerank，并新增 `BAAI/bge-reranker-v2-m3` 本地 model rerank。
+16. model rerank 使用“排序后取 TopN”，不再使用固定分数阈值过滤；最新评估中 route、raw/filtered/final document hit 和 heading hit 均为 `100%`，`rerankedButNoResultCases=0`。
 
 建议后续顺序：
 
-1. 优先补人工确认体验：历史 run 标记、完成后确认摘要、审批 payload 展示优化。
-2. 后续写工具接入时先判断采用节点级审批还是工具内部 `interrupt`；前者适合统一治理，后者适合练习或工具自包含审批。
-3. 继续用真实问题回归验证信息来源路由和工具选择稳定性。
+1. 如果继续 RAG，优先做 query decomposition，用于“有什么区别 / 是否一样 / 分别是什么”这类多意图问题。
+2. 其次可做 metadata filter，为后续按租户、部门、文档状态、知识库范围过滤召回打基础。
+3. 再往后做权限感知检索，避免返回用户无权访问的知识片段。
+4. 如果暂停 RAG，可以切回人工确认体验、更多写工具、执行轨迹落库或系统治理。
 
 暂缓项：
 
@@ -460,13 +524,14 @@ npm run build
 - 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。
 - 长耗时文档解析、embedding、Qdrant 批量索引等任务的独立异步化。
 - 更完整的执行轨迹落库、审计回放和容量监控。
+- 清理或明确标注旧 local BM25 工具代码的定位；当前正式检索链路已经使用 Qdrant native hybrid。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md 和 docs/roadmap.md，然后继续回归验证 Phase 8 Agent 工具调用和信息来源路由。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md 和 docs/roadmap.md，然后从 query decomposition、metadata filter、权限感知检索、RAG 质量评估或 Agent 功能增强中选择下一步主线。
 ```
 
 如果继续人工确认主线，可以说：

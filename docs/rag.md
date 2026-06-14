@@ -33,10 +33,11 @@ AI 服务负责问答阶段的 RAG 检索、检索路由、结果过滤、rerank
 用户问题
 -> 判断是否需要检索知识库
 -> 根据最近对话历史改写独立检索问题
--> query embedding
--> Qdrant TopK 向量召回
+-> dense/sparse query embedding
+-> Qdrant dense + sparse prefetch
+-> RRF fusion 混合召回
 -> 向量阈值过滤
--> LLM rerank
+-> rerank provider
 -> TopN 知识片段
 -> 提供给回答 LLM
 ```
@@ -52,8 +53,8 @@ web 上传文档
 -> MySQL 保存 knowledge_documents
 -> 文本解析
 -> 文本切分为 knowledge_chunks
--> embedding
--> Qdrant upsert point
+-> dense/sparse embedding
+-> Qdrant upsert named vectors
 -> 文档状态更新为 INDEXED
 ```
 
@@ -67,6 +68,13 @@ chunkId
 chunkIndex
 content
 charCount
+```
+
+当前 Qdrant collection 为 `workpilot_knowledge_chunks_hybrid`，使用 named vectors 保存：
+
+```text
+dense  稠密向量，用于语义召回
+sparse 稀疏向量，用于关键词 / BM25 风格召回
 ```
 
 ### 3.2 问答检索链路
@@ -115,7 +123,7 @@ retrieval_error=...
 改写后的 `retrieval_query` 会用于 embedding、Qdrant 和 rerank。关闭 rewrite、没有历史或改写失败时，
 会降级为本轮用户原始问题。
 
-### 3.3 向量召回
+### 3.3 Native hybrid 召回
 
 AI 服务通过：
 
@@ -129,13 +137,17 @@ app/rag/retrieval.py
 
 ```text
 retrieval_query
--> embedding 向量
+-> dense embedding
+-> sparse embedding
 -> Qdrant query_points
--> Cosine 相似度排序
+-> dense / sparse prefetch
+-> RRF fusion
 -> raw_results
 ```
 
-`raw_results` 表示 Qdrant 原始 TopK 候选片段。
+`raw_results` 表示 Qdrant 混合召回后的 TopK 候选片段。
+
+当前实现使用 Qdrant 官方 native hybrid search：索引阶段写入 dense 和 sparse 两类 named vectors，查询阶段同时构造 dense query 与 sparse query，再用 Qdrant 的 RRF fusion 合并候选。这样不再依赖 ai-service 本地手写关键词匹配作为正式链路。
 
 ### 3.4 向量阈值过滤
 
@@ -159,7 +171,7 @@ filtered_results
 RAG_SCORE_THRESHOLD=0.5
 ```
 
-### 3.5 LLM rerank
+### 3.5 Rerank provider
 
 当前通过：
 
@@ -167,7 +179,14 @@ RAG_SCORE_THRESHOLD=0.5
 app/rag/reranker.py
 ```
 
-使用现有 LLM 对 Qdrant 原始 TopK 逐片段评分：
+当前支持两种 provider：
+
+```text
+llm    使用现有 LLM 对候选片段结构化评分
+model  使用本地 BAAI/bge-reranker-v2-m3 对 query-passage 成对打分
+```
+
+LLM rerank 处理流程：
 
 ```text
 用户问题 + 候选片段原文
@@ -177,6 +196,17 @@ app/rag/reranker.py
 -> 按 rerankScore 降序排序
 -> 取 TopN
 ```
+
+model rerank 处理流程：
+
+```text
+用户问题 + 候选片段元数据/正文
+-> 本地 reranker 模型打分
+-> 按 rerankScore 降序排序
+-> 取 TopN
+```
+
+model rerank 不使用固定分数阈值过滤。原因是 cross-encoder reranker 在不同问题上的分数分布差异较大，直接复用 LLM rerank 的 `0.5` 阈值会导致一些有效候选被全部过滤。当前策略是排序后取前 `RAG_RERANK_TOP_N` 个。
 
 最终结果为：
 
@@ -198,6 +228,10 @@ filtered_results[:RAG_RERANK_TOP_N]
 RAG_TOP_K=5
 RAG_SCORE_THRESHOLD=0.65
 RAG_RERANK_ENABLED=true
+RAG_RERANK_PROVIDER=model
+RAG_RERANK_MODEL=BAAI/bge-reranker-v2-m3
+RAG_RERANK_MODEL_PATH=D:\models\bge-reranker-v2-m3
+RAG_RERANK_PASSAGE_MAX_CHARS=1200
 RAG_RERANK_TOP_N=3
 RAG_RERANK_SCORE_THRESHOLD=0.5
 RAG_QUERY_REWRITE_ENABLED=true
@@ -213,11 +247,24 @@ AI Service 不再从根目录读取配置。
 |---|---|
 | `RAG_TOP_K` | Qdrant 初始召回候选数量 |
 | `RAG_SCORE_THRESHOLD` | 向量相似度过滤阈值 |
-| `RAG_RERANK_ENABLED` | 是否开启 LLM rerank |
+| `RAG_RERANK_ENABLED` | 是否开启 rerank |
+| `RAG_RERANK_PROVIDER` | rerank provider，支持 `llm` 和 `model` |
+| `RAG_RERANK_MODEL` | model rerank 使用的模型名称 |
+| `RAG_RERANK_MODEL_PATH` | model rerank 使用的本地模型路径 |
+| `RAG_RERANK_PASSAGE_MAX_CHARS` | model rerank 每个候选 passage 的最大字符数 |
 | `RAG_RERANK_TOP_N` | rerank 后最多提供给回答 LLM 的片段数量 |
-| `RAG_RERANK_SCORE_THRESHOLD` | rerank 最低相关度分数 |
+| `RAG_RERANK_SCORE_THRESHOLD` | LLM rerank 最低相关度分数；model rerank 当前不使用该阈值过滤 |
 | `RAG_QUERY_REWRITE_ENABLED` | 是否为多轮追问生成独立检索问题 |
 | `RAG_QUERY_REWRITE_HISTORY_LIMIT` | query rewrite 最多读取的最近对话轮数 |
+
+与 hybrid search 相关的配置：
+
+| 配置 | 作用 |
+|---|---|
+| `QDRANT_COLLECTION` | 当前使用 `workpilot_knowledge_chunks_hybrid` |
+| `SPARSE_EMBEDDING_MODEL` | sparse embedding 模型，当前为 `Qdrant/bm25` |
+| `SPARSE_EMBEDDING_MODEL_PATH` | sparse 模型本地路径，可用于离线加载 |
+| `RAG_HYBRID_ENABLED` | 是否启用 Qdrant native hybrid 检索 |
 
 ## 5. 向量 score 与 rerankScore
 
@@ -226,7 +273,7 @@ AI Service 不再从根目录读取配置。
 | 项目 | 向量 `score` | `rerankScore` |
 |---|---|---|
 | 输入 | query 向量、chunk 向量 | query 原文、chunk 原文 |
-| 计算方式 | Cosine 相似度 | LLM 对回答相关性的结构化判断 |
+| 计算方式 | Cosine 相似度 / RRF 融合分数 | LLM 结构化评分或本地 reranker 模型成对打分 |
 | 优势 | 快，适合大规模粗召回 | 精度更高，可纠正语义接近但不能回答问题的片段 |
 | 用途 | 召回候选 | 精排、过滤、排序 |
 
@@ -249,14 +296,12 @@ cd ai-service
 python -m evaluation.evaluate_rag
 ```
 
-当前评估集包含 25 条问题：
+当前评估集包含 30 条问题：
 
 ```text
-15 条明确目标文档问题
+24 条明确目标文档问题
 1 条知识库无答案问题
-4 条无需检索的问题
-4 条多轮 query rewrite 问题
-1 条多轮话题切换问题
+若干无需检索、工具路由、联网搜索和多轮 query rewrite 问题
 ```
 
 报告会记录三层结果：
@@ -282,51 +327,50 @@ retrievalQuery      query rewrite 后用于检索的问题
 
 ## 7. 当前评估结论
 
-接入 query rewrite 后的评估结果：
+native hybrid + model rerank 的最近一次评估结果：
 
 ```text
-routeAccuracy                    100%
-rawExpectedDocumentHitRate       100%
-filteredExpectedDocumentHitRate   78.95%
-finalExpectedDocumentHitRate      94.74%
-queryRewriteAccuracy             100%
-falseRetrievalCases               0
-rerankedButNoResultCases          1
+totalCases                         30
+routeAccuracy                     100.00%
+rawExpectedDocumentHitRate        100.00%
+filteredExpectedDocumentHitRate   100.00%
+finalExpectedDocumentHitRate      100.00%
+rawExpectedHeadingHitRate         100.00%
+filteredExpectedHeadingHitRate    100.00%
+finalExpectedHeadingHitRate       100.00%
+finalExpectedKeywordsHitRate       76.00%
+queryRewriteAccuracy               75.00%
+falseRetrievalCases                 0
+retrievedButNoResultCases           0
+filteredOutAllResultCases           0
+rerankedButNoResultCases            0
 ```
 
 说明：
 
-1. 当前 Qdrant TopK 已经能够召回所有目标文档，召回不是主要瓶颈。
-2. 固定向量阈值会误删部分有效片段。
-3. LLM rerank 能够恢复低向量分但真正相关的文档，并纠正部分错排。
-4. 4 条多轮追问都成功保留必要上下文，并命中目标文档。
-5. 无答案问题“公司的会议室预订规则是什么？”经过 rerank 后返回空结果，符合预期。
-
-唯一未命中项：
-
-```text
-问题：生产故障恢复以后是不是就可以直接关闭工单？
-最终命中：sample-knowledge-ticket-flow.md
-```
-
-这不是明显错误。旧工单文档也包含“问题修复并完成验证后，应将状态改为 RESOLVED；业务方确认无误后，应将状态改为 CLOSED”，能够回答问题。后续可以将该文档加入允许命中的期望文档列表。
+1. native hybrid 链路已能完整跑通：索引、检索、model rerank、引用展示均通过前后端联调。
+2. 两个明显误路由修正后，路由准确率已恢复到 `100%`。
+3. 文档命中和标题命中均为 `100%`，说明当前主要瓶颈不在 Qdrant 原始召回层。
+4. keyword 指标仍有未满分项，主要集中在多意图问题、否定问法和 expected miss 用例；其中部分是评估关键词精确匹配偏严格。
+5. query rewrite 未满分项为 `rewrite-account-lock-duration`，当前改写“员工账号连续输错五次密码后多久会恢复？”语义可用，但没有命中期望词“锁定”，更接近评估口径问题。
 
 ## 8. 当前实现的取舍
 
-当前 rerank 使用通用 LLM，适合学习和验证底层逻辑：
+当前保留 LLM rerank，同时默认实验路线已经切到本地 model rerank。
 
-- 无需新增第三方服务密钥。
+LLM rerank 的优点：
+
 - 可以通过结构化输出直观看到评分结果。
-- 可快速验证 rerank 对质量的提升。
+- 更容易处理复杂比较、否定问法和需要解释评分依据的问题。
 
-但企业生产环境通常会替换为专用 rerank 模型：
+model rerank 的优点：
 
 - 延迟更低。
 - 单次成本更低。
 - 评分更稳定。
 - 更适合批量候选片段。
 
-可选方向包括 Cohere Rerank、Jina Reranker、本地 Cross Encoder 或其他兼容服务。
+当前 model rerank 使用 `BAAI/bge-reranker-v2-m3`。它不是用固定阈值判断“是否相关”，而是对候选片段做相对排序后取 TopN。后续如果需要更强的复杂问题理解，可以继续评估 Cohere Rerank、Jina Reranker、本地 Cross Encoder 或 LLM fallback 混合策略。
 
 ## 9. 后续扩展方向
 
@@ -341,16 +385,16 @@ docs/langgraph-memory.md
 
 ### 短期
 
-1. 扩充评估集到 50 至 100 条真实业务问题。
-2. 调整唯一未命中项的评估标注。
+1. 对多意图和对比型问题引入 query decomposition，分别检索后合并证据。
+2. 优先检查 keyword 指标是否应排除 `expected_miss` 用例，或改为按答案关键事实评估。
 3. 记录检索总耗时、embedding 耗时、Qdrant 耗时和 rerank 耗时。
-4. 评估不同 `RAG_TOP_K`、`RAG_RERANK_TOP_N` 和阈值组合。
+4. 评估不同 `RAG_TOP_K`、`RAG_RERANK_TOP_N` 和 query decomposition 策略。
 
 ### 中期
 
-1. 将通用 LLM rerank 替换为专用 rerank 模型。
-2. 增加 metadata filter：租户、部门、文档状态、知识库范围。
-3. 增加 BM25 或关键词检索，与向量召回组成混合检索。
+1. 增加 metadata filter：租户、部门、文档状态、知识库范围。
+2. 增加权限感知检索，避免返回用户无权查看的知识片段。
+3. 继续调优 Qdrant native hybrid：dense/sparse topK、RRF 合并策略和 sparse 模型选择。
 4. 对候选片段去重，减少同一文档重复内容。
 5. 增加 context compression，控制传入回答 LLM 的 Token。
 

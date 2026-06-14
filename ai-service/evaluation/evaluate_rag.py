@@ -13,7 +13,7 @@ from app.rag.retrieval import RagRetrievalResult, retrieve_knowledge_details
 from app.schemas import AgentChatRequest, KnowledgeContextItem
 
 DEFAULT_CASE_FILE = Path(__file__).with_name("rag_cases.json")
-DEFAULT_RESULT_FILE = Path(__file__).with_name("rag_results.json")
+DEFAULT_RESULT_FILE = Path(__file__).with_name("rag_results_reranker.json")
 
 
 class RagEvaluationCase(BaseModel):
@@ -601,6 +601,10 @@ def summarize_results(results: list[RagEvaluationResult]) -> dict[str, Any]:
         "ragKeywordCandidateLimit": config.rag_keyword_candidate_limit,
         "ragHybridRrfK": config.rag_hybrid_rrf_k,
         "ragRerankEnabled": config.rag_rerank_enabled,
+        "ragRerankProvider": config.rag_rerank_provider,
+        "ragRerankModel": config.rag_rerank_model,
+        "ragRerankModelPathConfigured": bool((config.rag_rerank_model_path or "").strip()),
+        "ragRerankPassageMaxChars": config.rag_rerank_passage_max_chars,
         "ragRerankTopN": config.rag_rerank_top_n,
         "ragRerankScoreThreshold": config.rag_rerank_score_threshold,
         "ragQueryRewriteEnabled": config.rag_query_rewrite_enabled,

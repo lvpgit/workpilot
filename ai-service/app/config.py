@@ -48,6 +48,10 @@ class Config(BaseSettings):
     rag_keyword_candidate_limit: int = Field(default=500, ge=1)
     rag_hybrid_rrf_k: int = Field(default=60, ge=1)
     rag_rerank_enabled: bool = True
+    rag_rerank_provider: Literal["llm", "model"] = "llm"
+    rag_rerank_model: str = "BAAI/bge-reranker-v2-m3"
+    rag_rerank_model_path: str | None = None
+    rag_rerank_passage_max_chars: int = Field(default=1200, ge=1)
     rag_rerank_top_n: int = 3
     rag_rerank_score_threshold: float = 0.5
     rag_query_rewrite_enabled: bool = True

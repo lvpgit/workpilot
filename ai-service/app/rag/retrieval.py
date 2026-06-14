@@ -4,7 +4,7 @@ from hashlib import sha256
 
 from app.config import config
 from app.rag.embedding_client import embed_sparse_text, embed_text
-from app.rag.reranker import rerank_knowledge
+from app.rag.reranker import rerank_knowledge, rerank_knowledge_with_model
 from app.rag.vector_store import search_hybrid_chunks, search_similar_chunks
 from app.schemas import KnowledgeContextItem
 
@@ -67,7 +67,12 @@ def retrieve_knowledge_details(
     # 开启重排序时，对原始 TopK 候选进行精排，避免固定向量阈值提前丢弃有效片段。
     if config.rag_rerank_enabled:
         try:
-            final_results = rerank_knowledge(
+            rerank_function = (
+                rerank_knowledge_with_model
+                if config.rag_rerank_provider == "model"
+                else rerank_knowledge
+            )
+            final_results = rerank_function(
                 normalized_query,
                 results,
                 config.rag_rerank_top_n,
