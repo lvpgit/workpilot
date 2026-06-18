@@ -354,9 +354,21 @@ LoRA / QLoRA 是参数更新方式。第一轮先理解训练目标和数据构�
 ```text
 ai-service/fine_tuning/build_reranker_dataset.py
 ai-service/fine_tuning/train_reranker_pairwise.py
+ai-service/fine_tuning/train_reranker_trainer.py
 ai-service/fine_tuning/data/reranker_train.jsonl
 ai-service/fine_tuning/data/reranker_eval.jsonl
 ai-service/fine_tuning/data/reranker_dataset_summary.json
+docs/reranker-training-code-walkthrough.md
+docs/reranker-trainer-code-walkthrough.md
+docs/transformers-trainer-lifecycle.md
+```
+
+训练脚本逐函数学习笔记：
+
+```text
+docs/reranker-training-code-walkthrough.md
+docs/reranker-trainer-code-walkthrough.md
+docs/transformers-trainer-lifecycle.md
 ```
 
 数据构造命令：
@@ -378,6 +390,20 @@ python fine_tuning\train_reranker_pairwise.py --max-train-steps 1 --batch-size 1
 ```powershell
 cd ai-service
 python fine_tuning\train_reranker_pairwise.py --epochs 1 --batch-size 1 --output-dir D:\models\workpilot-bge-reranker-v2-m3-ft
+```
+
+Trainer 版烟测命令：
+
+```powershell
+cd ai-service
+python fine_tuning\train_reranker_trainer.py --max-train-steps 1 --batch-size 1 --skip-save-model --output-dir fine_tuning\outputs\smoke-test-trainer-reranker
+```
+
+Trainer 版正式小规模训练命令：
+
+```powershell
+cd ai-service
+python fine_tuning\train_reranker_trainer.py --epochs 1 --batch-size 1 --output-dir D:\models\workpilot-bge-reranker-v2-m3-ft-trainer
 ```
 
 说明：项目内的 `fine_tuning\outputs\smoke-test-reranker` 只是 1 step 烟测产物，主要用于验证模型加载、训练、保存和评估链路能跑通，不建议作为正式模型使用。

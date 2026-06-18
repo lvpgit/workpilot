@@ -329,7 +329,7 @@ def train(config: TrainConfig) -> None:
             loss = pairwise_loss(positive_scores, negative_scores)
 
             optimizer.zero_grad()
-            loss.backward()
+            loss.backward() # 反向传播
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
             scheduler.step()
