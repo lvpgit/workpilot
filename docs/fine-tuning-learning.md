@@ -81,7 +81,7 @@ for batch in dataloader:
 | 工具 | 常见用途 |
 |---|---|
 | Transformers | 加载模型、tokenizer、Trainer |
-| PEFT | LoRA、QLoRA、Adapter 等参数高效微调 |
+| PEFT | LoRA、QLoRA、Adapter 等参数高效微调，详见 `docs/peft-lora-learning.md` |
 | TRL | SFTTrainer、DPOTrainer、PPOTrainer |
 | SentenceTransformers | Embedding / reranker 训练 |
 | FlagEmbedding | BGE embedding / reranker 训练 |
@@ -741,6 +741,8 @@ weight decay：参数衰减，降低过拟合风险
 Scheduler 是学习率调度器。它负责在训练过程中改变 optimizer 使用的 learning rate。
 
 Transformer 微调常见策略是 linear warmup + decay：
+
+warmup ：作用在学习率调度上，控制训练前期学习率逐步升高。例如warmup为0.1，total_steps=1000，那么前100step学习率逐步提高，之后再按Scheduler 变化
 
 ```text
 训练前期：学习率从 0 慢慢升高，避免刚开始更新过猛
@@ -1655,6 +1657,7 @@ RLHF 是人工反馈学习的一种具体路线，但人工反馈也可以用于
 - 分类模型微调实战。
 - Reranker 微调数据构造和 hard negative mining。
 - LoRA / QLoRA 训练脚本结构。
+- PEFT / LoRA / QLoRA 学习笔记：`docs/peft-lora-learning.md`。
 - Hugging Face Transformers / PEFT / TRL 的常用接口。
 - 微调数据清洗规范。
 - 微调实验记录模板。

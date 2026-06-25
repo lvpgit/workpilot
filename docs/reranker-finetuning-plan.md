@@ -355,12 +355,15 @@ LoRA / QLoRA 是参数更新方式。第一轮先理解训练目标和数据构�
 ai-service/fine_tuning/build_reranker_dataset.py
 ai-service/fine_tuning/train_reranker_pairwise.py
 ai-service/fine_tuning/train_reranker_trainer.py
+ai-service/fine_tuning/train_reranker_lora.py
+ai-service/fine_tuning/smoke_load_lora_reranker.py
 ai-service/fine_tuning/data/reranker_train.jsonl
 ai-service/fine_tuning/data/reranker_eval.jsonl
 ai-service/fine_tuning/data/reranker_dataset_summary.json
 docs/reranker-training-code-walkthrough.md
 docs/reranker-trainer-code-walkthrough.md
 docs/transformers-trainer-lifecycle.md
+docs/peft-lora-learning.md
 ```
 
 训练脚本逐函数学习笔记：
@@ -369,6 +372,7 @@ docs/transformers-trainer-lifecycle.md
 docs/reranker-training-code-walkthrough.md
 docs/reranker-trainer-code-walkthrough.md
 docs/transformers-trainer-lifecycle.md
+docs/peft-lora-learning.md
 ```
 
 数据构造命令：
@@ -404,6 +408,65 @@ Trainer 版正式小规模训练命令：
 ```powershell
 cd ai-service
 python fine_tuning\train_reranker_trainer.py --epochs 1 --batch-size 1 --output-dir D:\models\workpilot-bge-reranker-v2-m3-ft-trainer
+```
+
+LoRA 版烟测命令：
+
+```powershell
+cd ai-service
+python fine_tuning\train_reranker_lora.py --max-train-steps 1 --batch-size 1 --skip-save-model --output-dir fine_tuning\outputs\smoke-test-lora-reranker
+```
+
+LoRA 版正式小规模训练命令：
+
+```powershell
+cd ai-service
+python fine_tuning\train_reranker_lora.py --epochs 1 --batch-size 1 --output-dir D:\models\workpilot-bge-reranker-v2-m3-lora
+```
+
+LoRA 第一版默认配置：
+
+```text
+target_modules = query value
+lora_r = 8
+lora_alpha = 16
+lora_dropout = 0.05
+```
+
+当前 `bge-reranker-v2-m3` 的线性层名称是 RoBERTa 风格，例如：
+
+```text
+roberta.encoder.layer.0.attention.self.query
+roberta.encoder.layer.0.attention.self.value
+roberta.encoder.layer.0.attention.output.dense
+roberta.encoder.layer.0.intermediate.dense
+roberta.encoder.layer.0.output.dense
+```
+
+因此第一轮 LoRA 选择 `query/value` 作为低成本起点。烟测结果：
+
+```text
+trainable params: 1,837,057
+all params: 569,592,834
+trainable%: 0.3225
+eval_pairwiseAccuracy: 0.8667
+eval_averageMargin: 3.5116
+```
+
+保存 adapter 的 1 step 烟测产物中，`adapter_model.safetensors` 约 7.36MB，明显小于全量模型权重。
+
+LoRA adapter 加载验证命令：
+
+```powershell
+cd ai-service
+python fine_tuning\smoke_load_lora_reranker.py --adapter-path fine_tuning\outputs\smoke-test-lora-reranker-save
+```
+
+LoRA adapter merge 验证命令：
+
+```powershell
+cd ai-service
+python fine_tuning\smoke_load_lora_reranker.py --adapter-path fine_tuning\outputs\smoke-test-lora-reranker-save --merge-and-score --no-compare-base
 ```
 
 说明：项目内的 `fine_tuning\outputs\smoke-test-reranker` 只是 1 step 烟测产物，主要用于验证模型加载、训练、保存和评估链路能跑通，不建议作为正式模型使用。
