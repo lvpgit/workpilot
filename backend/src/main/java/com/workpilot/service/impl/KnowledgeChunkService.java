@@ -4,6 +4,7 @@ import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,30 +36,79 @@ public class KnowledgeChunkService {
     }
 
     /**
-     * 切分知识文档
+     * 按主文档当前内容切分知识片段，保留给旧链路兼容使用。
      *
-     * @param document
+     * @param document 知识文档
+     * @return 新生成的片段数量
      */
-    //和调用者在同一个事务中，调用者如果没有事务，则新建一个事务
     @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)
     public int chunk(KnowledgeDocument document) {
+        validateDocument(document, document == null ? null : document.getContentText());
+        List<ChunkDraft> chunks = splitText(document.getContentText());
+        knowledgeChunkMapper.deleteByDocumentId(document.getId());
+        insertChunks(document.getId(), null, chunks);
+        knowledgeDocumentMapper.updateStatus(document.getId(), "CHUNKED");
+        return chunks.size();
+    }
+
+    /**
+     * 按指定文档版本内容切分知识片段，生成的片段会绑定 document_version_id。
+     *
+     * @param document 知识文档主记录
+     * @param version  知识文档版本记录
+     * @return 新生成的片段数量
+     */
+    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)
+    public int chunk(KnowledgeDocument document, KnowledgeDocumentVersion version) {
+        if (version == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档版本不能为空");
+        }
+        if (version.getId() == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档版本 ID 不能为空");
+        }
+        validateDocument(document, version.getContentText());
+        if (!document.getId().equals(version.getDocumentId())) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档版本不属于当前文档");
+        }
+
+        List<ChunkDraft> chunks = splitText(version.getContentText());
+        knowledgeChunkMapper.deleteByDocumentVersionId(version.getId());
+        insertChunks(document.getId(), version.getId(), chunks);
+        knowledgeDocumentMapper.updateStatus(document.getId(), "CHUNKED");
+        return chunks.size();
+    }
+
+    /**
+     * 校验知识文档和待切分正文是否满足切片条件。
+     *
+     * @param document    知识文档
+     * @param contentText 待切分正文
+     */
+    private void validateDocument(KnowledgeDocument document, String contentText) {
+        if (document == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档不能为空");
+        }
         if (document.getId() == null) {
             throw new ResponseStatusException(BAD_REQUEST, "知识文档 ID 不能为空");
         }
-        if (document.getContentText() == null || document.getContentText().isBlank()) {
+        if (contentText == null || contentText.isBlank()) {
             throw new ResponseStatusException(BAD_REQUEST, "知识文档内容为空，无法切分");
         }
+    }
 
-        //章节标题 + 本章段落 的文本块
-        List<ChunkDraft> chunks = splitText(document.getContentText());
-
-        // 删除旧数据
-        knowledgeChunkMapper.deleteByDocumentId(document.getId());
-
+    /**
+     * 批量写入切分后的知识片段。
+     *
+     * @param documentId        知识文档 ID
+     * @param documentVersionId 知识文档版本 ID；旧链路可为空
+     * @param chunks            片段草稿列表
+     */
+    private void insertChunks(Long documentId, Long documentVersionId, List<ChunkDraft> chunks) {
         for (int i = 0; i < chunks.size(); i++) {
             ChunkDraft draft = chunks.get(i);
             knowledgeChunkMapper.insert(KnowledgeChunk.builder()
-                    .documentId(document.getId())
+                    .documentId(documentId)
+                    .documentVersionId(documentVersionId)
                     .chunkIndex(i)
                     .chunkType(draft.chunkType())
                     .sectionTitle(draft.sectionTitle())
@@ -72,11 +122,7 @@ public class KnowledgeChunkService {
                     .embeddingStatus("PENDING")
                     .build());
         }
-
-        knowledgeDocumentMapper.updateStatus(document.getId(), "CHUNKED");
-        return chunks.size();
     }
-
     /**
      * 按标题和段落结构切分文本，并保留每个片段在归一化文本中的起止位置。
      *

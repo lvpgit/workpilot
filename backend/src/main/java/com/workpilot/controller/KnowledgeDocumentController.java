@@ -8,6 +8,7 @@ import com.workpilot.service.impl.KnowledgeDocumentService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -38,7 +39,7 @@ public class KnowledgeDocumentController {
         return ApiResponse.ok(Map.of("id", service.create(request)));
     }
 
-    //只接受 multipart/form-data 请求。由consumers属性指定。
+    // 只接受 multipart/form-data 请求。由 consumers 属性指定。
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequireRole({"ADMIN"})
     public ApiResponse<Map<String, Long>> upload(
@@ -47,5 +48,14 @@ public class KnowledgeDocumentController {
             @RequestParam MultipartFile file
     ) {
         return ApiResponse.ok(Map.of("id", service.upload(title, category, file)));
+    }
+
+    @PostMapping(value = "/{id}/versions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Long>> uploadVersion(
+            @PathVariable Long id,
+            @RequestParam MultipartFile file
+    ) {
+        return ApiResponse.ok(Map.of("versionId", service.uploadVersion(id, file)));
     }
 }

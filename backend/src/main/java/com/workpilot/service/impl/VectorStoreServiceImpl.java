@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.config.QdrantProperties;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
 import com.workpilot.pojo.vo.KnowledgeEmbedding;
 import com.workpilot.pojo.vo.KnowledgeSearchResult;
 import com.workpilot.pojo.vo.SparseEmbeddingVector;
@@ -18,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -33,12 +35,7 @@ public class VectorStoreServiceImpl implements VectorStoreService {
     private final AtomicBoolean collectionReady = new AtomicBoolean(false);
     private final Object collectionLock = new Object();
 
-//    public VectorStoreServiceImpl(@Qualifier("qdrantRestClient") RestClient qdrantRestClient,
-//                                  QdrantProperties properties) {
-//        this(qdrantRestClient, properties, new ObjectMapper());
-//    }
-
-    public VectorStoreServiceImpl(RestClient qdrantRestClient,
+    public VectorStoreServiceImpl(@Qualifier("qdrantRestClient") RestClient qdrantRestClient,
                                   QdrantProperties properties,
                                   ObjectMapper objectMapper) {
         this.qdrantRestClient = qdrantRestClient;
@@ -47,13 +44,12 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         this.vectorSize = properties.vectorSize();
     }
 
-
     /**
-     * 向量检索 (检索目前已迁移到ai-service)
+     * 向量检索，保留给后端兼容路径使用；当前主检索链路已迁移到 ai-service。
      *
-     * @param embedding 向量
-     * @param limit     检索数量
-     * @return 检索结果
+     * @param embedding 查询 dense 向量
+     * @param limit     返回数量
+     * @return 仅包含当前激活版本的检索结果
      */
     @Override
     public List<KnowledgeSearchResult> searchKnowledgeChunks(List<Float> embedding, int limit) {
@@ -69,6 +65,7 @@ public class VectorStoreServiceImpl implements VectorStoreService {
                     .body(Map.of(
                             "query", embedding,
                             "using", DENSE_VECTOR_NAME,
+                            "filter", activeVersionFilter(),
                             "with_payload", true,
                             "limit", limit
                     ))
@@ -87,9 +84,18 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         }
     }
 
+    /**
+     * 写入指定文档版本的知识片段向量和检索 payload。
+     *
+     * @param document  知识文档主记录
+     * @param version   知识文档版本记录
+     * @param chunk     当前版本切分出的知识片段
+     * @param embedding dense+sparse 向量
+     * @return Qdrant point id
+     */
     @Override
-    public String upsertKnowledgeChunk(KnowledgeDocument document, KnowledgeChunk chunk, KnowledgeEmbedding embedding) {
-        validate(document, chunk, embedding);
+    public String upsertKnowledgeChunk(KnowledgeDocument document, KnowledgeDocumentVersion version, KnowledgeChunk chunk, KnowledgeEmbedding embedding) {
+        validate(document, version, chunk, embedding);
         UUID vectorUuid = buildVectorUuid(chunk.getId());
 
         try {
@@ -103,7 +109,7 @@ public class VectorStoreServiceImpl implements VectorStoreService {
                                     "values", embedding.sparse().values()
                             )
                     ),
-                    "payload", buildPayload(document, chunk)
+                    "payload", buildPayload(document, version, chunk)
             );
             qdrantRestClient.put()
                     .uri("/collections/{collection}/points?wait=true", collectionName)
@@ -113,6 +119,34 @@ public class VectorStoreServiceImpl implements VectorStoreService {
             return vectorUuid.toString();
         } catch (RuntimeException e) {
             throw new IllegalStateException("写入 Qdrant 失败", e);
+        }
+    }
+
+    /**
+     * 将一个文档的所有旧版本向量标记为非激活，并把指定版本标记为当前可检索版本。
+     *
+     * @param documentId       知识文档 ID
+     * @param activeVersionId  当前激活版本 ID
+     */
+    @Override
+    public void activateDocumentVersion(Long documentId, Long activeVersionId) {
+        if (documentId == null) {
+            throw new IllegalArgumentException("知识文档 ID 不能为空");
+        }
+        if (activeVersionId == null) {
+            throw new IllegalArgumentException("知识文档版本 ID 不能为空");
+        }
+
+        try {
+            ensureCollection();
+            updatePayloadByDocumentId(documentId, Map.of("isActiveVersion", false));
+            updatePayloadByDocumentVersionId(activeVersionId, Map.of(
+                    "isActiveVersion", true,
+                    "documentStatus", "ACTIVE",
+                    "versionStatus", "INDEXED"
+            ));
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("激活 Qdrant 文档版本失败", e);
         }
     }
 
@@ -160,12 +194,24 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         }
     }
 
-    private void validate(KnowledgeDocument document, KnowledgeChunk chunk, KnowledgeEmbedding embedding) {
+    private void validate(KnowledgeDocument document, KnowledgeDocumentVersion version, KnowledgeChunk chunk, KnowledgeEmbedding embedding) {
         if (document == null) {
             throw new IllegalArgumentException("知识文档不能为空");
         }
+        if (document.getId() == null) {
+            throw new IllegalArgumentException("知识文档 ID 不能为空");
+        }
         if (document.getTitle() == null || document.getTitle().isBlank()) {
             throw new IllegalArgumentException("知识文档标题不能为空");
+        }
+        if (version == null) {
+            throw new IllegalArgumentException("知识文档版本不能为空");
+        }
+        if (version.getId() == null) {
+            throw new IllegalArgumentException("知识文档版本 ID 不能为空");
+        }
+        if (!Objects.equals(document.getId(), version.getDocumentId())) {
+            throw new IllegalArgumentException("知识文档版本不属于当前文档");
         }
         if (chunk == null) {
             throw new IllegalArgumentException("知识片段不能为空");
@@ -173,8 +219,11 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         if (chunk.getId() == null) {
             throw new IllegalArgumentException("知识片段 ID 不能为空");
         }
-        if (chunk.getDocumentId() == null) {
-            throw new IllegalArgumentException("知识文档 ID 不能为空");
+        if (!Objects.equals(document.getId(), chunk.getDocumentId())) {
+            throw new IllegalArgumentException("知识片段不属于当前文档");
+        }
+        if (!Objects.equals(version.getId(), chunk.getDocumentVersionId())) {
+            throw new IllegalArgumentException("知识片段不属于当前文档版本");
         }
         if (chunk.getChunkIndex() == null) {
             throw new IllegalArgumentException("知识片段序号不能为空");
@@ -238,17 +287,23 @@ public class VectorStoreServiceImpl implements VectorStoreService {
     }
 
     /**
-     * 构造写入 Qdrant 的知识片段 payload，非空元数据才写入，避免可选字段导致索引失败。
+     * 构造写入 Qdrant 的知识片段 payload，携带版本状态用于检索过滤和历史版本保留。
      *
      * @param document 知识文档
+     * @param version  知识文档版本
      * @param chunk    知识片段
      * @return Qdrant payload
      */
-    private Map<String, Object> buildPayload(KnowledgeDocument document, KnowledgeChunk chunk) {
+    private Map<String, Object> buildPayload(KnowledgeDocument document, KnowledgeDocumentVersion version, KnowledgeChunk chunk) {
         Map<String, Object> payload = new LinkedHashMap<>();
-        putLong(payload, "documentId", chunk.getDocumentId());
+        putLong(payload, "documentId", document.getId());
+        putLong(payload, "documentVersionId", version.getId());
+        putInteger(payload, "versionNo", version.getVersionNo());
         putText(payload, "documentTitle", document.getTitle());
-        putText(payload, "fileName", document.getFileName());
+        putText(payload, "fileName", version.getFileName());
+        putText(payload, "documentStatus", document.getStatus());
+        putText(payload, "versionStatus", version.getStatus());
+        payload.put("isActiveVersion", Objects.equals(document.getActiveVersionId(), version.getId()));
         putLong(payload, "chunkId", chunk.getId());
         putInteger(payload, "chunkIndex", chunk.getChunkIndex());
         putText(payload, "chunkType", chunk.getChunkType());
@@ -261,6 +316,47 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         putInteger(payload, "prevChunkIndex", chunk.getPrevChunkIndex());
         putInteger(payload, "nextChunkIndex", chunk.getNextChunkIndex());
         return payload;
+    }
+
+    /**
+     * 构造只检索当前激活且索引完成版本的 Qdrant filter。
+     *
+     * @return Qdrant filter payload
+     */
+    private Map<String, Object> activeVersionFilter() {
+        return Map.of(
+                "must", List.of(
+                        matchCondition("isActiveVersion", true),
+                        matchCondition("documentStatus", "ACTIVE"),
+                        matchCondition("versionStatus", "INDEXED")
+                )
+        );
+    }
+
+    private Map<String, Object> matchCondition(String key, Object value) {
+        return Map.of(
+                "key", key,
+                "match", Map.of("value", value)
+        );
+    }
+
+    private void updatePayloadByDocumentId(Long documentId, Map<String, Object> payload) {
+        updatePayload(payload, Map.of("must", List.of(matchCondition("documentId", documentId))));
+    }
+
+    private void updatePayloadByDocumentVersionId(Long documentVersionId, Map<String, Object> payload) {
+        updatePayload(payload, Map.of("must", List.of(matchCondition("documentVersionId", documentVersionId))));
+    }
+
+    private void updatePayload(Map<String, Object> payload, Map<String, Object> filter) {
+        qdrantRestClient.post()
+                .uri("/collections/{collection}/points/payload?wait=true", collectionName)
+                .body(Map.of(
+                        "payload", payload,
+                        "filter", filter
+                ))
+                .retrieve()
+                .toBodilessEntity();
     }
 
     /**
@@ -333,5 +429,4 @@ public class VectorStoreServiceImpl implements VectorStoreService {
     private UUID buildVectorUuid(Long chunkId) {
         return UUID.nameUUIDFromBytes(("knowledge-chunk:" + chunkId).getBytes(StandardCharsets.UTF_8));
     }
-
 }

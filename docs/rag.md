@@ -10,16 +10,23 @@ RAG 是 Retrieval-Augmented Generation 的缩写，即“检索增强生成”�
 
 ### backend
 
-后端仍然是文档上传和索引写入的系统入口：
+后端仍然是文档上传、版本管理和索引写入的系统入口：
 
 ```text
-上传 .txt / .md 文件
+首次上传 .txt / .md 文件
 -> 保存原始文件到 MinIO
--> 解析文本
--> 切分 chunk
+-> 创建 knowledge_documents 主记录
+-> 创建 knowledge_document_versions v1
+-> 解析文本并按版本切分 chunk
 -> 调用 embedding
 -> 写入 Qdrant
--> 更新 MySQL 文档与 chunk 状态
+-> 激活 v1
+
+上传新版本
+-> 根据路径中的 documentId 找到原文档
+-> 创建递增 version_no 的新版本
+-> 按新版本内容切分和索引
+-> 激活新版本，归档旧版本
 ```
 
 问答阶段固定由 ai-service 执行检索。backend 不再在 Agent 对话前检索知识片段，也不会向
@@ -27,7 +34,7 @@ RAG 是 Retrieval-Augmented Generation 的缩写，即“检索增强生成”�
 
 ### ai-service
 
-AI 服务负责问答阶段的 RAG 检索、检索路由、结果过滤、rerank 和 prompt 拼装：
+AI 服务负责问答阶段的 RAG 检索、检索路由、版本过滤、结果过滤、rerank 和 prompt 拼装：
 
 ```text
 用户问题
@@ -35,6 +42,7 @@ AI 服务负责问答阶段的 RAG 检索、检索路由、结果过滤、rerank
 -> 根据最近对话历史改写独立检索问题
 -> dense/sparse query embedding
 -> Qdrant dense + sparse prefetch
+-> active version filter
 -> RRF fusion 混合召回
 -> 向量阈值过滤
 -> rerank provider
@@ -44,30 +52,74 @@ AI 服务负责问答阶段的 RAG 检索、检索路由、结果过滤、rerank
 
 ## 3. 当前完整链路
 
-### 3.1 文档索引链路
+### 3.1 文档管理与索引链路
+
+首次上传：
 
 ```text
 web 上传文档
 -> backend /api/knowledge/documents/upload
 -> MinIO 保存原文件
--> MySQL 保存 knowledge_documents
+-> MySQL 保存 knowledge_documents 主记录
+-> MySQL 保存 knowledge_document_versions v1
 -> 文本解析
--> 文本切分为 knowledge_chunks
+-> 文本切分为 knowledge_chunks，写入 document_version_id
 -> dense/sparse embedding
 -> Qdrant upsert named vectors
--> 文档状态更新为 INDEXED
+-> version 状态更新为 INDEXED
+-> document.active_version_id 指向 v1
+-> Qdrant v1 payload 标记 isActiveVersion=true
+```
+
+上传新版本：
+
+```text
+web 在文档列表选择某个 document.id
+-> backend /api/knowledge/documents/{id}/versions
+-> MinIO 保存新版本原文件
+-> MySQL 新增 knowledge_document_versions v{n+1}
+-> 按新版本内容重新切分 chunk
+-> dense/sparse embedding
+-> Qdrant upsert 新版本 vectors
+-> 新版本状态更新为 INDEXED
+-> knowledge_documents.active_version_id 指向新版本
+-> 旧版本状态更新为 ARCHIVED
+-> Qdrant 同一 documentId 下旧点 isActiveVersion=false
+-> Qdrant 新版本点 isActiveVersion=true
+```
+
+这里的文档身份不靠文件名或标题自动判断，而是靠 `knowledge_documents.id`。前端列表拿到后端返回的文档 ID 后，在上传新版本时把 ID 放到路径里。
+
+当前核心表关系：
+
+```text
+knowledge_documents 1
+  -> N knowledge_document_versions
+      -> N knowledge_chunks
 ```
 
 Qdrant point payload 当前包含：
 
 ```text
 documentId
+documentVersionId
+versionNo
 documentTitle
 fileName
+documentStatus
+versionStatus
+isActiveVersion
 chunkId
 chunkIndex
+chunkType
+sectionTitle
+headingPath
 content
 charCount
+startOffset
+endOffset
+prevChunkIndex
+nextChunkIndex
 ```
 
 当前 Qdrant collection 为 `workpilot_knowledge_chunks_hybrid`，使用 named vectors 保存：
@@ -76,6 +128,8 @@ charCount
 dense  稠密向量，用于语义召回
 sparse 稀疏向量，用于关键词 / BM25 风格召回
 ```
+
+重要约束：旧版本的 MySQL 记录、chunk、Qdrant 向量和 MinIO 文件默认保留，但旧版本不会参与默认问答检索。这样后续可以继续实现版本列表、版本回滚、版本对比和清理策略。
 
 ### 3.2 问答检索链路
 
@@ -146,6 +200,15 @@ retrieval_query
 ```
 
 `raw_results` 表示 Qdrant 混合召回后的 TopK 候选片段。
+问答阶段检索 Qdrant 时会固定加版本过滤：
+
+```text
+isActiveVersion = true
+documentStatus = ACTIVE
+versionStatus = INDEXED
+```
+
+因此旧版本即使仍保留在 Qdrant 中，也不会进入默认 RAG 召回结果。
 
 当前实现使用 Qdrant 官方 native hybrid search：索引阶段写入 dense 和 sparse 两类 named vectors，查询阶段同时构造 dense query 与 sparse query，再用 Qdrant 的 RRF fusion 合并候选。这样不再依赖 ai-service 本地手写关键词匹配作为正式链路。
 
@@ -374,32 +437,25 @@ model rerank 的优点：
 
 ## 9. 后续扩展方向
 
-LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入窗口裁剪和较早消息摘要。
-接下来需要用 Redis 和前端真实长对话验证治理效果。本节的 context compression 是 RAG 侧配套优化：
-减少提供给回答 LLM 的重复或低价值知识片段。
-通用对话上下文治理参见：
-
-```text
-docs/langgraph-memory.md
-```
+LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入窗口裁剪和较早消息摘要。RAG 第一轮增强已经覆盖切片、metadata、hybrid search 和 model rerank。当前新增的重点是文档版本治理：RAG 需要确保“查到的是当前有效知识”，而不是过期版本。
 
 ### 短期
 
-1. 对多意图和对比型问题引入 query decomposition，分别检索后合并证据。
-2. 优先检查 keyword 指标是否应排除 `expected_miss` 用例，或改为按答案关键事实评估。
-3. 记录检索总耗时、embedding 耗时、Qdrant 耗时和 rerank 耗时。
-4. 评估不同 `RAG_TOP_K`、`RAG_RERANK_TOP_N` 和 query decomposition 策略。
+1. 补充版本列表接口和前端展示：展示版本号、状态、文件名、创建时间、索引时间和错误信息。
+2. 补充版本回滚：选择历史 `INDEXED` 版本重新激活，并同步 MySQL `active_version_id` 与 Qdrant `isActiveVersion`。
+3. 补充上传失败展示和重试索引入口，避免 `INDEX_FAILED` 版本只能靠后台排查。
+4. 记录检索总耗时、embedding 耗时、Qdrant 耗时和 rerank 耗时。
 
 ### 中期
 
-1. 增加 metadata filter：租户、部门、文档状态、知识库范围。
+1. 增加 metadata filter：文档分类、文档状态、版本状态、知识库范围、租户或部门。
 2. 增加权限感知检索，避免返回用户无权查看的知识片段。
-3. 继续调优 Qdrant native hybrid：dense/sparse topK、RRF 合并策略和 sparse 模型选择。
+3. 对多意图和对比型问题引入 query decomposition，分别检索后合并证据。
 4. 对候选片段去重，减少同一文档重复内容。
 5. 增加 context compression，控制传入回答 LLM 的 Token。
 
 ### 长期
 
-1. 增加权限感知检索，避免返回用户无权查看的知识片段。
-2. 建立线上检索反馈闭环，记录用户采纳、工单创建和人工纠正结果。
-3. 将评估集纳入 CI，监控检索质量回归。
+1. 建立线上检索反馈闭环，记录用户采纳、工单创建和人工纠正结果。
+2. 将评估集纳入 CI，监控检索质量回归。
+3. 增加版本清理策略：软删除、Qdrant point 清理、MinIO object 清理和保留周期。

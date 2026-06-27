@@ -16,6 +16,7 @@ public class KnowledgeDocument {
     private Long id;
     private String title;
     private String category;
+    private Long activeVersionId;
     private String contentType;
     private String status;
     private String objectKey;
@@ -23,4 +24,6 @@ public class KnowledgeDocument {
     private Long fileSize;
     private String contentText;
     private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+    private LocalDateTime deletedAt;
 }

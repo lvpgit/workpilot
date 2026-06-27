@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-06-14
+更新时间：2026-06-27
 
 ## 当前项目位置
 
@@ -17,6 +17,23 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 ```text
 用户提问 -> Agent 分析 -> 工具/RAG/联网搜索 -> 敏感写操作人工确认 -> resume 继续执行 -> 运行记录落库 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
+
+## 2026-06-27 主要变更
+
+- 知识库文档管理进入版本治理第一阶段：
+  - 新增 `knowledge_document_versions` 表，用于保存同一知识文档的历史版本。
+  - `knowledge_documents` 新增 `active_version_id`、`updated_at`、`deleted_at`，主表保存当前激活版本和当前版本快照。
+  - `knowledge_chunks` 新增 `document_version_id`，chunk 明确归属到某个文档版本。
+  - 首次上传文档会创建主文档记录和 v1 版本；上传新版本通过 `POST /api/knowledge/documents/{id}/versions` 明确绑定原文档 ID。
+  - 新版本索引成功后会自动激活：`knowledge_documents.active_version_id` 指向新版本，旧版本标记为 `ARCHIVED`。
+  - Qdrant payload 新增 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus`、`versionStatus`。
+  - ai-service dense / hybrid 检索均已增加 active version filter，只召回 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED` 的片段。
+  - 前端知识库列表已增加“当前版本”和“上传新版本”入口，管理员可从某一文档行直接上传新版本。
+- 用户已完成上传联调：上传新版本后，旧版本会被标记为过时/归档，新版本成为当前激活版本。
+- 当前判断：
+  - 文档管理链路已从“单文档覆盖式索引”升级为“主文档 + 多版本 + active version 检索过滤”。
+  - 旧版本数据、chunk 和 Qdrant 向量均保留，为后续版本列表、回滚、对比和清理策略打基础。
+  - 本地旧测试数据建议清理后重新上传，因为旧 Qdrant payload 不包含 active/version 过滤字段。
 
 ## 2026-06-14 主要变更
 
@@ -490,48 +507,38 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议做：RAG 第一轮增强已经收口，建议从 query decomposition、metadata filter、权限感知检索、RAG 质量评估或新的 Agent 功能增强中选择下一条主线。
+下一步建议围绕知识库文档管理继续补齐第二阶段能力，同时保留 RAG 算法深化作为后续主线。
 
 当前完成情况：
 
-1. Phase 7 异步 run、SSE events、后台任务执行器、ai-service `/agent/chat/stream`、`answer_delta` 和前端平滑流式展示均已完成。
-2. 同一会话运行锁仍保护 LangGraph checkpoint 写入，避免并发 run 写同一个 `thread_id`。
-3. 会话历史展示已完成，前端可以查看历史问题、回答、步骤、引用和异常信息。
-4. 会话标题自动填充已完成，运行后可显示更可读的会话标题。
-5. 历史回答转工单已完成，建议人工介入的历史 run 可以创建真实工单。
-6. `AgentRunEventHub` 已增加单 run 最大缓存事件数配置；更深的断线补发、容量治理和生产网关配置先作为后续系统治理项记录。
-7. 只读工单查询工具 `search_tickets` 已接入 backend 内部接口，并已通过 backend 与 ai-service 测试。
-8. 联网搜索工具 `web_search` 已接入 ai-service，并已通过用户真实前端验证。
-9. `decide_retrieval_node` 已升级为信息来源路由，前端步骤会展示 `source_route` 和 `tool_hint`。
-10. `create_ticket` 人工确认写操作链路已完成，确认、拒绝、编辑三类 resume 均已真实联调通过。
-11. `update_ticket_status` 已作为第二个写工具接入，采用工具内部 `interrupt`，用于修改工单状态并练习工具级暂停 / 恢复。
-12. 标题/段落感知 chunker 已接入，前端引用卡片可展示更准确的文档标题、片段和预览。
-13. Qdrant native hybrid RAG 已接入，索引阶段写入 dense/sparse vectors，查询阶段使用 Qdrant RRF 混合召回。
-14. Qdrant native hybrid RAG 已接入，索引阶段写入 dense/sparse vectors，查询阶段使用 Qdrant RRF 混合召回。
-15. Rerank provider 已升级：保留 LLM rerank，并新增 `BAAI/bge-reranker-v2-m3` 本地 model rerank。
-16. model rerank 使用“排序后取 TopN”，不再使用固定分数阈值过滤；最新评估中 route、raw/filtered/final document hit 和 heading hit 均为 `100%`，`rerankedButNoResultCases=0`。
+1. 文档版本治理第一阶段已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
+2. 前端已接入上传新版本入口，文档身份由后端返回的 `knowledge_documents.id` 决定，上传新版本时调用 `POST /api/knowledge/documents/{id}/versions`。
+3. Qdrant payload 已带版本字段，ai-service 检索只召回当前激活版本，旧版本不会参与默认 RAG 回答。
+4. RAG 第一轮增强仍保持完成状态：标题/段落感知 chunk、dense/sparse 索引、Qdrant native hybrid、model rerank 和评估链路均已跑通。
+5. Agent 异步 run、SSE 流式输出、历史会话、工具调用、联网搜索、人工确认写操作和工单状态更新工具均已完成真实联调。
 
 建议后续顺序：
 
-1. 如果继续 RAG，优先做 query decomposition，用于“有什么区别 / 是否一样 / 分别是什么”这类多意图问题。
-2. 其次可做 metadata filter，为后续按租户、部门、文档状态、知识库范围过滤召回打基础。
-3. 再往后做权限感知检索，避免返回用户无权访问的知识片段。
-4. 如果暂停 RAG，可以切回人工确认体验、更多写工具、执行轨迹落库或系统治理。
+1. 知识库版本列表：提供 `GET /api/knowledge/documents/{id}/versions`，前端可查看每个版本号、状态、文件名、创建时间、索引时间和错误信息。
+2. 版本回滚：选择历史 `INDEXED` 版本重新激活，更新 MySQL `active_version_id`，并同步 Qdrant `isActiveVersion` payload。
+3. 版本删除/软删除：明确 ACTIVE 版本不可直接删除，ARCHIVED 版本可软删除或后续物理清理 Qdrant point / MinIO object。
+4. 上传失败与重试：前端展示 `INDEX_FAILED` 和 `index_error`，后端提供重试索引入口。
+5. RAG metadata filter：把文档状态、版本状态、分类、权限等过滤条件纳入正式检索，为权限感知检索做准备。
 
 暂缓项：
 
+- Query decomposition、context compression、权限感知检索和 RAG 质量评估增强。
 - SSE token 刷新、`Last-Event-ID` 断线补发、生产网关配置和 heartbeat 策略。
 - 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。
 - 长耗时文档解析、embedding、Qdrant 批量索引等任务的独立异步化。
 - 更完整的执行轨迹落库、审计回放和容量监控。
-- 清理或明确标注旧 local BM25 工具代码的定位；当前正式检索链路已经使用 Qdrant native hybrid。
 
 ## 下一次会话怎么接上
 
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md 和 docs/roadmap.md，然后从 query decomposition、metadata filter、权限感知检索、RAG 质量评估或 Agent 功能增强中选择下一步主线。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md、docs/api-contract.md 和 docs/roadmap.md，然后继续知识库版本列表、版本回滚、版本删除/软删除或 RAG metadata filter。
 ```
 
 如果继续人工确认主线，可以说：

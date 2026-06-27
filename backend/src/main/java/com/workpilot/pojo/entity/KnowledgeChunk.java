@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 public class KnowledgeChunk {
     private Long id;
     private Long documentId;
+    private Long documentVersionId;
     private Integer chunkIndex;
     private String chunkType;
     private String sectionTitle;

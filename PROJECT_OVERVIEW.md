@@ -21,7 +21,7 @@ Agent 是系统里的 AI 助手。
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
 当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
-当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成；后续可以在 query decomposition、metadata filter、权限感知检索、RAG 质量评估或人工确认体验中选择下一条主线。
+当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已进入版本治理阶段：新版本上传后会自动归档旧版本、激活新版本，问答检索只召回当前激活版本。
 
 ### 知识库
 
@@ -33,7 +33,7 @@ Agent 是系统里的 AI 助手。
 - 产品说明
 - 历史问题复盘
 
-知识库当前已支持文档上传、内容解析、标题/段落感知切分、dense/sparse embedding、写入 Qdrant named vectors、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。
+知识库当前已支持文档上传、版本管理、内容解析、标题/段落感知切分、dense/sparse embedding、写入 Qdrant named vectors、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。文档主记录通过 `active_version_id` 指向当前版本，历史版本保留在 `knowledge_document_versions`，旧版本 chunk 与向量保留但不参与默认 RAG 召回。
 
 ### 工单
 
@@ -164,19 +164,24 @@ web -> backend /api/tickets -> MySQL tickets
 ### 知识库链路
 
 ```text
-web -> backend /api/knowledge/documents -> MySQL knowledge_documents
-web -> backend /api/knowledge/documents/upload -> MinIO + MySQL knowledge_documents
+首次上传：web -> backend /api/knowledge/documents/upload -> MinIO + MySQL document/version/chunk -> Qdrant
+上传新版本：web -> backend /api/knowledge/documents/{id}/versions -> 新 version/chunk/vector -> 激活新版本
+问答检索：ai-service -> Qdrant active version filter -> rerank -> LLM answer
 ```
 
 当前支持：
 
 - 创建知识文档元数据
 - 通过真实表单上传 `.txt` / `.md` 文档
-- 原始文件保存到 MinIO
-- 文档文件名、对象 key、文件大小和解析文本写入 MySQL
-- 上传后自动切分文本并写入 `knowledge_chunks`
+- 首次上传会创建 `knowledge_documents` 主记录和 `knowledge_document_versions` 的 v1
+- 前端文档列表展示 `activeVersionId`，管理员可在指定文档行上传新版本
+- 上传新版本时通过路径中的文档 ID 绑定原文档，不通过文件名或标题自动判断
+- 原始文件保存到 MinIO，版本文件名、对象 key、文件大小和解析文本写入 MySQL
+- 按当前版本内容切分文本并写入 `knowledge_chunks.document_version_id`
 - 上传后自动生成 dense/sparse embedding 并写入 Qdrant
-- 文档状态更新为 `INDEXED`
+- 新版本索引成功后，`knowledge_documents.active_version_id` 指向新版本，旧版本标记为 `ARCHIVED`
+- Qdrant payload 写入 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus` 和 `versionStatus`
+- ai-service 检索时过滤 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED`，避免旧版本参与默认 RAG 召回
 - 查询知识文档列表
 
 ## 数据表
@@ -190,8 +195,9 @@ infra/mysql/init/001_schema.sql
 已包含基础表：
 
 - `users`：用户
-- `knowledge_documents`：知识库文档元数据
-- `knowledge_chunks`：知识库文档切分片段
+- `knowledge_documents`：知识库文档主记录，保存当前激活版本 ID 和当前版本快照
+- `knowledge_document_versions`：知识库文档历史版本，保存版本号、文件快照、索引状态和失败原因
+- `knowledge_chunks`：知识库文档切分片段，通过 `document_version_id` 绑定具体版本
 - `tickets`：工单
 - `agent_runs`：Agent 运行记录
 - `audit_logs`：操作审计日志
@@ -216,14 +222,15 @@ infra/mysql/init/001_schema.sql
 - 知识库文档创建与列表
 - 前端工单真实创建表单
 - 前端知识库 `.txt` / `.md` 上传表单
+- 前端知识库文档列表支持上传新版本，使用后端返回的文档 ID 调用 `POST /api/knowledge/documents/{id}/versions`
 - MinIO 文档原文件保存
 - 知识库文档基础文本解析，解析结果写入 `content_text`
-- 知识库文本切分，chunk 内容写入 `knowledge_chunks`
-- 上传后自动完成 `PARSED -> CHUNKED -> INDEXED` 状态流转
+- 知识库文本切分，chunk 内容写入 `knowledge_chunks`，并通过 `document_version_id` 绑定具体版本
+- 上传后自动完成版本创建、切片、索引和激活；当前主文档状态更新为 `ACTIVE`，版本状态为 `INDEXED`，旧版本状态为 `ARCHIVED`
 - Embedding 抽象和 mock 实现
 - 知识库索引编排，`PENDING` chunk 可标记为 `INDEXED`
 - VectorStore 抽象和 Qdrant 写入实现，索引流程已通过 VectorStore 返回 `vectorId`
-- 上传知识文档后自动执行标题/段落感知切分和索引，当前索引目标为 Qdrant collection `workpilot_knowledge_chunks_hybrid`
+- 上传知识文档或新版本后自动执行标题/段落感知切分和索引，当前索引目标为 Qdrant collection `workpilot_knowledge_chunks_hybrid`
 - 知识检索服务，输入问题后生成查询向量并调用 Qdrant search 返回相关 chunk
 - 知识检索调试接口：`POST /api/knowledge/search`
 - Agent 对话已接入知识检索命中结果，并返回真实 `knowledge://...` citations
@@ -236,7 +243,7 @@ infra/mysql/init/001_schema.sql
 - ai-service 已接入真实 LLM：通过 Pydantic Settings 加载配置，LLM 客户端懒加载，workflow 基于知识片段生成回答并保留 fallback
 - ai-service prompt 已区分知识问答和普通对话：稳定行为规则放在 `SYSTEM_PROMPT`，user message 只承载本轮用户问题和知识片段；无知识片段时仍可自然回应问候、自我介绍、用户偏好和“你是谁”等会话问题
 - ai-service 可观测性：`/health` 暴露 LLM 配置状态和进程内 fallback 计数，日志记录 LLM 调用耗时和失败异常类型，支持通过 `LOG_LEVEL` 配置日志级别
-- ai-service 已新增 query embedding、sparse embedding、Qdrant native hybrid search 和 retrieval 编排模块；workflow 会自行完成问答阶段知识检索
+- ai-service 已新增 query embedding、sparse embedding、Qdrant native hybrid search 和 retrieval 编排模块；workflow 会自行完成问答阶段知识检索，并只召回当前激活版本的知识片段
 - 后端索引写入 Qdrant 时已补充 `documentTitle`、`fileName` payload
 - backend 已移除 Agent 问答阶段的 `RAG_SEARCH_LOCATION` 切换和知识片段传递逻辑
 - ai-service `/health` 已暴露 Qdrant URL、collection 和 RAG topK
@@ -328,18 +335,24 @@ infra/mysql/init/001_schema.sql
 
 ## 下一步计划
 
-### 1. RAG 下一阶段增强
+### 1. 知识库文档管理下一步
 
-- 当前 RAG 第一轮增强已完成：标题/段落感知切片、chunk 元数据、dense/sparse 索引、Qdrant RRF 混合召回和本地 model rerank 均已接入并通过评估验证。
+- 当前文档版本治理第一阶段已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
+- 当前 RAG 只召回 Qdrant 中 `isActiveVersion=true` 且 `versionStatus=INDEXED` 的片段，旧版本数据保留用于后续历史查看、回滚和对比。
+- 下一步可补充版本列表、版本回滚、版本删除/软删除、历史版本查看，以及上传失败后的状态展示和重试。
+
+### 2. RAG 下一阶段增强
+
+- RAG 第一轮增强已完成：标题/段落感知切片、chunk 元数据、dense/sparse 索引、Qdrant RRF 混合召回和本地 model rerank 均已接入并通过评估验证。
 - `BAAI/bge-reranker-v2-m3` 使用“按分数排序取 TopN”的策略，不再沿用 LLM rerank 的固定阈值过滤；最新评估中文档命中、标题命中和路由准确率均为 `100%`。
-- 下一阶段可选方向：query decomposition 解决多意图/对比型问题，metadata filter 支持按文档范围/部门/状态过滤，权限感知检索避免返回无权知识，或完善 RAG 质量评估与线上反馈闭环。
+- 后续可选方向：metadata filter 接入文档版本、状态、分类和权限字段；query decomposition 解决多意图/对比型问题；权限感知检索避免返回无权知识；完善 RAG 质量评估与线上反馈闭环。
 
-### 2. 后续功能增强
+### 3. 后续功能增强
 
 - 人工确认体验可以后续补充历史记录中的确认标记、完成后的确认摘要展示，以及更完整的执行轨迹说明。
 - 工具结果可继续沉淀到 Agent steps 或后续执行轨迹，便于前端解释“Agent 查了什么、为什么这么回答”。
 
-### 3. 后续系统治理
+### 4. 后续系统治理
 
 - SSE token 刷新、`Last-Event-ID` 断线补发、生产网关配置和 heartbeat 策略。
 - 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。

@@ -11,6 +11,7 @@ public interface KnowledgeChunkMapper {
             CREATE TABLE IF NOT EXISTS knowledge_chunks (
               id BIGINT PRIMARY KEY AUTO_INCREMENT,
               document_id BIGINT NOT NULL,
+              document_version_id BIGINT,
               chunk_index INT NOT NULL,
               chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT',
               section_title VARCHAR(255),
@@ -25,7 +26,8 @@ public interface KnowledgeChunkMapper {
               vector_id VARCHAR(128),
               indexed_at TIMESTAMP NULL,
               created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-              INDEX idx_knowledge_chunks_document_id (document_id)
+              INDEX idx_knowledge_chunks_document_id (document_id),
+              INDEX idx_knowledge_chunks_document_version_id (document_version_id)
             )
             """)
     void ensureTable();
@@ -39,8 +41,25 @@ public interface KnowledgeChunkMapper {
             """)
     int countColumn(@Param("columnName") String columnName);
 
+    /** 查询 knowledge_chunks 表中指定索引是否存在。 */
+    @Select("""
+            SELECT COUNT(*)
+            FROM information_schema.statistics
+            WHERE table_schema = DATABASE()
+              AND table_name = 'knowledge_chunks'
+              AND index_name = #{indexName}
+            """)
+    int countIndex(@Param("indexName") String indexName);
+
+    /** 为 document_version_id 补充查询索引。 */
+    @Update("ALTER TABLE knowledge_chunks ADD INDEX idx_knowledge_chunks_document_version_id (document_version_id)")
+    void addDocumentVersionIdIndex();
+
     @Update("ALTER TABLE knowledge_chunks ADD COLUMN embedding_status VARCHAR(32) NOT NULL DEFAULT 'PENDING' AFTER char_count")
     void addEmbeddingStatusColumn();
+
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN document_version_id BIGINT AFTER document_id")
+    void addDocumentVersionIdColumn();
 
     @Update("ALTER TABLE knowledge_chunks ADD COLUMN chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT' AFTER chunk_index")
     void addChunkTypeColumn();
@@ -71,12 +90,12 @@ public interface KnowledgeChunkMapper {
 
     @Insert("""
             INSERT INTO knowledge_chunks(
-                document_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+                document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
                 start_offset, end_offset, prev_chunk_index, next_chunk_index,
                 embedding_status, vector_id, indexed_at
             )
             VALUES(
-                #{documentId}, #{chunkIndex}, #{chunkType}, #{sectionTitle}, #{headingPath}, #{content}, #{charCount},
+                #{documentId}, #{documentVersionId}, #{chunkIndex}, #{chunkType}, #{sectionTitle}, #{headingPath}, #{content}, #{charCount},
                 #{startOffset}, #{endOffset}, #{prevChunkIndex}, #{nextChunkIndex},
                 #{embeddingStatus}, #{vectorId}, #{indexedAt}
             )
@@ -87,8 +106,11 @@ public interface KnowledgeChunkMapper {
     @Delete("DELETE FROM knowledge_chunks WHERE document_id = #{documentId}")
     void deleteByDocumentId(Long documentId);
 
+    @Delete("DELETE FROM knowledge_chunks WHERE document_version_id = #{documentVersionId}")
+    void deleteByDocumentVersionId(Long documentVersionId);
+
     @Select("""
-            SELECT id, document_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
                    start_offset, end_offset, prev_chunk_index, next_chunk_index,
                    embedding_status, vector_id, indexed_at, created_at
             FROM knowledge_chunks
@@ -98,7 +120,17 @@ public interface KnowledgeChunkMapper {
     List<KnowledgeChunk> findByDocumentId(Long documentId);
 
     @Select("""
-            SELECT id, document_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+                   start_offset, end_offset, prev_chunk_index, next_chunk_index,
+                   embedding_status, vector_id, indexed_at, created_at
+            FROM knowledge_chunks
+            WHERE document_version_id = #{documentVersionId}
+            ORDER BY chunk_index ASC
+            """)
+    List<KnowledgeChunk> findByDocumentVersionId(Long documentVersionId);
+
+    @Select("""
+            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
                    start_offset, end_offset, prev_chunk_index, next_chunk_index,
                    embedding_status, vector_id, indexed_at, created_at
             FROM knowledge_chunks
@@ -107,6 +139,17 @@ public interface KnowledgeChunkMapper {
             ORDER BY chunk_index ASC
             """)
     List<KnowledgeChunk> findPendingByDocumentId(Long documentId);
+
+    @Select("""
+            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+                   start_offset, end_offset, prev_chunk_index, next_chunk_index,
+                   embedding_status, vector_id, indexed_at, created_at
+            FROM knowledge_chunks
+            WHERE document_version_id = #{documentVersionId}
+              AND embedding_status = 'PENDING'
+            ORDER BY chunk_index ASC
+            """)
+    List<KnowledgeChunk> findPendingByDocumentVersionId(Long documentVersionId);
 
     @Update("""
             UPDATE knowledge_chunks

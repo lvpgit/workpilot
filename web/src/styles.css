@@ -231,6 +231,45 @@ textarea {
   gap: 12px;
 }
 
+.version-upload-panel {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #dbe6f3;
+  border-radius: 8px;
+  background: #f8fbff;
+  margin-bottom: 14px;
+  padding: 12px;
+}
+
+.version-upload-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.version-upload-heading strong {
+  display: block;
+  color: #1f2937;
+  font-size: 14px;
+}
+
+.version-upload-heading span {
+  display: block;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.version-upload-controls {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
 .agent-action {
   display: flex;
   justify-content: flex-start;
@@ -769,5 +808,12 @@ th {
 
   .human-approval-action {
     max-width: 100%;
+  }
+
+  .version-upload-heading,
+  .version-upload-controls {
+    align-items: stretch;
+    grid-template-columns: 1fr;
+    flex-direction: column;
   }
 }

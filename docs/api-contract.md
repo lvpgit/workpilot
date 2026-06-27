@@ -546,8 +546,9 @@ ai-service 才会调用该内部接口。
     "id": 1,
     "title": "支付系统排障手册",
     "category": "SRE",
+    "activeVersionId": 2,
     "contentType": "MARKDOWN",
-    "status": "INDEXED",
+    "status": "ACTIVE",
     "objectKey": "knowledge/2026-05-28/uuid-runbook.md",
     "fileName": "runbook.md",
     "fileSize": 1024
@@ -581,11 +582,50 @@ file: .txt 或 .md 文件，最大 5MB
 
 ```text
 原始文件 -> MinIO bucket workpilot-knowledge
-文件元数据 -> knowledge_documents
-解析文本 -> knowledge_documents.content_text
-文本切分 -> knowledge_chunks
-embedding -> Qdrant
-状态 -> INDEXED
+主文档元数据 -> knowledge_documents
+版本元数据 -> knowledge_document_versions v1
+解析文本 -> knowledge_document_versions.content_text
+文本切分 -> knowledge_chunks.document_version_id
+embedding -> Qdrant named dense/sparse vectors
+主文档 active_version_id -> v1
+```
+
+
+`POST /api/knowledge/documents/{id}/versions`
+
+为已有知识文档上传新版本。这里的 `{id}` 是 `knowledge_documents.id`，由文档列表接口返回；前端不通过标题或文件名判断新旧文档。
+
+请求类型：`multipart/form-data`
+
+字段：
+
+```text
+file: .txt 或 .md 文件，最大 5MB
+```
+
+处理结果：
+
+```text
+原始文件 -> MinIO bucket workpilot-knowledge
+新版本元数据 -> knowledge_document_versions
+新版本文本切分 -> knowledge_chunks.document_version_id
+embedding -> Qdrant named dense/sparse vectors
+新版本 -> INDEXED
+主文档 active_version_id -> 新版本 ID
+旧版本 -> ARCHIVED
+Qdrant 新版本 isActiveVersion=true，旧版本 isActiveVersion=false
+```
+
+返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "versionId": 2
+  },
+  "message": "ok"
+}
 ```
 
 `POST /api/knowledge/search`
@@ -631,6 +671,7 @@ Agent 对话
 知识文档创建
 知识文档上传
 知识文档分片
+知识文档版本上传
 ```
 
 ## FastAPI ai-service

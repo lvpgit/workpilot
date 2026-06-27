@@ -11,7 +11,7 @@ Vue Web
   |
   v
 Spring Boot backend
-  |-- MySQL: 用户、权限、工单、知识库元数据、审计日志
+  |-- MySQL: 用户、权限、工单、知识库文档/版本/chunk 元数据、审计日志
   |-- Redis Session: 登录态与角色缓存
   |-- MinIO: 文档和附件对象存储
   |
@@ -27,7 +27,8 @@ FastAPI ai-service
 ## 后端职责
 
 - 认证、授权、审计
-- 工单、知识库、用户、团队等业务模型
+- 知识库文档版本治理：首次上传、上传新版本、激活版本、归档旧版本
+- 工单、知识库文档/版本、用户、团队等业务模型
 - 与 AI 服务通信
 - 控制哪些工具允许被 Agent 调用
 - 为 Agent 只读业务工具提供内部接口，例如工单查询 `search_tickets`
@@ -46,8 +47,9 @@ FastAPI ai-service
 - 回答生成和引用来源整理
 - 失败回退和人工确认节点
 
-当前文档上传、切分和索引写入仍由 backend 负责；ai-service 负责问答阶段的 query embedding、
-Qdrant 检索、过滤、rerank 和上下文拼装。
+当前文档上传、版本管理、切分和索引写入仍由 backend 负责；ai-service 负责问答阶段的 query embedding、
+Qdrant 检索、active version 过滤、rerank 和上下文拼装。
+知识库版本治理当前采用“主文档 + 多版本 + active version filter”模型：`knowledge_documents.id` 表示稳定文档身份，`knowledge_document_versions.version_no` 表示版本号，`knowledge_documents.active_version_id` 指向当前可检索版本。Qdrant 中旧版本 point 默认保留，但 ai-service 检索只允许 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED` 的片段进入 RAG。
 
 当前 `search_tickets` 工具已经接入：ai-service 生成工具调用参数后，通过 backend
 `GET /api/internal/agent-tools/tickets/search` 查询工单，并使用 `X-Internal-Agent-Token`
@@ -73,7 +75,7 @@ ai-service resume 回同一 graph，并在工具函数内继续调用 backend
 ## 前端职责
 
 - Agent 工作台
-- 知识库管理
+- 知识库管理：文档列表、首次上传、当前版本展示、上传新版本
 - 工单流转
 - Agent 历史会话展示、历史 run 详情和历史回答转工单
 - 人工确认卡片：展示待执行 payload，支持确认、拒绝和编辑后确认

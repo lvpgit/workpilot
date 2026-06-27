@@ -2,13 +2,38 @@ package com.workpilot.service;
 
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
 import com.workpilot.pojo.vo.KnowledgeEmbedding;
 import com.workpilot.pojo.vo.KnowledgeSearchResult;
 
 import java.util.List;
 
 public interface VectorStoreService {
-    String upsertKnowledgeChunk(KnowledgeDocument document, KnowledgeChunk chunk, KnowledgeEmbedding embedding);
+    /**
+     * 将指定文档版本的知识片段写入向量库。
+     *
+     * @param document  知识文档主记录
+     * @param version   知识文档版本记录
+     * @param chunk     知识片段
+     * @param embedding dense+sparse 向量
+     * @return 向量库 point id
+     */
+    String upsertKnowledgeChunk(KnowledgeDocument document, KnowledgeDocumentVersion version, KnowledgeChunk chunk, KnowledgeEmbedding embedding);
 
+    /**
+     * 将指定文档版本标记为向量库中的当前激活版本。
+     *
+     * @param documentId      知识文档 ID
+     * @param activeVersionId 激活版本 ID
+     */
+    void activateDocumentVersion(Long documentId, Long activeVersionId);
+
+    /**
+     * 执行知识片段向量检索，当前仅返回激活版本结果。
+     *
+     * @param embedding 查询向量
+     * @param limit     返回数量
+     * @return 检索结果
+     */
     List<KnowledgeSearchResult> searchKnowledgeChunks(List<Float> embedding, int limit);
 }

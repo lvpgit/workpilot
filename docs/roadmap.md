@@ -136,10 +136,29 @@
 - 用户已完成前后端联调：知识文档可重建为 dense/sparse 索引，Agent 问答可检索出相关片段并展示引用。
 - 最新一次 model rerank 评估结果为：`routeAccuracy=100%`、`finalExpectedDocumentHitRate=100%`、`finalExpectedHeadingHitRate=100%`、`finalExpectedKeywordsHitRate=76%`、`queryRewriteAccuracy=75%`、`rerankedButNoResultCases=0`。
 
+## 已完成：Phase 11 知识库文档版本治理
+
+- 已新增 `knowledge_document_versions` 表，用于保存同一知识文档的多个历史版本。
+- `knowledge_documents` 已新增 `active_version_id`、`updated_at`、`deleted_at`，主表保存当前激活版本和当前版本文件快照。
+- `knowledge_chunks` 已新增 `document_version_id`，chunk 明确绑定到具体文档版本。
+- 首次上传文档会自动创建 v1；上传新版本会创建递增版本号，并在索引成功后激活新版本。
+- 旧版本会标记为 `ARCHIVED`，旧 chunk、旧 Qdrant point 和 MinIO 原文件默认保留。
+- Qdrant payload 已新增 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus` 和 `versionStatus`。
+- ai-service dense / hybrid 检索均已加 active version filter，只召回当前激活且索引完成的版本。
+- 前端知识库页面已展示当前激活版本 ID，并支持在指定文档行上传新版本。
+- 用户已完成上传联调：上传新版本后旧版本会被标记为过时/归档，新版本成为当前 RAG 检索版本。
+
+## 后续：知识库文档管理深化
+
+- 版本列表：展示版本号、状态、文件名、创建时间、索引时间、错误信息。
+- 版本回滚：选择历史 `INDEXED` 版本重新激活，并同步 Qdrant active payload。
+- 版本删除/软删除：限制 ACTIVE 版本删除，支持 ARCHIVED 版本软删除和后续物理清理。
+- 上传失败与重试：展示 `INDEX_FAILED` 和 `index_error`，提供重试索引入口。
+- 将版本、状态、分类、权限等字段纳入 metadata filter。
 ## 后续：RAG 深化方向
 
 - Query decomposition：将对比型、多意图、跨章节问题拆成多个子查询分别检索，再合并证据。
-- Metadata filter：按租户、部门、文档状态、知识库范围、文档类型等元数据限制召回范围。
+- Metadata filter：按租户、部门、文档状态、版本状态、当前激活版本、知识库范围、文档类型等元数据限制召回范围。
 - 权限感知检索：结合用户角色、部门和知识权限，避免返回无权查看的片段。
 - RAG 质量评估增强：区分召回、重排、答案事实性和最终回答采纳反馈。
 

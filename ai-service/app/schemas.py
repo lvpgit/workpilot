@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 
 class KnowledgeContextItem(BaseModel):
     document_id: int | None = None
+    document_version_id: int | None = None
+    version_no: int | None = None
     document_title: str | None = None
     file_name: str | None = None
     chunk_id: int | None = None

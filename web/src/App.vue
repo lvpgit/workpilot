@@ -17,6 +17,7 @@ import {
   setCurrentSession,
   submitAgentRun,
   uploadDocument,
+  uploadDocumentVersion,
   updateTicketStatus,
   ApiError,
   type AuditLog,
@@ -64,6 +65,9 @@ const documentForm = ref({
   file: null as File | null
 })
 const documentFileInput = ref<HTMLInputElement | null>(null)
+const selectedVersionDocument = ref<KnowledgeDocument | null>(null)
+const documentVersionFile = ref<File | null>(null)
+const documentVersionFileInput = ref<HTMLInputElement | null>(null)
 const loading = ref(false)
 const agentRunning = ref(false)
 const error = ref('')
@@ -764,6 +768,41 @@ function onDocumentFileChange(event: Event) {
   }
 }
 
+
+function startDocumentVersionUpload(document: KnowledgeDocument) {
+  if (!canCreateDocument()) return
+  selectedVersionDocument.value = document
+  documentVersionFile.value = null
+  if (documentVersionFileInput.value) documentVersionFileInput.value.value = ''
+}
+
+function cancelDocumentVersionUpload() {
+  selectedVersionDocument.value = null
+  documentVersionFile.value = null
+  if (documentVersionFileInput.value) documentVersionFileInput.value.value = ''
+}
+
+function onDocumentVersionFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  documentVersionFile.value = input.files?.[0] ?? null
+}
+
+function submitDocumentVersion() {
+  if (!canCreateDocument() || !selectedVersionDocument.value) return
+  const targetDocument = selectedVersionDocument.value
+  const versionFile = documentVersionFile.value
+  safeRun(async () => {
+    if (!versionFile) {
+      throw new Error('请选择要上传的新版本文件')
+    }
+    await uploadDocumentVersion(targetDocument.id, versionFile)
+    documents.value = await listDocuments()
+    auditLogs.value = await listAuditLogs()
+    cancelDocumentVersionUpload()
+  })
+}
+
+
 function nextTicketStatuses(status: string) {
   const transitions: Record<string, string[]> = {
     OPEN: ['IN_PROGRESS', 'CLOSED'],
@@ -1328,21 +1367,46 @@ onUnmounted(() => {
           <h2>知识库权限</h2>
           <p class="permission-note">当前角色可以查看知识文档，不能创建新文档。</p>
         </section>
-
         <section class="panel">
           <div class="section-title">
             <h2>知识文档</h2>
           </div>
+          <form
+            v-if="selectedVersionDocument && canCreateDocument()"
+            class="version-upload-panel"
+            @submit.prevent="submitDocumentVersion"
+          >
+            <div class="version-upload-heading">
+              <div>
+                <strong>上传新版本</strong>
+                <span>{{ selectedVersionDocument.title }} / 文档 #{{ selectedVersionDocument.id }}</span>
+              </div>
+              <button class="text-button" :disabled="loading" type="button" @click="cancelDocumentVersionUpload">取消</button>
+            </div>
+            <div class="version-upload-controls">
+              <input
+                ref="documentVersionFileInput"
+                accept=".txt,.md,text/plain,text/markdown"
+                required
+                type="file"
+                @change="onDocumentVersionFileChange"
+              />
+              <button class="primary" :disabled="loading" type="submit">上传为新版本</button>
+            </div>
+            <p class="permission-note">新版本索引成功后会自动成为当前激活版本，旧版本会保留但不再参与检索。</p>
+          </form>
           <table>
             <thead>
               <tr>
                 <th>ID</th>
                 <th>标题</th>
                 <th>分类</th>
+                <th>当前版本</th>
                 <th>类型</th>
                 <th>状态</th>
                 <th>文件</th>
                 <th>大小</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -1350,10 +1414,25 @@ onUnmounted(() => {
                 <td>{{ doc.id }}</td>
                 <td>{{ doc.title }}</td>
                 <td>{{ doc.category }}</td>
+                <td>{{ doc.activeVersionId ? `#${doc.activeVersionId}` : '-' }}</td>
                 <td>{{ doc.contentType }}</td>
-                <td>{{ doc.status }}</td>
+                <td><span class="status-badge">{{ doc.status }}</span></td>
                 <td>{{ doc.fileName || '-' }}</td>
                 <td>{{ formatFileSize(doc.fileSize) }}</td>
+                <td>
+                  <div class="table-actions">
+                    <button
+                      v-if="canCreateDocument()"
+                      class="text-button"
+                      :disabled="loading"
+                      type="button"
+                      @click="startDocumentVersionUpload(doc)"
+                    >
+                      上传新版本
+                    </button>
+                    <span v-else class="muted">无</span>
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>

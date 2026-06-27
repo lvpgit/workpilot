@@ -15,6 +15,22 @@ def get_qdrant_client():
     return QdrantClient(url=config.qdrant_url)
 
 
+def active_knowledge_filter():
+    """
+    功能描述：构造知识库检索过滤条件，只召回当前激活且索引完成的文档版本。
+    返回值描述：Qdrant Filter 对象。
+    """
+    from qdrant_client import models
+
+    return models.Filter(
+        must=[
+            models.FieldCondition(key="isActiveVersion", match=models.MatchValue(value=True)),
+            models.FieldCondition(key="documentStatus", match=models.MatchValue(value="ACTIVE")),
+            models.FieldCondition(key="versionStatus", match=models.MatchValue(value="INDEXED")),
+        ]
+    )
+
+
 def search_similar_chunks(query_embedding: list[float], top_k: int = 5) -> list[KnowledgeContextItem]:
     """
     查询相似的片段
@@ -31,8 +47,10 @@ def search_similar_chunks(query_embedding: list[float], top_k: int = 5) -> list[
     search_result = get_qdrant_client().query_points(
         collection_name=config.qdrant_collection,
         query=query_embedding,
+        using="dense",
+        query_filter=active_knowledge_filter(),
         with_payload=True,
-        limit=top_k
+        limit=top_k,
     ).points
     elapsed_ms = round((perf_counter() - started_at) * 1000)
     logger.info(
@@ -65,6 +83,7 @@ def search_hybrid_chunks(
 
     from qdrant_client import models
 
+    active_filter = active_knowledge_filter()
     started_at = perf_counter()
     search_result = get_qdrant_client().query_points(
         collection_name=config.qdrant_collection,
@@ -72,6 +91,7 @@ def search_hybrid_chunks(
             models.Prefetch(
                 query=query_embedding,
                 using="dense",
+                filter=active_filter,
                 limit=max(top_k * 4, 20),
             ),
             models.Prefetch(
@@ -80,10 +100,12 @@ def search_hybrid_chunks(
                     values=query_sparse_embedding.values,
                 ),
                 using="sparse",
+                filter=active_filter,
                 limit=max(top_k * 4, 20),
             ),
         ],
         query=models.FusionQuery(fusion=models.Fusion.RRF),
+        query_filter=active_filter,
         with_payload=True,
         limit=top_k,
     ).points
@@ -106,8 +128,15 @@ def search_hybrid_chunks(
 
 
 def to_knowledge_context(payload: dict, score: float | None) -> KnowledgeContextItem:
+    """
+    功能描述：将 Qdrant payload 转换为 Agent 内部使用的知识片段结构。
+    参数描述：payload 为 Qdrant 点 payload，score 为检索得分。
+    返回值描述：知识片段上下文对象。
+    """
     return KnowledgeContextItem(
         document_id=payload.get("documentId"),
+        document_version_id=payload.get("documentVersionId"),
+        version_no=payload.get("versionNo"),
         document_title=payload.get("documentTitle"),
         file_name=payload.get("fileName"),
         chunk_id=payload.get("chunkId"),

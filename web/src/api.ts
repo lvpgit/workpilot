@@ -90,6 +90,7 @@ export interface KnowledgeDocument {
   id: number
   title: string
   category: string
+  activeVersionId?: number | null
   contentType: string
   status: string
   objectKey?: string
@@ -263,6 +264,16 @@ export function uploadDocument(title: string, category: string, file: File): Pro
   formData.append('file', file)
 
   return request('/knowledge/documents/upload', {
+    method: 'POST',
+    body: formData
+  })
+}
+
+export function uploadDocumentVersion(documentId: number, file: File): Promise<{ versionId: number }> {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  return request(`/knowledge/documents/${documentId}/versions`, {
     method: 'POST',
     body: formData
   })

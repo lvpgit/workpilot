@@ -13,24 +13,48 @@ ALTER TABLE users
 
 CREATE TABLE IF NOT EXISTS knowledge_documents
 (
+    id                BIGINT PRIMARY KEY AUTO_INCREMENT,
+    title             VARCHAR(255) NOT NULL,
+    category          VARCHAR(64)  NOT NULL,
+    active_version_id BIGINT,
+    content_type      VARCHAR(32)  NOT NULL,
+    status            VARCHAR(32)  NOT NULL,
+    object_key        VARCHAR(512),
+    file_name         VARCHAR(255),
+    file_size         BIGINT,
+    content_text      LONGTEXT,
+    created_at        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at        TIMESTAMP    NULL
+);
+
+ALTER TABLE knowledge_documents
+    ADD COLUMN IF NOT EXISTS active_version_id BIGINT AFTER category,
+    ADD COLUMN IF NOT EXISTS object_key VARCHAR (512) AFTER status,
+    ADD COLUMN IF NOT EXISTS file_name VARCHAR (255) AFTER object_key,
+    ADD COLUMN IF NOT EXISTS file_size BIGINT AFTER file_name,
+    ADD COLUMN IF NOT EXISTS content_text LONGTEXT AFTER file_size,
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at,
+    ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP NULL AFTER updated_at;
+
+CREATE TABLE IF NOT EXISTS knowledge_document_versions
+(
     id           BIGINT PRIMARY KEY AUTO_INCREMENT,
-    title        VARCHAR(255) NOT NULL,
-    category     VARCHAR(64)  NOT NULL,
-    content_type VARCHAR(32)  NOT NULL,
-    status       VARCHAR(32)  NOT NULL,
+    document_id  BIGINT      NOT NULL,
+    version_no   INT         NOT NULL,
+    content_type VARCHAR(32) NOT NULL,
+    status       VARCHAR(32) NOT NULL,
     object_key   VARCHAR(512),
     file_name    VARCHAR(255),
     file_size    BIGINT,
     content_text LONGTEXT,
-    created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+    index_error  TEXT,
+    created_at   TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    indexed_at   TIMESTAMP   NULL,
+    UNIQUE KEY uk_knowledge_document_versions_doc_version (document_id, version_no),
+    INDEX idx_knowledge_document_versions_document_id (document_id),
+    INDEX idx_knowledge_document_versions_status (status)
 );
-
-ALTER TABLE knowledge_documents
-    ADD COLUMN IF NOT EXISTS object_key VARCHAR (512) AFTER status,
-    ADD COLUMN IF NOT EXISTS file_name VARCHAR (255) AFTER object_key,
-    ADD COLUMN IF NOT EXISTS file_size BIGINT AFTER file_name,
-    ADD COLUMN IF NOT EXISTS content_text LONGTEXT AFTER file_size;
-
 CREATE TABLE IF NOT EXISTS tickets
 (
     id          BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -102,26 +126,29 @@ CREATE TABLE IF NOT EXISTS audit_logs
 
 create table if not exists knowledge_chunks
 (
-    id          bigint primary key auto_increment,
-    document_id bigint    not null,
-    chunk_index int       not null,
-    chunk_type varchar(32) not null default 'TEXT',
-    section_title varchar(255),
-    heading_path varchar(512),
-    content     text      not null,
-    char_count  int       not null,
-    start_offset int,
-    end_offset int,
-    prev_chunk_index int,
-    next_chunk_index int,
-    embedding_status varchar(32) not null default 'PENDING',
-    vector_id varchar(128),
-    indexed_at timestamp null,
-    created_at  timestamp not null default current_timestamp,
-    INDEX idx_knowledge_chunks_document_id (document_id)
+    id                  bigint primary key auto_increment,
+    document_id         bigint      not null,
+    document_version_id bigint,
+    chunk_index         int         not null,
+    chunk_type          varchar(32) not null default 'TEXT',
+    section_title       varchar(255),
+    heading_path        varchar(512),
+    content             text        not null,
+    char_count          int         not null,
+    start_offset        int,
+    end_offset          int,
+    prev_chunk_index    int,
+    next_chunk_index    int,
+    embedding_status    varchar(32) not null default 'PENDING',
+    vector_id           varchar(128),
+    indexed_at          timestamp   null,
+    created_at          timestamp   not null default current_timestamp,
+    INDEX idx_knowledge_chunks_document_id (document_id),
+    INDEX idx_knowledge_chunks_document_version_id (document_version_id)
 );
 
 ALTER TABLE knowledge_chunks
+    ADD COLUMN IF NOT EXISTS document_version_id BIGINT AFTER document_id,
     ADD COLUMN IF NOT EXISTS chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT' AFTER chunk_index,
     ADD COLUMN IF NOT EXISTS section_title VARCHAR(255) AFTER chunk_type,
     ADD COLUMN IF NOT EXISTS heading_path VARCHAR(512) AFTER section_title,
@@ -129,7 +156,6 @@ ALTER TABLE knowledge_chunks
     ADD COLUMN IF NOT EXISTS end_offset INT AFTER start_offset,
     ADD COLUMN IF NOT EXISTS prev_chunk_index INT AFTER end_offset,
     ADD COLUMN IF NOT EXISTS next_chunk_index INT AFTER prev_chunk_index;
-
 
 
 INSERT INTO users (username, password, display_name, role_code)
