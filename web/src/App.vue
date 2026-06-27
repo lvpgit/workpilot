@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
+  activateDocument,
+  activateDocumentVersion,
   agentRunEventsUrl,
   createAgentConversation,
   createTicket,
   deleteAgentConversation,
+  deactivateDocument,
+  deleteDocument,
+  deleteDocumentVersion,
   getAgentRunStatus,
   listAuditLogs,
   listAgentConversationRuns,
   listAgentConversations,
   listDocuments,
+  listDocumentVersions,
   listTickets,
   login,
   clearCurrentSession,
@@ -29,6 +35,7 @@ import {
   type AgentRunStatusResponse,
   type CurrentUser,
   type KnowledgeDocument,
+  type KnowledgeDocumentVersion,
   type Ticket
 } from './api'
 
@@ -66,6 +73,8 @@ const documentForm = ref({
 })
 const documentFileInput = ref<HTMLInputElement | null>(null)
 const selectedVersionDocument = ref<KnowledgeDocument | null>(null)
+const selectedVersionPanelDocument = ref<KnowledgeDocument | null>(null)
+const documentVersions = ref<KnowledgeDocumentVersion[]>([])
 const documentVersionFile = ref<File | null>(null)
 const documentVersionFileInput = ref<HTMLInputElement | null>(null)
 const loading = ref(false)
@@ -770,7 +779,7 @@ function onDocumentFileChange(event: Event) {
 
 
 function startDocumentVersionUpload(document: KnowledgeDocument) {
-  if (!canCreateDocument()) return
+  if (!canUploadDocumentVersion(document)) return
   selectedVersionDocument.value = document
   documentVersionFile.value = null
   if (documentVersionFileInput.value) documentVersionFileInput.value.value = ''
@@ -788,7 +797,7 @@ function onDocumentVersionFileChange(event: Event) {
 }
 
 function submitDocumentVersion() {
-  if (!canCreateDocument() || !selectedVersionDocument.value) return
+  if (!selectedVersionDocument.value || !canUploadDocumentVersion(selectedVersionDocument.value)) return
   const targetDocument = selectedVersionDocument.value
   const versionFile = documentVersionFile.value
   safeRun(async () => {
@@ -796,12 +805,180 @@ function submitDocumentVersion() {
       throw new Error('请选择要上传的新版本文件')
     }
     await uploadDocumentVersion(targetDocument.id, versionFile)
-    documents.value = await listDocuments()
+    await refreshKnowledgeDocuments()
     auditLogs.value = await listAuditLogs()
+    if (selectedVersionPanelDocument.value?.id === targetDocument.id) {
+      await refreshDocumentVersions()
+    }
     cancelDocumentVersionUpload()
   })
 }
 
+/** 刷新知识文档列表，并同步版本面板中正在查看的文档快照。 */
+async function refreshKnowledgeDocuments() {
+  documents.value = await listDocuments()
+  if (selectedVersionPanelDocument.value) {
+    const refreshed = documents.value.find((document) => document.id === selectedVersionPanelDocument.value?.id)
+    selectedVersionPanelDocument.value = refreshed ?? selectedVersionPanelDocument.value
+  }
+}
+
+/** 打开指定知识文档的版本历史面板。 */
+function openDocumentVersions(document: KnowledgeDocument) {
+  selectedVersionPanelDocument.value = document
+  safeRun(refreshDocumentVersions)
+}
+
+/** 关闭知识文档版本历史面板。 */
+function closeDocumentVersions() {
+  selectedVersionPanelDocument.value = null
+  documentVersions.value = []
+}
+
+/** 重新加载当前版本面板中的版本历史。 */
+async function refreshDocumentVersions() {
+  const document = selectedVersionPanelDocument.value
+  if (!document) return
+  documentVersions.value = await listDocumentVersions(document.id)
+}
+
+/** 将一个历史版本重新设为当前激活版本。 */
+function activateKnowledgeVersion(version: KnowledgeDocumentVersion) {
+  if (!canCreateDocument() || !selectedVersionPanelDocument.value) return
+  const document = selectedVersionPanelDocument.value
+  if (!window.confirm(`确认切换到 v${version.versionNo}？切换后该版本会参与后续知识库检索。`)) return
+
+  safeRun(async () => {
+    await activateDocumentVersion(document.id, version.id)
+    await refreshKnowledgeDocuments()
+    await refreshDocumentVersions()
+    auditLogs.value = await listAuditLogs()
+  })
+}
+
+/** 软删除一个非当前激活版本，保留历史记录但禁止再次激活。 */
+function deleteKnowledgeVersion(version: KnowledgeDocumentVersion) {
+  if (!canCreateDocument() || !selectedVersionPanelDocument.value) return
+  const document = selectedVersionPanelDocument.value
+  if (!window.confirm(`确认删除 v${version.versionNo}？当前激活版本不能删除，删除后该版本不能再回滚激活。`)) return
+
+  safeRun(async () => {
+    await deleteDocumentVersion(document.id, version.id)
+    await refreshDocumentVersions()
+    auditLogs.value = await listAuditLogs()
+  })
+}
+
+
+/** 判断知识文档是否允许上传新版本。 */
+function canUploadDocumentVersion(document: KnowledgeDocument) {
+  return canCreateDocument() && document.status === 'ACTIVE'
+}
+
+/** 判断知识文档是否允许停用。 */
+function canDeactivateKnowledgeDocument(document: KnowledgeDocument) {
+  return canCreateDocument() && document.status === 'ACTIVE'
+}
+
+/** 判断知识文档是否允许重新启用。 */
+function canActivateKnowledgeDocument(document: KnowledgeDocument) {
+  return canCreateDocument() && document.status === 'INACTIVE'
+}
+
+/** 停用知识文档，使其不再参与知识库检索。 */
+function deactivateKnowledgeDocument(document: KnowledgeDocument) {
+  if (!canDeactivateKnowledgeDocument(document)) return
+  if (!window.confirm(`确认停用「${document.title}」？停用后该文档不会参与知识库检索。`)) return
+
+  safeRun(async () => {
+    await deactivateDocument(document.id)
+    await refreshKnowledgeDocuments()
+    if (selectedVersionPanelDocument.value?.id === document.id) {
+      await refreshDocumentVersions()
+    }
+    auditLogs.value = await listAuditLogs()
+  })
+}
+
+/** 重新启用知识文档，使当前激活版本恢复参与检索。 */
+function activateKnowledgeDocument(document: KnowledgeDocument) {
+  if (!canActivateKnowledgeDocument(document)) return
+  if (!window.confirm(`确认启用「${document.title}」？启用后当前版本会恢复参与知识库检索。`)) return
+
+  safeRun(async () => {
+    await activateDocument(document.id)
+    await refreshKnowledgeDocuments()
+    if (selectedVersionPanelDocument.value?.id === document.id) {
+      await refreshDocumentVersions()
+    }
+    auditLogs.value = await listAuditLogs()
+  })
+}
+
+/** 软删除知识文档，并让其全部历史版本不再可用。 */
+function deleteKnowledgeDocument(document: KnowledgeDocument) {
+  if (!canCreateDocument()) return
+  if (!window.confirm(`确认删除「${document.title}」？删除后该文档会从列表移除，全部历史版本也不能再被激活。`)) return
+
+  safeRun(async () => {
+    await deleteDocument(document.id)
+    await refreshKnowledgeDocuments()
+    if (selectedVersionPanelDocument.value?.id === document.id) {
+      closeDocumentVersions()
+    }
+    if (selectedVersionDocument.value?.id === document.id) {
+      cancelDocumentVersionUpload()
+    }
+    auditLogs.value = await listAuditLogs()
+  })
+}
+
+/** 将知识文档状态转换为页面展示文案。 */
+function documentStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    ACTIVE: '启用中',
+    INACTIVE: '已停用',
+    UPLOADED: '已上传',
+    DRAFT: '草稿',
+    INDEX_FAILED: '索引失败',
+    DELETED: '已删除'
+  }
+  return labels[status] ?? status
+}
+
+/** 判断版本是否是当前文档的激活版本。 */
+function isActiveDocumentVersion(version: KnowledgeDocumentVersion) {
+  return selectedVersionPanelDocument.value?.activeVersionId === version.id
+}
+
+/** 判断版本是否可以被手动激活。 */
+function canActivateDocumentVersion(version: KnowledgeDocumentVersion) {
+  return canCreateDocument()
+    && selectedVersionPanelDocument.value?.status === 'ACTIVE'
+    && !isActiveDocumentVersion(version)
+    && (version.status === 'INDEXED' || version.status === 'ARCHIVED')
+}
+
+/** 判断版本是否可以被软删除。 */
+function canDeleteDocumentVersion(version: KnowledgeDocumentVersion) {
+  return canCreateDocument()
+    && selectedVersionPanelDocument.value?.status === 'ACTIVE'
+    && !isActiveDocumentVersion(version)
+    && version.status !== 'DELETED'
+}
+
+/** 将知识文档版本状态转换为页面展示文案。 */
+function versionStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    DRAFT: '草稿',
+    INDEXING: '索引中',
+    INDEXED: '当前可用',
+    ARCHIVED: '已归档',
+    INDEX_FAILED: '索引失败',
+    DELETED: '已删除'
+  }
+  return labels[status] ?? status
+}
 
 function nextTicketStatuses(status: string) {
   const transitions: Record<string, string[]> = {
@@ -985,7 +1162,7 @@ function formatDateTime(value: string) {
   return new Date(value).toLocaleString()
 }
 
-function formatFileSize(value?: number) {
+function formatFileSize(value?: number | null) {
   if (!value) return '-'
   if (value < 1024) return `${value} B`
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
@@ -1395,6 +1572,73 @@ onUnmounted(() => {
             </div>
             <p class="permission-note">新版本索引成功后会自动成为当前激活版本，旧版本会保留但不再参与检索。</p>
           </form>
+          <section v-if="selectedVersionPanelDocument" class="version-list-panel">
+            <div class="version-list-header">
+              <div>
+                <strong>版本记录</strong>
+                <span>{{ selectedVersionPanelDocument.title }} / 文档 #{{ selectedVersionPanelDocument.id }}</span>
+              </div>
+              <div class="table-actions">
+                <button class="text-button" :disabled="loading" type="button" @click="refreshDocumentVersions">刷新</button>
+                <button class="text-button" :disabled="loading" type="button" @click="closeDocumentVersions">关闭</button>
+              </div>
+            </div>
+            <div class="version-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>版本</th>
+                    <th>状态</th>
+                    <th>文件</th>
+                    <th>大小</th>
+                    <th>创建时间</th>
+                    <th>索引时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="version in documentVersions" :key="version.id">
+                    <td>
+                      v{{ version.versionNo }}
+                      <span v-if="isActiveDocumentVersion(version)" class="active-version-tag">当前</span>
+                    </td>
+                    <td><span class="status-badge">{{ versionStatusLabel(version.status) }}</span></td>
+                    <td>{{ version.fileName || '-' }}</td>
+                    <td>{{ formatFileSize(version.fileSize) }}</td>
+                    <td>{{ version.createdAt ? formatDateTime(version.createdAt) : '-' }}</td>
+                    <td>{{ version.indexedAt ? formatDateTime(version.indexedAt) : '-' }}</td>
+                    <td>
+                      <div class="table-actions">
+                        <button
+                          v-if="canActivateDocumentVersion(version)"
+                          class="text-button"
+                          :disabled="loading"
+                          type="button"
+                          @click="activateKnowledgeVersion(version)"
+                        >
+                          设为当前版本
+                        </button>
+                        <button
+                          v-if="canDeleteDocumentVersion(version)"
+                          class="text-button danger"
+                          :disabled="loading"
+                          type="button"
+                          @click="deleteKnowledgeVersion(version)"
+                        >
+                          删除
+                        </button>
+                        <span v-if="!canActivateDocumentVersion(version) && !canDeleteDocumentVersion(version)" class="muted">无</span>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-if="documentVersions.length === 0" class="empty">暂无版本记录。</p>
+            <p v-for="version in documentVersions.filter((item) => item.indexError)" :key="`version-error-${version.id}`" class="version-error">
+              v{{ version.versionNo }} 索引错误：{{ version.indexError }}
+            </p>
+          </section>
           <table>
             <thead>
               <tr>
@@ -1416,13 +1660,48 @@ onUnmounted(() => {
                 <td>{{ doc.category }}</td>
                 <td>{{ doc.activeVersionId ? `#${doc.activeVersionId}` : '-' }}</td>
                 <td>{{ doc.contentType }}</td>
-                <td><span class="status-badge">{{ doc.status }}</span></td>
+                <td><span class="status-badge">{{ documentStatusLabel(doc.status) }}</span></td>
                 <td>{{ doc.fileName || '-' }}</td>
                 <td>{{ formatFileSize(doc.fileSize) }}</td>
                 <td>
                   <div class="table-actions">
                     <button
+                      class="text-button"
+                      :disabled="loading"
+                      type="button"
+                      @click="openDocumentVersions(doc)"
+                    >
+                      版本记录
+                    </button>
+                    <button
+                      v-if="canDeactivateKnowledgeDocument(doc)"
+                      class="text-button"
+                      :disabled="loading"
+                      type="button"
+                      @click="deactivateKnowledgeDocument(doc)"
+                    >
+                      停用
+                    </button>
+                    <button
+                      v-if="canActivateKnowledgeDocument(doc)"
+                      class="text-button"
+                      :disabled="loading"
+                      type="button"
+                      @click="activateKnowledgeDocument(doc)"
+                    >
+                      启用
+                    </button>
+                    <button
                       v-if="canCreateDocument()"
+                      class="text-button danger"
+                      :disabled="loading"
+                      type="button"
+                      @click="deleteKnowledgeDocument(doc)"
+                    >
+                      删除
+                    </button>
+                    <button
+                      v-if="canUploadDocumentVersion(doc)"
                       class="text-button"
                       :disabled="loading"
                       type="button"
@@ -1430,7 +1709,6 @@ onUnmounted(() => {
                     >
                       上传新版本
                     </button>
-                    <span v-else class="muted">无</span>
                   </div>
                 </td>
               </tr>

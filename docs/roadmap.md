@@ -144,17 +144,27 @@
 - 首次上传文档会自动创建 v1；上传新版本会创建递增版本号，并在索引成功后激活新版本。
 - 旧版本会标记为 `ARCHIVED`，旧 chunk、旧 Qdrant point 和 MinIO 原文件默认保留。
 - Qdrant payload 已新增 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus` 和 `versionStatus`。
-- ai-service dense / hybrid 检索均已加 active version filter，只召回当前激活且索引完成的版本。
+- ai-service dense / hybrid 检索均已加 active version filter，只召回当前激活、文档状态为 `ACTIVE` 且索引完成的版本。
 - 前端知识库页面已展示当前激活版本 ID，并支持在指定文档行上传新版本。
 - 用户已完成上传联调：上传新版本后旧版本会被标记为过时/归档，新版本成为当前 RAG 检索版本。
 
+## 已完成：Phase 12 知识库文档管理深化
+
+- 前端已支持版本列表，展示版本号、状态、文件名、大小、创建时间、索引时间和错误信息。
+- 已支持历史版本回滚：管理员可选择历史 `INDEXED` / `ARCHIVED` 版本重新激活，并同步 MySQL 当前版本快照和 Qdrant active payload。
+- 已支持版本软删除：当前激活版本不可直接删除，非激活版本可标记为 `DELETED`。
+- 已支持主文档停用：主文档状态更新为 `INACTIVE`，Qdrant 中该文档全部向量 `isActiveVersion=false`，默认 RAG 不再召回。
+- 已支持主文档启用：恢复主文档 `ACTIVE`，并重新激活当前 `active_version_id` 对应版本。
+- 已支持主文档软删除：主文档写入 `deleted_at`，全部历史版本标记为 `DELETED`，Qdrant payload 同步为 `documentStatus=DELETED` 和 `versionStatus=DELETED`。
+- 用户已完成前端联调：版本历史、回滚、版本软删除、文档停用/启用/软删除均可正常使用。
+
 ## 后续：知识库文档管理深化
 
-- 版本列表：展示版本号、状态、文件名、创建时间、索引时间、错误信息。
-- 版本回滚：选择历史 `INDEXED` 版本重新激活，并同步 Qdrant active payload。
-- 版本删除/软删除：限制 ACTIVE 版本删除，支持 ARCHIVED 版本软删除和后续物理清理。
 - 上传失败与重试：展示 `INDEX_FAILED` 和 `index_error`，提供重试索引入口。
+- 版本差异对比：比较两个版本的标题、段落、chunk 数量和主要内容变化。
+- 物理清理策略：为软删除版本和软删除文档设计 Qdrant point、MinIO object 和 MySQL 历史记录保留周期。
 - 将版本、状态、分类、权限等字段纳入 metadata filter。
+
 ## 后续：RAG 深化方向
 
 - Query decomposition：将对比型、多意图、跨章节问题拆成多个子查询分别检索，再合并证据。

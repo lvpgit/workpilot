@@ -20,7 +20,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 
 ## 2026-06-27 主要变更
 
-- 知识库文档管理进入版本治理第一阶段：
+- 知识库文档管理版本治理闭环已完成并通过前端联调：
   - 新增 `knowledge_document_versions` 表，用于保存同一知识文档的历史版本。
   - `knowledge_documents` 新增 `active_version_id`、`updated_at`、`deleted_at`，主表保存当前激活版本和当前版本快照。
   - `knowledge_chunks` 新增 `document_version_id`，chunk 明确归属到某个文档版本。
@@ -28,12 +28,18 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 新版本索引成功后会自动激活：`knowledge_documents.active_version_id` 指向新版本，旧版本标记为 `ARCHIVED`。
   - Qdrant payload 新增 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus`、`versionStatus`。
   - ai-service dense / hybrid 检索均已增加 active version filter，只召回 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED` 的片段。
-  - 前端知识库列表已增加“当前版本”和“上传新版本”入口，管理员可从某一文档行直接上传新版本。
-- 用户已完成上传联调：上传新版本后，旧版本会被标记为过时/归档，新版本成为当前激活版本。
+  - 前端知识库列表已支持查看版本历史，展示版本号、状态、文件名、大小、创建时间、索引时间和错误信息。
+  - 管理员可将历史 `INDEXED` / `ARCHIVED` 版本重新激活，后端会同步 MySQL 当前版本快照和 Qdrant active payload。
+  - 管理员可软删除非当前激活版本；当前激活版本不允许直接删除。
+  - 管理员可停用、启用或软删除主文档：停用会让该文档全部向量退出检索，启用会恢复当前激活版本，删除会软删主文档并将全部历史版本和 Qdrant payload 标记为 `DELETED`。
+- 用户已完成联调验证：
+  - 上传新版本后，旧版本会被标记为归档，新版本成为当前激活版本。
+  - 版本历史、历史版本回滚、非激活版本软删除均可正常使用。
+  - 主文档停用、启用、软删除均可正常使用，RAG 检索隔离符合预期。
 - 当前判断：
-  - 文档管理链路已从“单文档覆盖式索引”升级为“主文档 + 多版本 + active version 检索过滤”。
-  - 旧版本数据、chunk 和 Qdrant 向量均保留，为后续版本列表、回滚、对比和清理策略打基础。
-  - 本地旧测试数据建议清理后重新上传，因为旧 Qdrant payload 不包含 active/version 过滤字段。
+  - 文档管理链路已从“单文档覆盖式索引”升级为“主文档 + 多版本 + active version + 文档状态治理”的企业知识库管理雏形。
+  - 旧版本数据、chunk、Qdrant 向量和 MinIO 原文件默认保留，为后续版本差异对比、重试索引和物理清理策略打基础。
+  - RAG 默认检索已经具备文档状态和版本状态隔离能力，后续可继续扩展分类、权限、租户等 metadata filter。
 
 ## 2026-06-14 主要变更
 
@@ -507,27 +513,27 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议围绕知识库文档管理继续补齐第二阶段能力，同时保留 RAG 算法深化作为后续主线。
+下一步建议从知识库管理的“可运维性”和 RAG 检索治理继续推进。
 
 当前完成情况：
 
-1. 文档版本治理第一阶段已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
-2. 前端已接入上传新版本入口，文档身份由后端返回的 `knowledge_documents.id` 决定，上传新版本时调用 `POST /api/knowledge/documents/{id}/versions`。
-3. Qdrant payload 已带版本字段，ai-service 检索只召回当前激活版本，旧版本不会参与默认 RAG 回答。
+1. 文档版本治理已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
+2. 前端已支持版本历史、历史版本回滚、非激活版本软删除，以及主文档停用、启用和软删除。
+3. Qdrant payload 已带文档和版本治理字段，ai-service 检索只召回当前激活、文档状态为 `ACTIVE`、版本状态为 `INDEXED` 的片段。
 4. RAG 第一轮增强仍保持完成状态：标题/段落感知 chunk、dense/sparse 索引、Qdrant native hybrid、model rerank 和评估链路均已跑通。
 5. Agent 异步 run、SSE 流式输出、历史会话、工具调用、联网搜索、人工确认写操作和工单状态更新工具均已完成真实联调。
 
 建议后续顺序：
 
-1. 知识库版本列表：提供 `GET /api/knowledge/documents/{id}/versions`，前端可查看每个版本号、状态、文件名、创建时间、索引时间和错误信息。
-2. 版本回滚：选择历史 `INDEXED` 版本重新激活，更新 MySQL `active_version_id`，并同步 Qdrant `isActiveVersion` payload。
-3. 版本删除/软删除：明确 ACTIVE 版本不可直接删除，ARCHIVED 版本可软删除或后续物理清理 Qdrant point / MinIO object。
-4. 上传失败与重试：前端展示 `INDEX_FAILED` 和 `index_error`，后端提供重试索引入口。
-5. RAG metadata filter：把文档状态、版本状态、分类、权限等过滤条件纳入正式检索，为权限感知检索做准备。
+1. 上传失败与重试：前端展示 `INDEX_FAILED` 和 `index_error`，后端提供版本级重试索引入口。
+2. 版本差异对比：展示相邻版本或指定版本之间的标题、段落、chunk 变化，帮助管理员判断新版本影响。
+3. 文档物理清理策略：为已软删除版本或文档设计 Qdrant point、MinIO object 和 MySQL 历史记录的保留周期与后台清理任务。
+4. RAG metadata filter：把分类、文档状态、版本状态、权限、租户或部门等过滤条件纳入正式检索。
+5. RAG 质量评估增强：扩充评估集，区分召回、重排、答案事实性和最终回答采纳反馈。
 
 暂缓项：
 
-- Query decomposition、context compression、权限感知检索和 RAG 质量评估增强。
+- Query decomposition、context compression、权限感知检索和线上反馈闭环。
 - SSE token 刷新、`Last-Event-ID` 断线补发、生产网关配置和 heartbeat 策略。
 - 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。
 - 长耗时文档解析、embedding、Qdrant 批量索引等任务的独立异步化。
@@ -538,7 +544,7 @@ npm run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md、docs/api-contract.md 和 docs/roadmap.md，然后继续知识库版本列表、版本回滚、版本删除/软删除或 RAG metadata filter。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md、docs/api-contract.md 和 docs/roadmap.md，然后继续上传失败重试、版本差异对比、物理清理策略或 RAG metadata filter。
 ```
 
 如果继续人工确认主线，可以说：

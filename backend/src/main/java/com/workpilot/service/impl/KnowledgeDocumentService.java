@@ -5,6 +5,7 @@ import com.workpilot.mapper.KnowledgeDocumentVersionMapper;
 import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
 import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
+import com.workpilot.service.VectorStoreService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -15,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -30,6 +32,7 @@ public class KnowledgeDocumentService {
     private final ObjectStorageService objectStorageService;
     private final KnowledgeChunkService knowledgeChunkService;
     private final KnowledgeIndexService knowledgeIndexService;
+    private final VectorStoreService vectorStoreService;
 
     public KnowledgeDocumentService(
             KnowledgeDocumentMapper mapper,
@@ -37,7 +40,8 @@ public class KnowledgeDocumentService {
             AuditLogService auditLogService,
             ObjectStorageService objectStorageService,
             KnowledgeChunkService knowledgeChunkService,
-            KnowledgeIndexService knowledgeIndexService
+            KnowledgeIndexService knowledgeIndexService,
+            VectorStoreService vectorStoreService
     ) {
         this.mapper = mapper;
         this.versionMapper = versionMapper;
@@ -45,6 +49,7 @@ public class KnowledgeDocumentService {
         this.objectStorageService = objectStorageService;
         this.knowledgeChunkService = knowledgeChunkService;
         this.knowledgeIndexService = knowledgeIndexService;
+        this.vectorStoreService = vectorStoreService;
     }
 
     public List<KnowledgeDocument> findAll() {
@@ -131,6 +136,9 @@ public class KnowledgeDocumentService {
         if (document == null || document.getDeletedAt() != null) {
             throw new ResponseStatusException(BAD_REQUEST, "知识文档不存在");
         }
+        if ("INACTIVE".equals(document.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "已停用文档不能上传新版本，请先启用文档");
+        }
 
         UploadedKnowledgeFile uploadedFile = storeUploadedFile(file);
         int nextVersionNo = versionMapper.findMaxVersionNo(documentId) + 1;
@@ -148,6 +156,211 @@ public class KnowledgeDocumentService {
                 "上传知识文档新版本：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
         );
         return version.getId();
+    }
+
+    /**
+     * 停用知识文档，使其全部版本不再参与知识库检索。
+     *
+     * @param documentId 知识文档 ID
+     */
+    @Transactional
+    public void deactivateDocument(Long documentId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        if ("INACTIVE".equals(document.getStatus())) {
+            return;
+        }
+
+        mapper.updateStatus(documentId, "INACTIVE");
+        vectorStoreService.deactivateDocument(documentId, "INACTIVE");
+        auditLogService.record(
+                "知识文档停用",
+                "知识文档",
+                String.valueOf(documentId),
+                "停用知识文档：%s".formatted(document.getTitle())
+        );
+    }
+
+    /**
+     * 重新启用知识文档，使当前激活版本恢复参与检索。
+     *
+     * @param documentId 知识文档 ID
+     */
+    @Transactional
+    public void activateDocument(Long documentId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        if ("ACTIVE".equals(document.getStatus())) {
+            return;
+        }
+        if (document.getActiveVersionId() == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档没有当前激活版本，不能启用");
+        }
+        KnowledgeDocumentVersion activeVersion = requireVersion(document.getActiveVersionId());
+        assertVersionBelongsToDocument(document, activeVersion);
+        assertVersionCanBeActivated(activeVersion);
+
+        mapper.updateStatus(documentId, "ACTIVE");
+        vectorStoreService.activateDocumentVersion(documentId, activeVersion.getId());
+        auditLogService.record(
+                "知识文档启用",
+                "知识文档",
+                String.valueOf(documentId),
+                "启用知识文档：%s".formatted(document.getTitle())
+        );
+    }
+
+    /**
+     * 软删除知识文档，并将全部历史版本和向量 payload 标记为不可用。
+     *
+     * @param documentId 知识文档 ID
+     */
+    @Transactional
+    public void deleteDocument(Long documentId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        mapper.markDeleted(documentId);
+        versionMapper.markDocumentVersionsDeleted(documentId);
+        vectorStoreService.deleteDocument(documentId);
+        auditLogService.record(
+                "知识文档删除",
+                "知识文档",
+                String.valueOf(documentId),
+                "删除知识文档：%s".formatted(document.getTitle())
+        );
+    }
+
+    /**
+     * 查询指定知识文档的全部版本，供前端展示版本历史。
+     *
+     * @param documentId 知识文档 ID
+     * @return 版本列表，按版本号倒序排列
+     */
+    public List<KnowledgeDocumentVersion> listVersions(Long documentId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        return versionMapper.findByDocumentId(document.getId());
+    }
+
+    /**
+     * 将一个已索引的历史版本重新设为当前激活版本，并同步主文档快照和向量库激活标记。
+     *
+     * @param documentId 知识文档 ID
+     * @param versionId  目标版本 ID
+     */
+    @Transactional
+    public void activateVersion(Long documentId, Long versionId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        if ("INACTIVE".equals(document.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "已停用文档不能切换版本，请先启用文档");
+        }
+        KnowledgeDocumentVersion version = requireVersion(versionId);
+        assertVersionBelongsToDocument(document, version);
+        assertVersionCanBeActivated(version);
+
+        versionMapper.updateStatus(versionId, "INDEXED");
+        mapper.activateVersion(documentId, versionId, "ACTIVE");
+        mapper.updateActiveFileSnapshot(
+                documentId,
+                version.getContentType(),
+                version.getObjectKey(),
+                version.getFileName(),
+                version.getFileSize(),
+                version.getContentText()
+        );
+        versionMapper.archiveOtherVersions(documentId, versionId);
+        vectorStoreService.activateDocumentVersion(documentId, versionId);
+
+        auditLogService.record(
+                "知识文档版本激活",
+                "知识文档",
+                String.valueOf(documentId),
+                "激活知识文档版本：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
+        );
+    }
+
+    /**
+     * 软删除一个非激活版本，保留版本记录但禁止后续回滚到该版本。
+     *
+     * @param documentId 知识文档 ID
+     * @param versionId  目标版本 ID
+     */
+    @Transactional
+    public void deleteVersion(Long documentId, Long versionId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        KnowledgeDocumentVersion version = requireVersion(versionId);
+        assertVersionBelongsToDocument(document, version);
+
+        if (Objects.equals(document.getActiveVersionId(), versionId)) {
+            throw new ResponseStatusException(BAD_REQUEST, "当前激活版本不能删除，请先切换到其他版本");
+        }
+        if ("DELETED".equals(version.getStatus())) {
+            return;
+        }
+
+        versionMapper.markDeleted(versionId);
+        auditLogService.record(
+                "知识文档版本删除",
+                "知识文档",
+                String.valueOf(documentId),
+                "删除知识文档历史版本：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
+        );
+    }
+
+    /**
+     * 查询并校验知识文档存在且未被删除。
+     *
+     * @param documentId 知识文档 ID
+     * @return 知识文档实体
+     */
+    private KnowledgeDocument requireDocument(Long documentId) {
+        if (documentId == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "文档 ID 不能为空");
+        }
+        KnowledgeDocument document = mapper.findById(documentId);
+        if (document == null || document.getDeletedAt() != null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档不存在");
+        }
+        return document;
+    }
+
+    /**
+     * 查询并校验知识文档版本存在。
+     *
+     * @param versionId 知识文档版本 ID
+     * @return 知识文档版本实体
+     */
+    private KnowledgeDocumentVersion requireVersion(Long versionId) {
+        if (versionId == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "文档版本 ID 不能为空");
+        }
+        KnowledgeDocumentVersion version = versionMapper.findById(versionId);
+        if (version == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档版本不存在");
+        }
+        return version;
+    }
+
+    /**
+     * 校验版本是否归属于指定文档，防止跨文档误操作。
+     *
+     * @param document 知识文档实体
+     * @param version  知识文档版本实体
+     */
+    private void assertVersionBelongsToDocument(KnowledgeDocument document, KnowledgeDocumentVersion version) {
+        if (!Objects.equals(document.getId(), version.getDocumentId())) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档版本不属于当前文档");
+        }
+    }
+
+    /**
+     * 校验版本是否具备回滚激活条件。
+     *
+     * @param version 知识文档版本实体
+     */
+    private void assertVersionCanBeActivated(KnowledgeDocumentVersion version) {
+        if ("DELETED".equals(version.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "已删除版本不能激活");
+        }
+        if (!"INDEXED".equals(version.getStatus()) && !"ARCHIVED".equals(version.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "只有已索引或已归档版本可以激活");
+        }
     }
 
     /**

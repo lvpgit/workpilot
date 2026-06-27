@@ -4,9 +4,11 @@ import com.workpilot.common.ApiResponse;
 import com.workpilot.common.RequireRole;
 import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
 import com.workpilot.service.impl.KnowledgeDocumentService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,6 +52,38 @@ public class KnowledgeDocumentController {
         return ApiResponse.ok(Map.of("id", service.upload(title, category, file)));
     }
 
+
+    /** 停用知识文档，使其不再参与知识库检索。 */
+    @PostMapping("/{id}/deactivate")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Boolean>> deactivateDocument(@PathVariable Long id) {
+        service.deactivateDocument(id);
+        return ApiResponse.ok(Map.of("deactivated", true));
+    }
+
+    /** 重新启用知识文档，使当前激活版本恢复参与检索。 */
+    @PostMapping("/{id}/activate")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Boolean>> activateDocument(@PathVariable Long id) {
+        service.activateDocument(id);
+        return ApiResponse.ok(Map.of("activated", true));
+    }
+
+    /** 软删除知识文档，并隔离其全部历史版本和向量数据。 */
+    @DeleteMapping("/{id}")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Boolean>> deleteDocument(@PathVariable Long id) {
+        service.deleteDocument(id);
+        return ApiResponse.ok(Map.of("deleted", true));
+    }
+
+    /** 查询指定知识文档的版本历史。 */
+    @GetMapping("/{id}/versions")
+    @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
+    public ApiResponse<List<KnowledgeDocumentVersion>> listVersions(@PathVariable Long id) {
+        return ApiResponse.ok(service.listVersions(id));
+    }
+
     @PostMapping(value = "/{id}/versions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequireRole({"ADMIN"})
     public ApiResponse<Map<String, Long>> uploadVersion(
@@ -57,5 +91,27 @@ public class KnowledgeDocumentController {
             @RequestParam MultipartFile file
     ) {
         return ApiResponse.ok(Map.of("versionId", service.uploadVersion(id, file)));
+    }
+
+    /** 将指定历史版本重新激活为当前版本。 */
+    @PostMapping("/{id}/versions/{versionId}/activate")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Boolean>> activateVersion(
+            @PathVariable Long id,
+            @PathVariable Long versionId
+    ) {
+        service.activateVersion(id, versionId);
+        return ApiResponse.ok(Map.of("activated", true));
+    }
+
+    /** 软删除指定知识文档版本。 */
+    @DeleteMapping("/{id}/versions/{versionId}")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Boolean>> deleteVersion(
+            @PathVariable Long id,
+            @PathVariable Long versionId
+    ) {
+        service.deleteVersion(id, versionId);
+        return ApiResponse.ok(Map.of("deleted", true));
     }
 }

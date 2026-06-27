@@ -58,7 +58,7 @@ public interface KnowledgeDocumentVersionMapper {
     /** 查询一个知识文档下的所有版本，按版本号倒序返回。 */
     @Select("""
             SELECT id, document_id, version_no, content_type, status, object_key, file_name, file_size,
-                   content_text, index_error, created_at, indexed_at
+                   NULL AS content_text, index_error, created_at, indexed_at
             FROM knowledge_document_versions
             WHERE document_id = #{documentId}
             ORDER BY version_no DESC
@@ -113,4 +113,20 @@ public interface KnowledgeDocumentVersionMapper {
             @Param("documentId") Long documentId,
             @Param("activeVersionId") Long activeVersionId
     );
+
+    /** 将知识文档版本标记为已删除，保留历史记录但不再允许激活。 */
+    @Update("""
+            UPDATE knowledge_document_versions
+            SET status = 'DELETED'
+            WHERE id = #{id}
+            """)
+    int markDeleted(@Param("id") Long id);
+
+    /** 将指定知识文档下的所有版本标记为已删除。 */
+    @Update("""
+            UPDATE knowledge_document_versions
+            SET status = 'DELETED'
+            WHERE document_id = #{documentId}
+            """)
+    int markDocumentVersionsDeleted(@Param("documentId") Long documentId);
 }

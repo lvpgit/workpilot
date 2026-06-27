@@ -98,6 +98,20 @@ export interface KnowledgeDocument {
   fileSize?: number
 }
 
+export interface KnowledgeDocumentVersion {
+  id: number
+  documentId: number
+  versionNo: number
+  contentType: string
+  status: string
+  objectKey?: string | null
+  fileName?: string | null
+  fileSize?: number | null
+  indexError?: string | null
+  createdAt?: string | null
+  indexedAt?: string | null
+}
+
 export interface AuditLog {
   id: number
   actor: string
@@ -276,6 +290,46 @@ export function uploadDocumentVersion(documentId: number, file: File): Promise<{
   return request(`/knowledge/documents/${documentId}/versions`, {
     method: 'POST',
     body: formData
+  })
+}
+
+/** 停用知识文档，使其不再参与知识库检索。 */
+export function deactivateDocument(documentId: number): Promise<{ deactivated: boolean }> {
+  return request(`/knowledge/documents/${documentId}/deactivate`, {
+    method: 'POST'
+  })
+}
+
+/** 重新启用知识文档，使当前激活版本恢复参与检索。 */
+export function activateDocument(documentId: number): Promise<{ activated: boolean }> {
+  return request(`/knowledge/documents/${documentId}/activate`, {
+    method: 'POST'
+  })
+}
+
+/** 软删除知识文档，并隔离其全部历史版本和向量数据。 */
+export function deleteDocument(documentId: number): Promise<{ deleted: boolean }> {
+  return request(`/knowledge/documents/${documentId}`, {
+    method: 'DELETE'
+  })
+}
+
+/** 查询指定知识文档的版本历史。 */
+export function listDocumentVersions(documentId: number): Promise<KnowledgeDocumentVersion[]> {
+  return request(`/knowledge/documents/${documentId}/versions`)
+}
+
+/** 将指定历史版本切换为当前激活版本。 */
+export function activateDocumentVersion(documentId: number, versionId: number): Promise<{ activated: boolean }> {
+  return request(`/knowledge/documents/${documentId}/versions/${versionId}/activate`, {
+    method: 'POST'
+  })
+}
+
+/** 软删除指定知识文档版本。 */
+export function deleteDocumentVersion(documentId: number, versionId: number): Promise<{ deleted: boolean }> {
+  return request(`/knowledge/documents/${documentId}/versions/${versionId}`, {
+    method: 'DELETE'
   })
 }
 

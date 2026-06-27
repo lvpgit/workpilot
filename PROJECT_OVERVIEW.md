@@ -21,7 +21,7 @@ Agent 是系统里的 AI 助手。
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
 当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
-当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已进入版本治理阶段：新版本上传后会自动归档旧版本、激活新版本，问答检索只召回当前激活版本。
+当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已完成版本治理和文档状态治理：新版本上传后会自动归档旧版本、激活新版本；前端支持版本历史、历史版本回滚、版本软删除、主文档停用/启用/软删除；问答检索只召回当前激活且文档状态为 `ACTIVE` 的版本。
 
 ### 知识库
 
@@ -33,7 +33,7 @@ Agent 是系统里的 AI 助手。
 - 产品说明
 - 历史问题复盘
 
-知识库当前已支持文档上传、版本管理、内容解析、标题/段落感知切分、dense/sparse embedding、写入 Qdrant named vectors、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。文档主记录通过 `active_version_id` 指向当前版本，历史版本保留在 `knowledge_document_versions`，旧版本 chunk 与向量保留但不参与默认 RAG 召回。
+知识库当前已支持文档上传、版本管理、版本历史查看、历史版本回滚、版本软删除、主文档停用/启用/软删除、内容解析、标题/段落感知切分、dense/sparse embedding、写入 Qdrant named vectors、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。文档主记录通过 `active_version_id` 指向当前版本，历史版本保留在 `knowledge_document_versions`，旧版本 chunk 与向量保留但不参与默认 RAG 召回；停用或删除的主文档也不会参与默认 RAG 召回。
 
 ### 工单
 
@@ -155,22 +155,6 @@ web -> backend /api/tickets -> MySQL tickets
 
 当前支持：
 
-- 创建工单
-- 通过真实表单创建工单
-- 查询工单列表
-- 更新工单状态
-- 从 Agent 工作台一键创建工单
-
-### 知识库链路
-
-```text
-首次上传：web -> backend /api/knowledge/documents/upload -> MinIO + MySQL document/version/chunk -> Qdrant
-上传新版本：web -> backend /api/knowledge/documents/{id}/versions -> 新 version/chunk/vector -> 激活新版本
-问答检索：ai-service -> Qdrant active version filter -> rerank -> LLM answer
-```
-
-当前支持：
-
 - 创建知识文档元数据
 - 通过真实表单上传 `.txt` / `.md` 文档
 - 首次上传会创建 `knowledge_documents` 主记录和 `knowledge_document_versions` 的 v1
@@ -181,7 +165,10 @@ web -> backend /api/tickets -> MySQL tickets
 - 上传后自动生成 dense/sparse embedding 并写入 Qdrant
 - 新版本索引成功后，`knowledge_documents.active_version_id` 指向新版本，旧版本标记为 `ARCHIVED`
 - Qdrant payload 写入 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus` 和 `versionStatus`
-- ai-service 检索时过滤 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED`，避免旧版本参与默认 RAG 召回
+- ai-service 检索时过滤 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED`，避免旧版本、停用文档和删除文档参与默认 RAG 召回
+- 前端支持查看版本历史，管理员可回滚到历史 `INDEXED` / `ARCHIVED` 版本
+- 管理员可软删除非当前激活版本；当前激活版本不能直接删除
+- 管理员可停用、启用或软删除主文档；停用只隔离检索，删除会软删主文档并将全部历史版本标记为 `DELETED`
 - 查询知识文档列表
 
 ## 数据表
@@ -223,6 +210,7 @@ infra/mysql/init/001_schema.sql
 - 前端工单真实创建表单
 - 前端知识库 `.txt` / `.md` 上传表单
 - 前端知识库文档列表支持上传新版本，使用后端返回的文档 ID 调用 `POST /api/knowledge/documents/{id}/versions`
+- 前端知识库文档列表支持查看版本历史、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除
 - MinIO 文档原文件保存
 - 知识库文档基础文本解析，解析结果写入 `content_text`
 - 知识库文本切分，chunk 内容写入 `knowledge_chunks`，并通过 `document_version_id` 绑定具体版本
@@ -243,7 +231,7 @@ infra/mysql/init/001_schema.sql
 - ai-service 已接入真实 LLM：通过 Pydantic Settings 加载配置，LLM 客户端懒加载，workflow 基于知识片段生成回答并保留 fallback
 - ai-service prompt 已区分知识问答和普通对话：稳定行为规则放在 `SYSTEM_PROMPT`，user message 只承载本轮用户问题和知识片段；无知识片段时仍可自然回应问候、自我介绍、用户偏好和“你是谁”等会话问题
 - ai-service 可观测性：`/health` 暴露 LLM 配置状态和进程内 fallback 计数，日志记录 LLM 调用耗时和失败异常类型，支持通过 `LOG_LEVEL` 配置日志级别
-- ai-service 已新增 query embedding、sparse embedding、Qdrant native hybrid search 和 retrieval 编排模块；workflow 会自行完成问答阶段知识检索，并只召回当前激活版本的知识片段
+- ai-service 已新增 query embedding、sparse embedding、Qdrant native hybrid search 和 retrieval 编排模块；workflow 会自行完成问答阶段知识检索，并只召回当前激活、文档状态为 `ACTIVE`、版本状态为 `INDEXED` 的知识片段
 - 后端索引写入 Qdrant 时已补充 `documentTitle`、`fileName` payload
 - backend 已移除 Agent 问答阶段的 `RAG_SEARCH_LOCATION` 切换和知识片段传递逻辑
 - ai-service `/health` 已暴露 Qdrant URL、collection 和 RAG topK
@@ -337,9 +325,10 @@ infra/mysql/init/001_schema.sql
 
 ### 1. 知识库文档管理下一步
 
-- 当前文档版本治理第一阶段已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
-- 当前 RAG 只召回 Qdrant 中 `isActiveVersion=true` 且 `versionStatus=INDEXED` 的片段，旧版本数据保留用于后续历史查看、回滚和对比。
-- 下一步可补充版本列表、版本回滚、版本删除/软删除、历史版本查看，以及上传失败后的状态展示和重试。
+- 当前文档版本治理和主文档状态治理已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
+- 前端已支持版本历史、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除。
+- 当前 RAG 只召回 Qdrant 中 `isActiveVersion=true`、`documentStatus=ACTIVE` 且 `versionStatus=INDEXED` 的片段，旧版本、停用文档和删除文档不会参与默认 RAG 回答。
+- 下一步可补充上传失败展示与重试索引、版本差异对比、物理清理策略，以及把分类、权限、租户等字段纳入 metadata filter。
 
 ### 2. RAG 下一阶段增强
 

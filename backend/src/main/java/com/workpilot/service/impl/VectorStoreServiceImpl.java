@@ -150,6 +150,56 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         }
     }
 
+
+    /**
+     * 将指定文档下全部向量标记为不可检索，用于文档停用。
+     *
+     * @param documentId     知识文档 ID
+     * @param documentStatus 写入向量 payload 的文档状态
+     */
+    @Override
+    public void deactivateDocument(Long documentId, String documentStatus) {
+        if (documentId == null) {
+            throw new IllegalArgumentException("知识文档 ID 不能为空");
+        }
+        if (documentStatus == null || documentStatus.isBlank()) {
+            throw new IllegalArgumentException("知识文档状态不能为空");
+        }
+
+        try {
+            ensureCollection();
+            updatePayloadByDocumentId(documentId, Map.of(
+                    "isActiveVersion", false,
+                    "documentStatus", documentStatus
+            ));
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("停用 Qdrant 知识文档失败", e);
+        }
+    }
+
+    /**
+     * 将指定文档下全部向量标记为已删除，用于文档软删除后的检索隔离。
+     *
+     * @param documentId 知识文档 ID
+     */
+    @Override
+    public void deleteDocument(Long documentId) {
+        if (documentId == null) {
+            throw new IllegalArgumentException("知识文档 ID 不能为空");
+        }
+
+        try {
+            ensureCollection();
+            updatePayloadByDocumentId(documentId, Map.of(
+                    "isActiveVersion", false,
+                    "documentStatus", "DELETED",
+                    "versionStatus", "DELETED"
+            ));
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("删除 Qdrant 知识文档失败", e);
+        }
+    }
+
     private void ensureCollection() {
         if (collectionReady.get()) {
             return;

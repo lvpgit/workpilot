@@ -29,6 +29,21 @@ public interface VectorStoreService {
     void activateDocumentVersion(Long documentId, Long activeVersionId);
 
     /**
+     * 将指定文档的全部向量标记为不可检索。
+     *
+     * @param documentId     知识文档 ID
+     * @param documentStatus 写入向量 payload 的文档状态
+     */
+    void deactivateDocument(Long documentId, String documentStatus);
+
+    /**
+     * 将指定文档的全部向量标记为已删除。
+     *
+     * @param documentId 知识文档 ID
+     */
+    void deleteDocument(Long documentId);
+
+    /**
      * 执行知识片段向量检索，当前仅返回激活版本结果。
      *
      * @param embedding 查询向量

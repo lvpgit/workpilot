@@ -270,6 +270,65 @@ textarea {
   align-items: center;
 }
 
+
+.version-list-panel {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #dbe6f3;
+  border-radius: 8px;
+  background: #f8fbff;
+  margin-bottom: 14px;
+  padding: 12px;
+}
+
+.version-list-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.version-list-header strong {
+  display: block;
+  color: #1f2937;
+  font-size: 14px;
+}
+
+.version-list-header span {
+  display: block;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.version-table-wrap {
+  overflow-x: auto;
+}
+
+.active-version-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: #dff7e8;
+  color: #167345;
+  font-size: 12px;
+  font-weight: 800;
+  margin-left: 6px;
+  padding: 3px 7px;
+}
+
+.version-error {
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fff7f7;
+  color: #991b1b;
+  line-height: 1.6;
+  margin: 0;
+  padding: 8px 10px;
+}
+
 .agent-action {
   display: flex;
   justify-content: flex-start;

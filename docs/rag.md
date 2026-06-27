@@ -27,6 +27,12 @@ RAG 是 Retrieval-Augmented Generation 的缩写，即“检索增强生成”�
 -> 创建递增 version_no 的新版本
 -> 按新版本内容切分和索引
 -> 激活新版本，归档旧版本
+
+版本与文档状态治理
+-> 查看同一文档的版本历史
+-> 回滚激活历史 INDEXED / ARCHIVED 版本
+-> 软删除非当前激活版本
+-> 停用 / 启用 / 软删除主文档并同步 Qdrant payload
 ```
 
 问答阶段固定由 ai-service 执行检索。backend 不再在 Agent 对话前检索知识片段，也不会向
@@ -129,7 +135,7 @@ dense  稠密向量，用于语义召回
 sparse 稀疏向量，用于关键词 / BM25 风格召回
 ```
 
-重要约束：旧版本的 MySQL 记录、chunk、Qdrant 向量和 MinIO 文件默认保留，但旧版本不会参与默认问答检索。这样后续可以继续实现版本列表、版本回滚、版本对比和清理策略。
+重要约束：旧版本的 MySQL 记录、chunk、Qdrant 向量和 MinIO 文件默认保留，但旧版本不会参与默认问答检索。非当前激活版本可以软删除；主文档停用会让该文档所有向量退出默认检索，重新启用后恢复当前激活版本；主文档软删除会把主记录隐藏，并将全部历史版本和 Qdrant payload 标记为 `DELETED`。
 
 ### 3.2 问答检索链路
 
@@ -208,7 +214,7 @@ documentStatus = ACTIVE
 versionStatus = INDEXED
 ```
 
-因此旧版本即使仍保留在 Qdrant 中，也不会进入默认 RAG 召回结果。
+因此旧版本、停用文档或已删除文档即使仍保留在 Qdrant 中，也不会进入默认 RAG 召回结果。
 
 当前实现使用 Qdrant 官方 native hybrid search：索引阶段写入 dense 和 sparse 两类 named vectors，查询阶段同时构造 dense query 与 sparse query，再用 Qdrant 的 RRF fusion 合并候选。这样不再依赖 ai-service 本地手写关键词匹配作为正式链路。
 
@@ -437,14 +443,14 @@ model rerank 的优点：
 
 ## 9. 后续扩展方向
 
-LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入窗口裁剪和较早消息摘要。RAG 第一轮增强已经覆盖切片、metadata、hybrid search 和 model rerank。当前新增的重点是文档版本治理：RAG 需要确保“查到的是当前有效知识”，而不是过期版本。
+LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入窗口裁剪和较早消息摘要。RAG 第一轮增强已经覆盖切片、metadata、hybrid search 和 model rerank。文档治理当前已完成版本历史、回滚、版本软删除、主文档停用/启用/软删除，默认检索能够保证“只查当前有效知识”。
 
 ### 短期
 
-1. 补充版本列表接口和前端展示：展示版本号、状态、文件名、创建时间、索引时间和错误信息。
-2. 补充版本回滚：选择历史 `INDEXED` 版本重新激活，并同步 MySQL `active_version_id` 与 Qdrant `isActiveVersion`。
-3. 补充上传失败展示和重试索引入口，避免 `INDEX_FAILED` 版本只能靠后台排查。
-4. 记录检索总耗时、embedding 耗时、Qdrant 耗时和 rerank 耗时。
+1. 补充上传失败展示和重试索引入口，避免 `INDEX_FAILED` 版本只能靠后台排查。
+2. 增加版本差异对比：比较两个版本的标题、段落、chunk 数量和主要内容变化。
+3. 记录检索总耗时、embedding 耗时、Qdrant 耗时和 rerank 耗时。
+4. 设计已删除版本、Qdrant point 和 MinIO object 的物理清理策略。
 
 ### 中期
 
@@ -458,4 +464,4 @@ LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入�
 
 1. 建立线上检索反馈闭环，记录用户采纳、工单创建和人工纠正结果。
 2. 将评估集纳入 CI，监控检索质量回归。
-3. 增加版本清理策略：软删除、Qdrant point 清理、MinIO object 清理和保留周期。
+3. 增加版本和文档清理策略的后台任务：软删除、Qdrant point 清理、MinIO object 清理和保留周期。

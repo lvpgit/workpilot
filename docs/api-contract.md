@@ -628,6 +628,99 @@ Qdrant 新版本 isActiveVersion=true，旧版本 isActiveVersion=false
 }
 ```
 
+`GET /api/knowledge/documents/{id}/versions`
+
+查询指定知识文档的版本历史。管理员、操作员和只读用户均可查看。列表接口不会返回 `contentText` 长文本，避免版本历史响应过大。
+
+返回示例：
+
+```json
+[
+  {
+    "id": 2,
+    "documentId": 1,
+    "versionNo": 2,
+    "contentType": "MARKDOWN",
+    "status": "INDEXED",
+    "fileName": "runbook-v2.md",
+    "fileSize": 2048,
+    "indexError": null,
+    "createdAt": "2026-06-27T10:00:00",
+    "indexedAt": "2026-06-27T10:00:08"
+  }
+]
+```
+
+`POST /api/knowledge/documents/{id}/versions/{versionId}/activate`
+
+将指定历史版本重新激活为当前版本。目标版本必须属于当前文档，且状态为 `INDEXED` 或 `ARCHIVED`。已删除版本不能激活；停用文档需要先启用后再切换版本。
+
+处理结果：
+
+```text
+knowledge_documents.active_version_id -> versionId
+knowledge_documents 当前文件快照 -> 目标版本快照
+目标版本 -> INDEXED
+同文档其他非删除版本 -> ARCHIVED
+Qdrant 同 documentId 旧点 isActiveVersion=false
+Qdrant 目标 versionId 点 isActiveVersion=true，documentStatus=ACTIVE，versionStatus=INDEXED
+```
+
+返回：
+
+```json
+{
+  "activated": true
+}
+```
+
+`DELETE /api/knowledge/documents/{id}/versions/{versionId}`
+
+软删除指定知识文档版本。当前激活版本不能直接删除；非激活版本会标记为 `DELETED`，保留 MySQL 记录、chunk、Qdrant point 和 MinIO 文件，后续可由物理清理任务处理。
+
+返回：
+
+```json
+{
+  "deleted": true
+}
+```
+
+`POST /api/knowledge/documents/{id}/deactivate`
+
+停用主文档。停用后主文档状态为 `INACTIVE`，Qdrant 中该文档全部 point 会标记为 `isActiveVersion=false`、`documentStatus=INACTIVE`，默认 RAG 不再召回该文档。停用不会改变历史版本状态。
+
+返回：
+
+```json
+{
+  "deactivated": true
+}
+```
+
+`POST /api/knowledge/documents/{id}/activate`
+
+重新启用主文档。后端会校验主文档存在当前 `activeVersionId`，并将该版本重新标记为 Qdrant 当前激活版本。
+
+返回：
+
+```json
+{
+  "activated": true
+}
+```
+
+`DELETE /api/knowledge/documents/{id}`
+
+软删除主文档。后端会写入 `knowledge_documents.deleted_at`，将文档状态置为 `DELETED`，把该文档下全部历史版本标记为 `DELETED`，并同步 Qdrant payload 为不可检索状态。
+
+返回：
+
+```json
+{
+  "deleted": true
+}
+```
 `POST /api/knowledge/search`
 
 用于调试知识库向量检索链路。
@@ -672,6 +765,11 @@ Agent 对话
 知识文档上传
 知识文档分片
 知识文档版本上传
+知识文档版本激活
+知识文档版本删除
+知识文档停用
+知识文档启用
+知识文档删除
 ```
 
 ## FastAPI ai-service
