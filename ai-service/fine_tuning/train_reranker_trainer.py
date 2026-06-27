@@ -165,7 +165,7 @@ class PairwiseRerankerTrainer(Trainer):
         negative_inputs = self._extract_model_inputs(inputs, prefix="negative")
         positive_scores = self._compute_scores(model, positive_inputs)
         negative_scores = self._compute_scores(model, negative_inputs)
-        margins = positive_scores - negative_scores
+        margins = positive_scores - negative_scores  # 当前正负样本的分数差
         loss = -torch.nn.functional.logsigmoid(margins).mean()
         return loss, positive_scores, negative_scores, margins
 

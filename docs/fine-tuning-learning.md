@@ -959,7 +959,66 @@ Embedding 模型的任务是：
 
 它希望语义相关的文本向量更接近，不相关的文本向量更远。
 
-常见数据：
+和 reranker 最大的区别是：
+
+```text
+reranker：query 和 passage 一起输入模型，输出一个相关性分数。
+embedding：query 和 passage 分别输入模型，分别得到向量，再用向量相似度判断相关性。
+```
+
+也就是说，reranker 通常是 cross-encoder 思路：
+
+```text
+model(query, passage) -> score
+```
+
+embedding 模型通常是 bi-encoder / dual-encoder 思路：
+
+```text
+query_encoder(query) -> query_vector
+doc_encoder(doc) -> doc_vector
+similarity(query_vector, doc_vector) -> score
+```
+
+很多实现里 query encoder 和 doc encoder 会共享同一个基础模型，只是输入文本不同。
+
+#### 4.3.1 为什么 RAG 需要 embedding 微调
+
+RAG 的第一步通常是召回：
+
+```text
+用户问题 -> query embedding -> 向量库相似度搜索 -> TopK 文档片段
+```
+
+如果 embedding 模型不懂业务表达，就可能出现：
+
+```text
+用户说“账号登不上”
+文档写“账户登录失败处理流程”
+模型没有把它们拉近
+```
+
+embedding 微调的目标就是让模型学会：
+
+```text
+业务里表达不同但语义相同的文本应该更近
+表面相似但不能回答问题的文本应该更远
+```
+
+它影响的是召回层。召回层如果漏掉正确片段，后面的 reranker 和 LLM 通常很难补回来。
+
+#### 4.3.2 常见数据格式
+
+最简单的正样本格式：
+
+```json
+{
+  "query": "账号锁定多久恢复？",
+  "positive": "普通密码错误导致的账号锁定会在三十分钟后自动解除。"
+}
+```
+
+带负样本格式：
 
 ```json
 {
@@ -969,20 +1028,235 @@ Embedding 模型的任务是：
 }
 ```
 
-常见训练目标：
+也可以叫：
 
 ```text
-contrastive learning
-triplet loss
-multiple negatives ranking loss
+anchor：锚点文本，通常是 query
+positive：语义相关文本
+negative：语义不相关文本
 ```
 
-特点：
+对于检索任务，常见关系是：
 
-- 影响召回层，不只是最终排序。
-- 数据质量要求高。
-- 训练和评估成本通常高于分类模型。
-- 一旦效果不好，可能直接影响大量检索结果。
+```text
+anchor = 用户问题
+positive = 能回答该问题的文档片段
+negative = 不能回答该问题的文档片段
+```
+
+#### 4.3.3 普通负样本和 hard negative
+
+普通负样本通常和 query 明显无关：
+
+```text
+query：账号锁定多久恢复？
+negative：发票如何报销？
+```
+
+这种样本容易区分，对模型提升有限。
+
+Hard negative 是“看起来相关，但不能回答问题”的负样本：
+
+```text
+query：账号锁定多久恢复？
+hard negative：账号权限申请需要直属负责人审批。
+```
+
+它们可能都和“账号”有关，但只有 positive 能回答“多久恢复”。
+
+Hard negative 对 embedding 微调很重要，因为它能训练模型学会更细的业务语义边界。
+
+#### 4.3.4 常见 loss 的直觉
+
+Embedding 微调常见的不是“预测一个类别”，而是“调整向量空间”。
+
+模型本身输出的是向量：
+
+```text
+query -> q_vector
+positive -> p_vector
+negative -> n_vector
+```
+
+相似度通常由训练代码或框架计算：
+
+```text
+sim(q_vector, p_vector)
+sim(q_vector, n_vector)
+```
+
+loss 的作用不是要求某个向量必须等于某个固定数值，而是监督向量之间的关系：
+
+```text
+sim(query, positive) 应该更大
+sim(query, negative) 应该更小
+```
+
+所以 embedding 微调里的 loss 可以理解为：
+
+```text
+用正负样本关系约束模型生成向量的方式。
+```
+
+训练时也不是直接永久移动某一次已经生成的向量，而是通过反向传播更新模型参数。参数更新后，同一段文本再次输入模型时，会生成位置更合适的新向量。
+
+Contrastive Loss 的直觉是：
+
+```text
+正样本距离更近
+负样本距离更远
+```
+
+Triplet Loss 的直觉是：
+
+```text
+similarity(anchor, positive) 应该大于 similarity(anchor, negative)
+而且最好大出一个 margin
+```
+
+这里的 margin 是“目标最小差距”，完整解释见后文 `5.1.7 Margin`。
+
+可以粗略写成：
+
+```text
+loss = max(0, margin - sim(anchor, positive) + sim(anchor, negative))
+```
+
+如果 positive 已经比 negative 明显更相似，loss 就趋近于 0。
+
+Multiple Negatives Ranking Loss 的直觉是：
+
+```text
+一个 batch 里，每个 query 对应自己的 positive。
+同一个 batch 里其他样本的 positive，可以临时当作当前 query 的 negative。
+```
+
+例如 batch 里有三组样本：
+
+```text
+q1 -> p1
+q2 -> p2
+q3 -> p3
+```
+
+训练时会希望：
+
+```text
+q1 最接近 p1，而不是 p2 / p3
+q2 最接近 p2，而不是 p1 / p3
+q3 最接近 p3，而不是 p1 / p2
+```
+
+也可以想象成一个相似度矩阵：
+
+```text
+        p1    p2    p3
+q1     0.8   0.3   0.2
+q2     0.4   0.7   0.3
+q3     0.2   0.5   0.9
+```
+
+理想状态是对角线分数最大：
+
+```text
+q1 对应 p1
+q2 对应 p2
+q3 对应 p3
+```
+
+如果 `q1` 更像 `p2` 而不是 `p1`，loss 就会变大。反向传播后，模型参数会被更新，使 `q1` 后续生成的向量更靠近 `p1`，并远离 batch 中其他 positive。
+
+这种方式很常见，因为它不需要为每个 query 显式准备很多 negative，但对 batch 内样本质量有要求。
+
+#### 4.3.5 相似度怎么计算
+
+Embedding 检索常见相似度包括：
+
+| 相似度 | 含义 |
+|---|---|
+| Cosine Similarity | 看两个向量方向是否接近 |
+| Dot Product | 向量点积，受方向和长度共同影响 |
+| Euclidean Distance | 欧氏距离，距离越小越相似 |
+
+向量库里使用哪种距离，需要和 embedding 模型训练时的相似度假设尽量一致。
+
+如果训练时优化的是 cosine similarity，但向量库用的是另一种距离，效果可能会受影响。
+
+#### 4.3.6 常见工程库
+
+Embedding 微调常见工具包括：
+
+| 工具 | 常见用途 |
+|---|---|
+| SentenceTransformers | 通用 embedding / sentence similarity 训练 |
+| FlagEmbedding | BGE 系列 embedding / reranker 训练 |
+| Transformers + 自定义训练循环 | 自己控制 pooling、loss、batch 结构 |
+
+SentenceTransformers 中常见对象包括：
+
+```text
+SentenceTransformer：加载和训练 embedding 模型
+InputExample：组织训练样本
+losses.MultipleNegativesRankingLoss：常见对比学习 loss
+evaluator：评估 embedding 检索或相似度效果
+```
+
+概念代码大致是：
+
+```python
+from sentence_transformers import SentenceTransformer, InputExample, losses
+from torch.utils.data import DataLoader
+
+model = SentenceTransformer(model_path)
+
+train_examples = [
+    InputExample(texts=["账号锁定多久恢复？", "账号锁定会在三十分钟后自动解除。"]),
+    InputExample(texts=["临时权限最长多久？", "临时权限原则上不超过三十天。"]),
+]
+
+train_dataloader = DataLoader(train_examples, batch_size=16, shuffle=True)
+train_loss = losses.MultipleNegativesRankingLoss(model)
+
+model.fit(
+    train_objectives=[(train_dataloader, train_loss)],
+    epochs=1,
+)
+```
+
+这段代码背后的关键不是 API 名称，而是：
+
+```text
+把 query 和 positive 编成向量
+计算 batch 内相似度矩阵
+让每个 query 更接近自己的 positive
+让它远离 batch 里的其他 positive
+```
+
+#### 4.3.7 Embedding 微调怎么评估
+
+Embedding 模型主要影响召回，所以评估重点通常是：
+
+```text
+正确文档是否能被召回
+正确文档是否排在更靠前的位置
+```
+
+常见指标包括：
+
+| 指标 | 含义 |
+|---|---|
+| Recall@K | 正确片段是否出现在 TopK 里 |
+| Hit@K | TopK 中是否至少命中一个正确片段 |
+| MRR | 第一个正确片段排名越靠前越好 |
+| nDCG | 综合考虑相关性等级和排序位置 |
+
+和 reranker 不同，embedding 微调失败的风险更靠前：
+
+```text
+embedding 召回不到正确片段 -> reranker 没机会排序 -> LLM 没上下文可用
+```
+
+所以 embedding 微调上线前，一定要和原 embedding 模型做离线对比，而不是只看训练 loss。
 
 ### 4.4 通用 LLM
 
@@ -1107,7 +1381,116 @@ LLM SFT 示例：
 
 常见训练目标包括 contrastive loss、triplet loss、multiple negatives ranking loss。
 
-#### 5.1.4 DPO / 偏好优化
+#### 5.1.4 负样本策略
+
+负样本策略是在决定：
+
+```text
+negative 从哪里来？
+negative 难度多大？
+negative 有没有可能其实是正确答案？
+```
+
+它常见于 embedding、reranker、对比学习和检索相关微调任务。
+
+负样本不是绝对“没用”的文本，而是：
+
+```text
+在当前 query 下，它不如 positive 合适。
+```
+
+同一个片段对 A 问题可能是 negative，对 B 问题可能就是 positive。
+
+Easy negative 是明显无关的负样本：
+
+```text
+query：账号锁定多久恢复？
+positive：账号锁定三十分钟后解除。
+negative：发票开具后发送到邮箱。
+```
+
+它的作用是训练模型区分大主题，例如“账号问题”和“发票问题”。缺点是太简单，模型很快就能学会，继续增加这类样本的收益有限。
+
+Hard negative 是主题相近但不能回答当前问题的负样本：
+
+```text
+query：账号锁定多久恢复？
+positive：账号锁定三十分钟后解除。
+hard_negative：账号风险限制登录需要安全团队审核。
+```
+
+它的作用是训练模型区分细粒度边界，例如：
+
+```text
+账号锁定多久恢复
+!=
+账号风险限制登录怎么处理
+```
+
+Hard negative 通常训练价值更高，但也更危险，因为它更容易混入 false negative。
+
+False negative 是被当成 negative，但其实能回答问题的样本：
+
+```text
+query：账号锁定多久恢复？
+negative：连续输错五次密码后，账号会锁定三十分钟。
+```
+
+这类样本的训练信号是反的，会把模型往错误方向推：
+
+```text
+正确内容被训练成应该远离 query。
+```
+
+In-batch negative 是 Multiple Negatives Ranking Loss 常用方式。
+
+一个 batch 中有：
+
+```text
+q1 -> p1
+q2 -> p2
+q3 -> p3
+```
+
+对 `q1` 来说：
+
+```text
+p1 是 positive
+p2 / p3 被临时当成 negative
+```
+
+优点是不用显式构造 negative，一个 batch 自动产生多个负样本。风险是 batch 内其他 positive 可能也能回答当前 query，从而变成 false negative。
+
+Mined negative 是通过模型或检索系统挖出来的负样本：
+
+```text
+1. 用当前 embedding / BM25 / hybrid search 检索 TopK
+2. 去掉已知 positive
+3. 将排名靠前但不正确的结果作为 hard negative
+```
+
+它贴近模型当前真实错误，训练价值高；但 TopK 里也可能有漏标的正确答案，所以通常需要规则过滤或人工抽检。
+
+实践中常见组合是：
+
+```text
+少量 easy negative：保证基础主题区分能力
+更多 hard negative：训练细粒度边界
+过滤 false negative：避免错误训练信号
+周期性 mined negative：让训练关注模型当前弱点
+```
+
+一句话总结：
+
+```text
+easy negative 教模型分主题；
+hard negative 教模型分细节；
+false negative 会把模型教歪；
+in-batch negative 高效但依赖 batch 质量；
+mined negative 贴近真实错误，但需要防漏标。
+```
+
+#### 5.1.5 DPO / 偏好优化
 
 DPO 是 Direct Preference Optimization，常用于 LLM 对齐和偏好学习。
 
@@ -1129,7 +1512,7 @@ DPO 是 Direct Preference Optimization，常用于 LLM 对齐和偏好学习。
 
 DPO 使用偏好数据，但通常不显式训练 reward model，也不一定使用强化学习流程。
 
-#### 5.1.5 强化学习与 RLHF
+#### 5.1.6 强化学习与 RLHF
 
 强化学习 Reinforcement Learning 是一类训练范式。它不是直接给标准答案，而是通过奖励信号学习行为：
 
@@ -1157,6 +1540,123 @@ RLHF 是 Reinforcement Learning from Human Feedback，基于人类反馈的强�
 强化学习 RL 是大类
 RLHF 是使用人类反馈构造 reward 的一种 RL 方法
 人工反馈学习比 RLHF 更宽，也可以包括 SFT、DPO、人工评估和数据筛选
+```
+
+#### 5.1.7 Margin
+
+Margin 可以理解为“正样本和负样本之间的差距”。
+
+它常见于排序、检索、embedding 对比学习、度量学习和偏好比较任务中。
+
+学习时要区分两种 margin。
+
+Actual margin 是模型当前算出来的实际分数差。
+
+在 reranker 里常见写法是：
+
+```python
+margins = positive_scores - negative_scores
+```
+
+在 embedding 评估里常见写法是：
+
+```python
+margins = positive_similarities - negative_similarities
+```
+
+它表示：
+
+```text
+模型当前认为 positive 比 negative 好多少。
+```
+
+例如：
+
+```text
+positive_score = 0.72
+negative_score = 0.60
+actual_margin = 0.12
+```
+
+actual margin 是观测值。它可以用于计算 loss，也可以作为评估指标。
+
+Target margin 是人为设定的目标最小差距，通常是超参数。
+
+例如 TripletLoss 中：
+
+```python
+triplet_margin = 0.05
+```
+
+它表示：
+
+```text
+positive 至少要比 negative 好 0.05。
+```
+
+如果使用相似度理解，可以写成：
+
+```text
+sim(query, positive) >= sim(query, negative) + target_margin
+```
+
+如果实际差距不够，loss 就会惩罚模型：
+
+```text
+actual_margin = 0.02
+target_margin = 0.05
+loss 仍然大于 0
+```
+
+如果实际差距已经足够，loss 会变小，甚至为 0：
+
+```text
+actual_margin = 0.10
+target_margin = 0.05
+loss 接近 0
+```
+
+Margin 本身不是训练循环的停止开关。
+
+训练是否继续通常由这些因素控制：
+
+```text
+epochs
+max_train_steps
+early stopping
+validation loss
+评估指标是否改善
+```
+
+Margin 可以作为评估指标或 early stopping 的参考，但默认不会自动决定训练是否结束。
+
+Margin 主要出现在“比较关系”任务中：
+
+| 任务 | 是否常见 margin |
+|---|---|
+| Pairwise reranker | 常见 actual margin |
+| Triplet embedding | 常见 actual margin 和 target margin |
+| Contrastive learning | 常见 margin 或类似距离阈值 |
+| 度量学习 | 常见 |
+| DPO / 偏好优化 | 有类似“偏好差距”的思想，但形式不同 |
+| 普通分类 | 通常没有显式 margin |
+| 普通回归 | 通常没有显式 margin |
+| LLM SFT | 通常没有显式 margin |
+
+普通分类任务里，训练通常是：
+
+```text
+logits -> softmax -> cross entropy
+```
+
+虽然也可以分析正确类别 logit 和错误类别 logit 的差距，但普通训练代码里通常不会专门把它叫 margin。
+
+一句话总结：
+
+```text
+actual margin 是模型实际拉开的差距；
+target margin 是训练时要求至少拉开的差距；
+margin 主要服务于对比、排序、检索和度量学习任务。
 ```
 
 ### 5.2 参数更新方式
@@ -1522,6 +2022,272 @@ TRL / DPOTrainer 通常要求 prompt、chosen、rejected。
 ```text
 最终 batch 中必须有模型输入。
 最终 loss 中必须拿得到监督信号。
+```
+
+### 6.2 微调评估体系
+
+微调评估的核心问题不是“loss 有没有下降”，而是：
+
+```text
+模型在目标任务上是否真的变好？
+这个提升是否可信？
+这个模型是否值得上线或接入业务链路？
+```
+
+评估通常分成几个层级：
+
+```text
+训练 loss：模型是否更适应训练目标
+验证集指标：是否泛化到未参与训练的数据
+任务指标：是否完成具体任务，例如 F1、MRR、Recall@K
+业务指标：是否改善真实流程，例如回答准确率、工具调用成功率
+线上指标：用户反馈、失败率、延迟、成本、回滚率
+```
+
+训练 loss 很重要，但它只说明模型在当前 loss 定义下变好，不等于真实任务一定变好。尤其是 RAG、排序、embedding 和 LLM SFT，训练目标和业务目标之间经常隔着一层或多层系统逻辑。
+
+#### 6.2.1 分类模型看什么指标
+
+分类模型常见指标：
+
+| 指标 | 含义 | 适合关注的场景 |
+|---|---|---|
+| Accuracy | 总体预测正确比例 | 类别比较均衡、错误代价接近 |
+| Precision | 预测为某类时有多少是真的 | 更怕误判 |
+| Recall | 真实某类中有多少被找回 | 更怕漏判 |
+| F1 | Precision 和 Recall 的折中 | 类别不均衡或需要综合判断 |
+| Confusion Matrix | 哪些类别被混淆 | 分析错误模式 |
+
+最关键通常不是单看 accuracy，而是看：
+
+```text
+F1
+关键类别的 Precision / Recall
+Confusion Matrix
+```
+
+例如意图路由中，如果“需要人工确认”的请求漏判代价很高，就应该重点看该类的 recall；如果误触发工具代价很高，就应该重点看 precision。
+
+#### 6.2.2 Reranker 看什么指标
+
+Reranker 的目标是把更相关的候选排到更前面。
+
+常见指标：
+
+| 指标 | 含义 |
+|---|---|
+| Pairwise Accuracy | positive 是否排在 negative 前面 |
+| Average Margin | positive 分数平均高出 negative 多少 |
+| MRR | 第一个正确结果排名越靠前越好 |
+| nDCG@K | 考虑相关性等级和排序位置 |
+| Hit@K | TopK 中是否命中至少一个正确结果 |
+| Recall@K | TopK 中召回了多少正确结果 |
+
+训练阶段可以看：
+
+```text
+pairwise accuracy
+average margin
+validation loss
+```
+
+但真实检索排序更应该看：
+
+```text
+MRR
+nDCG@K
+Hit@K
+Recall@K
+```
+
+原因是 pairwise accuracy 只说明“这一个 positive 是否高于这一个 negative”，不一定代表完整候选列表排序更好。RAG 场景最终关心的是正确片段是否进入前几名。
+
+#### 6.2.3 Embedding 模型看什么指标
+
+Embedding 模型影响召回层。它的任务不是直接回答问题，而是让正确文档更容易被召回。
+
+样本级指标：
+
+| 指标 | 含义 |
+|---|---|
+| Triplet Accuracy | positive 是否比 negative 更接近 query |
+| Average Margin | positive 相似度平均高出 negative 多少 |
+| Average Positive Similarity | query 和 positive 的平均相似度 |
+
+检索级指标：
+
+| 指标 | 含义 |
+|---|---|
+| Recall@K | 正确片段是否出现在 TopK |
+| Hit@K | TopK 是否至少命中一个正确片段 |
+| MRR | 第一个正确片段排名是否靠前 |
+| nDCG@K | 多级相关性排序质量 |
+
+最关键通常是：
+
+```text
+Recall@K
+Hit@K
+MRR
+```
+
+Triplet accuracy 和 margin 可以帮助理解训练方向，但不能直接证明 RAG 召回变好。一个 embedding 模型即使在小批 triplet 上表现更好，也可能在完整知识库检索中没有提升。
+
+#### 6.2.4 LLM SFT 看什么指标
+
+LLM SFT 的评估最复杂，因为输出通常是开放文本。
+
+常见指标：
+
+| 指标 | 含义 |
+|---|---|
+| 格式正确率 | JSON、Markdown、工具调用参数是否符合要求 |
+| 任务成功率 | 是否完成目标任务 |
+| 事实一致性 | 是否忠于给定上下文或知识片段 |
+| 引用准确率 | RAG 场景中引用是否正确 |
+| 人工偏好 / Win Rate | 新模型相对 baseline 是否更受偏好 |
+| 安全与合规失败率 | 是否输出不应输出的内容 |
+
+LLM SFT 不应该只看：
+
+```text
+training loss
+eval loss
+```
+
+更应该结合：
+
+```text
+任务成功率
+格式正确率
+事实一致性
+人工偏好或 win rate
+```
+
+在企业助手场景中，一个 loss 更低的模型，如果更容易编造、引用错误或不按工具协议输出，就不应该上线。
+
+#### 6.2.5 数据集划分和泄漏
+
+常见数据集划分：
+
+| 集合 | 作用 |
+|---|---|
+| Train | 用来更新模型参数 |
+| Validation / Eval | 用来调参、选模型、观察泛化 |
+| Test | 最终评估，尽量只使用一次 |
+
+关键原则是：
+
+```text
+评估集不能泄漏训练集信息。
+```
+
+常见泄漏包括：
+
+- 同一个问题的改写版本同时出现在 train 和 eval。
+- 同一个文档片段同时作为 train positive 和 eval positive。
+- 同一个 case 的多个样本被拆到不同集合。
+- 用 eval 集反复调参，最后又把它当最终 test。
+
+对于 RAG / reranker / embedding，通常更建议按 case 或 query 维度切分，而不是按单条样本随机切分。否则同一个 query 的 positive 和 negative 可能同时进入训练集和评估集，使指标虚高。
+
+#### 6.2.6 为什么 loss 下降不等于业务效果提升
+
+Loss 是训练目标，业务指标是最终目标。两者相关，但不等价。
+
+可能出现：
+
+```text
+loss 下降，但 Recall@K 不变
+pairwise accuracy 上升，但 nDCG@K 下降
+eval loss 变低，但回答事实一致性变差
+格式 loss 变好，但真实用户任务成功率不变
+```
+
+原因包括：
+
+- 训练数据和真实数据分布不同。
+- loss 只优化局部目标，业务指标依赖完整系统链路。
+- 评估集太小，指标波动大。
+- 负样本存在 false negative。
+- 模型过拟合训练样本。
+- 后处理、检索、工具调用等系统环节抵消了模型收益。
+
+因此，评估时要把指标分层看：
+
+```text
+loss 用来判断训练是否正常
+验证集指标用来判断是否泛化
+任务指标用来判断模型能力是否提升
+业务指标用来判断是否值得接入系统
+```
+
+#### 6.2.7 实验结果是否可信
+
+一次微调实验至少要有 baseline。
+
+Baseline 是没有当前改动前的基准，例如：
+
+```text
+原始模型
+旧版本模型
+只用 prompt 的方案
+不使用 reranker 的方案
+```
+
+Ablation study 是一次只改变一个因素，判断这个因素是否真的贡献了提升。例如：
+
+```text
+只换 loss，不换数据
+只换数据，不换模型
+只加 hard negative，不改其他参数
+只加 LoRA，不改训练集
+```
+
+多随机种子用于判断结果是否只是偶然波动。小数据实验尤其需要谨慎，因为一次训练结果可能受以下因素影响：
+
+```text
+随机初始化
+样本顺序
+batch 组合
+train / eval 切分
+负样本采样
+```
+
+比较可信的结论通常需要：
+
+```text
+有 baseline
+有独立 eval / test
+关键指标提升方向一致
+失败 case 没有明显恶化
+多次运行或更多数据后仍然成立
+```
+
+#### 6.2.8 上线前还要看什么
+
+模型离线指标变好，不代表可以直接上线。
+
+上线前还要考虑：
+
+| 维度 | 需要确认 |
+|---|---|
+| 延迟 | 新模型是否明显变慢 |
+| 成本 | 推理成本、显存、CPU/GPU 占用 |
+| 兼容性 | 向量维度、tokenizer、模型格式是否兼容 |
+| 回滚 | 新模型异常时是否能快速切回旧模型 |
+| 监控 | 是否能观察失败率、命中率、用户反馈 |
+| 权限与安全 | 是否会输出不该输出的信息 |
+
+企业场景中，推荐的上线顺序通常是：
+
+```text
+离线评估
+灰度或 shadow test
+小流量验证
+监控关键指标
+保留回滚方案
+再扩大使用范围
 ```
 
 ## 7. 微调数据怎么来
