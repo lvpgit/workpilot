@@ -21,7 +21,7 @@ Agent 是系统里的 AI 助手。
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
 当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
-当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已完成版本治理和文档状态治理：新版本上传后会自动归档旧版本、激活新版本；前端支持版本历史、历史版本回滚、版本软删除、主文档停用/启用/软删除；问答检索只召回当前激活且文档状态为 `ACTIVE` 的版本。
+当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已完成版本治理和文档状态治理：新版本上传后会自动归档旧版本、激活新版本；前端支持文档详情、版本历史、版本 chunk 查看、版本差异对比、历史版本回滚、版本软删除、主文档停用/启用/软删除；问答检索只召回当前激活且文档状态为 `ACTIVE` 的版本。
 
 ### 知识库
 
@@ -166,7 +166,7 @@ web -> backend /api/tickets -> MySQL tickets
 - 新版本索引成功后，`knowledge_documents.active_version_id` 指向新版本，旧版本标记为 `ARCHIVED`
 - Qdrant payload 写入 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus` 和 `versionStatus`
 - ai-service 检索时过滤 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED`，避免旧版本、停用文档和删除文档参与默认 RAG 召回
-- 前端支持查看版本历史，管理员可回滚到历史 `INDEXED` / `ARCHIVED` 版本
+- 前端支持查看文档详情、版本历史、版本 chunk 内容和版本差异对比，管理员可回滚到历史 `INDEXED` / `ARCHIVED` 版本
 - 管理员可软删除非当前激活版本；当前激活版本不能直接删除
 - 管理员可停用、启用或软删除主文档；停用只隔离检索，删除会软删主文档并将全部历史版本标记为 `DELETED`
 - 查询知识文档列表
@@ -210,7 +210,7 @@ infra/mysql/init/001_schema.sql
 - 前端工单真实创建表单
 - 前端知识库 `.txt` / `.md` 上传表单
 - 前端知识库文档列表支持上传新版本，使用后端返回的文档 ID 调用 `POST /api/knowledge/documents/{id}/versions`
-- 前端知识库文档列表支持查看版本历史、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除
+- 前端知识库文档列表支持查看详情、版本历史、版本 chunk、版本差异对比、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除
 - MinIO 文档原文件保存
 - 知识库文档基础文本解析，解析结果写入 `content_text`
 - 知识库文本切分，chunk 内容写入 `knowledge_chunks`，并通过 `document_version_id` 绑定具体版本
@@ -326,9 +326,9 @@ infra/mysql/init/001_schema.sql
 ### 1. 知识库文档管理下一步
 
 - 当前文档版本治理和主文档状态治理已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
-- 前端已支持版本历史、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除。
+- 前端已支持文档详情、版本历史、版本 chunk 查看、版本差异对比、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除。
 - 当前 RAG 只召回 Qdrant 中 `isActiveVersion=true`、`documentStatus=ACTIVE` 且 `versionStatus=INDEXED` 的片段，旧版本、停用文档和删除文档不会参与默认 RAG 回答。
-- 下一步可补充上传失败展示与重试索引、版本差异对比、物理清理策略，以及把分类、权限、租户等字段纳入 metadata filter。
+- 下一步可补充上传失败展示与重试索引、物理清理策略，以及把分类、权限、租户等字段纳入 metadata filter。
 
 ### 2. RAG 下一阶段增强
 

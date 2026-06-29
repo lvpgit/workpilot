@@ -651,6 +651,105 @@ Qdrant 新版本 isActiveVersion=true，旧版本 isActiveVersion=false
 ]
 ```
 
+
+`GET /api/knowledge/documents/{id}/detail`
+
+查询知识文档详情和版本历史。管理员、操作员和只读用户均可查看。
+
+返回示例：
+
+```json
+{
+  "document": {
+    "id": 1,
+    "title": "支付系统排障手册",
+    "category": "SRE",
+    "activeVersionId": 2,
+    "contentType": "MARKDOWN",
+    "status": "ACTIVE",
+    "fileName": "runbook-v2.md",
+    "fileSize": 2048
+  },
+  "versions": [
+    {
+      "id": 2,
+      "documentId": 1,
+      "versionNo": 2,
+      "contentType": "MARKDOWN",
+      "status": "INDEXED",
+      "fileName": "runbook-v2.md",
+      "fileSize": 2048,
+      "indexError": null,
+      "createdAt": "2026-06-29T10:00:00",
+      "indexedAt": "2026-06-29T10:00:08"
+    }
+  ]
+}
+```
+
+`GET /api/knowledge/documents/{id}/versions/{versionId}/chunks`
+
+查询指定知识文档版本实际入库的 chunk 列表，用于详情页查看版本切片内容和索引状态。
+
+返回示例：
+
+```json
+{
+  "documentId": 1,
+  "versionId": 2,
+  "chunks": [
+    {
+      "id": 42,
+      "documentId": 1,
+      "documentVersionId": 2,
+      "chunkIndex": 0,
+      "chunkType": "SECTION",
+      "sectionTitle": "支付失败排查",
+      "headingPath": "支付系统/支付失败排查",
+      "content": "支付失败排查步骤...",
+      "charCount": 128,
+      "embeddingStatus": "INDEXED",
+      "vectorId": "knowledge-2-0",
+      "indexedAt": "2026-06-29T10:00:08"
+    }
+  ]
+}
+```
+
+`GET /api/knowledge/documents/{id}/versions/diff?baseVersionId=1&targetVersionId=2`
+
+对比同一知识文档下两个版本的 chunk 差异。当前实现按 heading、section、chunkType 和 chunkIndex 生成结构键，对齐后判断内容是否新增、删除、变更或未变更。
+
+返回示例：
+
+```json
+{
+  "documentId": 1,
+  "baseVersionId": 1,
+  "targetVersionId": 2,
+  "baseChunkCount": 10,
+  "targetChunkCount": 12,
+  "addedCount": 2,
+  "removedCount": 0,
+  "changedCount": 1,
+  "unchangedCount": 9,
+  "items": [
+    {
+      "changeType": "CHANGED",
+      "key": "支付系统/支付失败排查|支付失败排查|SECTION|0",
+      "baseChunkIndex": 0,
+      "targetChunkIndex": 0,
+      "chunkType": "SECTION",
+      "sectionTitle": "支付失败排查",
+      "headingPath": "支付系统/支付失败排查",
+      "baseCharCount": 120,
+      "targetCharCount": 128,
+      "basePreview": "旧版本片段预览...",
+      "targetPreview": "新版本片段预览..."
+    }
+  ]
+}
+```
 `POST /api/knowledge/documents/{id}/versions/{versionId}/activate`
 
 将指定历史版本重新激活为当前版本。目标版本必须属于当前文档，且状态为 `INDEXED` 或 `ARCHIVED`。已删除版本不能激活；停用文档需要先启用后再切换版本。

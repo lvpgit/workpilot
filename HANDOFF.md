@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-06-27
+更新时间：2026-06-29
 
 ## 当前项目位置
 
@@ -18,6 +18,15 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 用户提问 -> Agent 分析 -> 工具/RAG/联网搜索 -> 敏感写操作人工确认 -> resume 继续执行 -> 运行记录落库 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
 
+## 2026-06-29 主要变更
+
+- 知识库文档详情页和版本差异对比已完成：
+  - backend 新增 `GET /api/knowledge/documents/{id}/detail`，一次返回主文档详情和版本历史。
+  - backend 新增 `GET /api/knowledge/documents/{id}/versions/{versionId}/chunks`，可查看指定版本实际入库的 chunk 内容和索引状态。
+  - backend 新增 `GET /api/knowledge/documents/{id}/versions/diff?baseVersionId=...&targetVersionId=...`，按版本切片对齐后返回 `ADDED / REMOVED / CHANGED / UNCHANGED` 汇总和差异预览。
+  - 前端知识库页面的“详情 / 版本”面板已展示文档基础信息、版本列表、版本 chunk 内容和版本差异摘要。
+- 当前判断：
+  - 文档管理链路已具备基础治理、版本可视化和版本影响分析能力；后续再补索引失败重试、物理清理和 metadata filter 即可继续增强运维性。
 ## 2026-06-27 主要变更
 
 - 知识库文档管理版本治理闭环已完成并通过前端联调：
@@ -38,7 +47,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 主文档停用、启用、软删除均可正常使用，RAG 检索隔离符合预期。
 - 当前判断：
   - 文档管理链路已从“单文档覆盖式索引”升级为“主文档 + 多版本 + active version + 文档状态治理”的企业知识库管理雏形。
-  - 旧版本数据、chunk、Qdrant 向量和 MinIO 原文件默认保留，为后续版本差异对比、重试索引和物理清理策略打基础。
+  - 旧版本数据、chunk、Qdrant 向量和 MinIO 原文件默认保留，为后续重试索引和物理清理策略打基础。
   - RAG 默认检索已经具备文档状态和版本状态隔离能力，后续可继续扩展分类、权限、租户等 metadata filter。
 
 ## 2026-06-14 主要变更
@@ -518,7 +527,7 @@ npm run build
 当前完成情况：
 
 1. 文档版本治理已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
-2. 前端已支持版本历史、历史版本回滚、非激活版本软删除，以及主文档停用、启用和软删除。
+2. 前端已支持文档详情、版本历史、版本 chunk 查看、版本差异对比、历史版本回滚、非激活版本软删除，以及主文档停用、启用和软删除。
 3. Qdrant payload 已带文档和版本治理字段，ai-service 检索只召回当前激活、文档状态为 `ACTIVE`、版本状态为 `INDEXED` 的片段。
 4. RAG 第一轮增强仍保持完成状态：标题/段落感知 chunk、dense/sparse 索引、Qdrant native hybrid、model rerank 和评估链路均已跑通。
 5. Agent 异步 run、SSE 流式输出、历史会话、工具调用、联网搜索、人工确认写操作和工单状态更新工具均已完成真实联调。
@@ -526,10 +535,9 @@ npm run build
 建议后续顺序：
 
 1. 上传失败与重试：前端展示 `INDEX_FAILED` 和 `index_error`，后端提供版本级重试索引入口。
-2. 版本差异对比：展示相邻版本或指定版本之间的标题、段落、chunk 变化，帮助管理员判断新版本影响。
-3. 文档物理清理策略：为已软删除版本或文档设计 Qdrant point、MinIO object 和 MySQL 历史记录的保留周期与后台清理任务。
-4. RAG metadata filter：把分类、文档状态、版本状态、权限、租户或部门等过滤条件纳入正式检索。
-5. RAG 质量评估增强：扩充评估集，区分召回、重排、答案事实性和最终回答采纳反馈。
+2. 文档物理清理策略：为已软删除版本或文档设计 Qdrant point、MinIO object 和 MySQL 历史记录的保留周期与后台清理任务。
+3. RAG metadata filter：把分类、文档状态、版本状态、权限、租户或部门等过滤条件纳入正式检索。
+4. RAG 质量评估增强：扩充评估集，区分召回、重排、答案事实性和最终回答采纳反馈。
 
 暂缓项：
 
@@ -544,7 +552,7 @@ npm run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md、docs/api-contract.md 和 docs/roadmap.md，然后继续上传失败重试、版本差异对比、物理清理策略或 RAG metadata filter。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md、docs/api-contract.md 和 docs/roadmap.md，然后继续上传失败重试、物理清理策略或 RAG metadata filter。
 ```
 
 如果继续人工确认主线，可以说：

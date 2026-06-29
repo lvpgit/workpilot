@@ -5,6 +5,9 @@ import com.workpilot.common.RequireRole;
 import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
 import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
+import com.workpilot.pojo.vo.KnowledgeDocumentDetailResponse;
+import com.workpilot.pojo.vo.KnowledgeVersionChunksResponse;
+import com.workpilot.pojo.vo.KnowledgeVersionDiffResponse;
 import com.workpilot.service.impl.KnowledgeDocumentService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
@@ -35,6 +38,12 @@ public class KnowledgeDocumentController {
         return ApiResponse.ok(service.findAll());
     }
 
+    /** 查询知识文档详情和版本历史。 */
+    @GetMapping("/{id}/detail")
+    @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
+    public ApiResponse<KnowledgeDocumentDetailResponse> getDetail(@PathVariable Long id) {
+        return ApiResponse.ok(service.getDetail(id));
+    }
     @PostMapping
     @RequireRole({"ADMIN"})
     public ApiResponse<Map<String, Long>> create(@Valid @RequestBody CreateKnowledgeDocumentRequest request) {
@@ -51,7 +60,6 @@ public class KnowledgeDocumentController {
     ) {
         return ApiResponse.ok(Map.of("id", service.upload(title, category, file)));
     }
-
 
     /** 停用知识文档，使其不再参与知识库检索。 */
     @PostMapping("/{id}/deactivate")
@@ -82,6 +90,27 @@ public class KnowledgeDocumentController {
     @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
     public ApiResponse<List<KnowledgeDocumentVersion>> listVersions(@PathVariable Long id) {
         return ApiResponse.ok(service.listVersions(id));
+    }
+
+    /** 查询指定知识文档版本的切片列表。 */
+    @GetMapping("/{id}/versions/{versionId}/chunks")
+    @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
+    public ApiResponse<KnowledgeVersionChunksResponse> listVersionChunks(
+            @PathVariable Long id,
+            @PathVariable Long versionId
+    ) {
+        return ApiResponse.ok(service.listVersionChunks(id, versionId));
+    }
+
+    /** 对比同一知识文档下两个版本的切片差异。 */
+    @GetMapping("/{id}/versions/diff")
+    @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
+    public ApiResponse<KnowledgeVersionDiffResponse> compareVersions(
+            @PathVariable Long id,
+            @RequestParam Long baseVersionId,
+            @RequestParam Long targetVersionId
+    ) {
+        return ApiResponse.ok(service.compareVersions(id, baseVersionId, targetVersionId));
     }
 
     @PostMapping(value = "/{id}/versions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

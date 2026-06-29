@@ -96,6 +96,8 @@ web 在文档列表选择某个 document.id
 
 这里的文档身份不靠文件名或标题自动判断，而是靠 `knowledge_documents.id`。前端列表拿到后端返回的文档 ID 后，在上传新版本时把 ID 放到路径里。
 
+当前前端已支持打开文档详情面板，查看版本历史、指定版本 chunk 内容，并通过版本差异对比查看新增、删除、变更和未变更的切片摘要。
+
 当前核心表关系：
 
 ```text
@@ -443,14 +445,13 @@ model rerank 的优点：
 
 ## 9. 后续扩展方向
 
-LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入窗口裁剪和较早消息摘要。RAG 第一轮增强已经覆盖切片、metadata、hybrid search 和 model rerank。文档治理当前已完成版本历史、回滚、版本软删除、主文档停用/启用/软删除，默认检索能够保证“只查当前有效知识”。
+LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入窗口裁剪和较早消息摘要。RAG 第一轮增强已经覆盖切片、metadata、hybrid search 和 model rerank。文档治理当前已完成文档详情、版本历史、版本 chunk 查看、版本差异对比、回滚、版本软删除、主文档停用/启用/软删除，默认检索能够保证“只查当前有效知识”。
 
 ### 短期
 
 1. 补充上传失败展示和重试索引入口，避免 `INDEX_FAILED` 版本只能靠后台排查。
-2. 增加版本差异对比：比较两个版本的标题、段落、chunk 数量和主要内容变化。
-3. 记录检索总耗时、embedding 耗时、Qdrant 耗时和 rerank 耗时。
-4. 设计已删除版本、Qdrant point 和 MinIO object 的物理清理策略。
+2. 记录检索总耗时、embedding 耗时、Qdrant 耗时和 rerank 耗时。
+3. 设计已删除版本、Qdrant point 和 MinIO object 的物理清理策略。
 
 ### 中期
 

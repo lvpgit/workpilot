@@ -157,11 +157,13 @@
 - 已支持主文档启用：恢复主文档 `ACTIVE`，并重新激活当前 `active_version_id` 对应版本。
 - 已支持主文档软删除：主文档写入 `deleted_at`，全部历史版本标记为 `DELETED`，Qdrant payload 同步为 `documentStatus=DELETED` 和 `versionStatus=DELETED`。
 - 用户已完成前端联调：版本历史、回滚、版本软删除、文档停用/启用/软删除均可正常使用。
+- 已完成文档详情页：前端可在知识库列表打开详情面板，查看基础信息和版本历史。
+- 已完成版本 chunk 查看：可查看指定版本实际入库的切片内容、向量 ID 和索引状态。
+- 已完成版本差异对比：可选择两个版本，对比新增、删除、变更和未变更切片，并查看差异预览。
 
 ## 后续：知识库文档管理深化
 
 - 上传失败与重试：展示 `INDEX_FAILED` 和 `index_error`，提供重试索引入口。
-- 版本差异对比：比较两个版本的标题、段落、chunk 数量和主要内容变化。
 - 物理清理策略：为软删除版本和软删除文档设计 Qdrant point、MinIO object 和 MySQL 历史记录保留周期。
 - 将版本、状态、分类、权限等字段纳入 metadata filter。
 

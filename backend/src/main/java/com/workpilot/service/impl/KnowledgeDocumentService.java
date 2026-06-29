@@ -1,10 +1,16 @@
 package com.workpilot.service.impl;
 
+import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.mapper.KnowledgeDocumentVersionMapper;
 import com.workpilot.pojo.dto.CreateKnowledgeDocumentRequest;
+import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
+import com.workpilot.pojo.vo.KnowledgeDocumentDetailResponse;
+import com.workpilot.pojo.vo.KnowledgeVersionChunksResponse;
+import com.workpilot.pojo.vo.KnowledgeVersionDiffItem;
+import com.workpilot.pojo.vo.KnowledgeVersionDiffResponse;
 import com.workpilot.service.VectorStoreService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,8 +20,11 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -25,9 +34,11 @@ import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 @Service
 public class KnowledgeDocumentService {
     private static final long MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+    private static final int DIFF_PREVIEW_MAX_CHARS = 240;
 
     private final KnowledgeDocumentMapper mapper;
     private final KnowledgeDocumentVersionMapper versionMapper;
+    private final KnowledgeChunkMapper chunkMapper;
     private final AuditLogService auditLogService;
     private final ObjectStorageService objectStorageService;
     private final KnowledgeChunkService knowledgeChunkService;
@@ -37,6 +48,7 @@ public class KnowledgeDocumentService {
     public KnowledgeDocumentService(
             KnowledgeDocumentMapper mapper,
             KnowledgeDocumentVersionMapper versionMapper,
+            KnowledgeChunkMapper chunkMapper,
             AuditLogService auditLogService,
             ObjectStorageService objectStorageService,
             KnowledgeChunkService knowledgeChunkService,
@@ -45,6 +57,7 @@ public class KnowledgeDocumentService {
     ) {
         this.mapper = mapper;
         this.versionMapper = versionMapper;
+        this.chunkMapper = chunkMapper;
         this.auditLogService = auditLogService;
         this.objectStorageService = objectStorageService;
         this.knowledgeChunkService = knowledgeChunkService;
@@ -239,6 +252,94 @@ public class KnowledgeDocumentService {
     }
 
     /**
+     * 查询知识文档详情和版本历史，供前端详情页一次性展示基础信息。
+     *
+     * @param documentId 知识文档 ID
+     * @return 知识文档详情响应
+     */
+    public KnowledgeDocumentDetailResponse getDetail(Long documentId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        return new KnowledgeDocumentDetailResponse(document, versionMapper.findByDocumentId(document.getId()));
+    }
+
+    /**
+     * 查询指定文档版本的切片列表，供前端查看该版本的实际索引内容。
+     *
+     * @param documentId 知识文档 ID
+     * @param versionId  知识文档版本 ID
+     * @return 指定版本的切片响应
+     */
+    public KnowledgeVersionChunksResponse listVersionChunks(Long documentId, Long versionId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        KnowledgeDocumentVersion version = requireVersion(versionId);
+        assertVersionBelongsToDocument(document, version);
+        return new KnowledgeVersionChunksResponse(document.getId(), version.getId(), chunkMapper.findByDocumentVersionId(version.getId()));
+    }
+
+    /**
+     * 对比同一知识文档的两个版本切片，返回新增、删除、变更和未变更的切片摘要。
+     *
+     * @param documentId      知识文档 ID
+     * @param baseVersionId   基准版本 ID
+     * @param targetVersionId 目标版本 ID
+     * @return 版本差异响应
+     */
+    public KnowledgeVersionDiffResponse compareVersions(Long documentId, Long baseVersionId, Long targetVersionId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        KnowledgeDocumentVersion baseVersion = requireVersion(baseVersionId);
+        KnowledgeDocumentVersion targetVersion = requireVersion(targetVersionId);
+        assertVersionBelongsToDocument(document, baseVersion);
+        assertVersionBelongsToDocument(document, targetVersion);
+        requireDifferentVersions(baseVersionId, targetVersionId);
+
+        List<KnowledgeChunk> baseChunks = chunkMapper.findByDocumentVersionId(baseVersion.getId());
+        List<KnowledgeChunk> targetChunks = chunkMapper.findByDocumentVersionId(targetVersion.getId());
+        Map<String, KnowledgeChunk> baseChunkMap = toChunkMap(baseChunks);
+        Map<String, KnowledgeChunk> targetChunkMap = toChunkMap(targetChunks);
+        List<KnowledgeVersionDiffItem> items = new ArrayList<>();
+        int addedCount = 0;
+        int removedCount = 0;
+        int changedCount = 0;
+        int unchangedCount = 0;
+
+        for (Map.Entry<String, KnowledgeChunk> entry : targetChunkMap.entrySet()) {
+            KnowledgeChunk targetChunk = entry.getValue();
+            KnowledgeChunk baseChunk = baseChunkMap.get(entry.getKey());
+            if (baseChunk == null) {
+                addedCount++;
+                items.add(toDiffItem("ADDED", entry.getKey(), null, targetChunk));
+                continue;
+            }
+            if (sameChunkContent(baseChunk, targetChunk)) {
+                unchangedCount++;
+                items.add(toDiffItem("UNCHANGED", entry.getKey(), baseChunk, targetChunk));
+            } else {
+                changedCount++;
+                items.add(toDiffItem("CHANGED", entry.getKey(), baseChunk, targetChunk));
+            }
+        }
+
+        for (Map.Entry<String, KnowledgeChunk> entry : baseChunkMap.entrySet()) {
+            if (!targetChunkMap.containsKey(entry.getKey())) {
+                removedCount++;
+                items.add(toDiffItem("REMOVED", entry.getKey(), entry.getValue(), null));
+            }
+        }
+
+        return new KnowledgeVersionDiffResponse(
+                document.getId(),
+                baseVersion.getId(),
+                targetVersion.getId(),
+                baseChunks.size(),
+                targetChunks.size(),
+                addedCount,
+                removedCount,
+                changedCount,
+                unchangedCount,
+                items
+        );
+    }
+    /**
      * 将一个已索引的历史版本重新设为当前激活版本，并同步主文档快照和向量库激活标记。
      *
      * @param documentId 知识文档 ID
@@ -303,6 +404,113 @@ public class KnowledgeDocumentService {
         );
     }
 
+    /**
+     * 校验两个版本 ID 不相同，避免无意义的自我对比。
+     *
+     * @param baseVersionId   基准版本 ID
+     * @param targetVersionId 目标版本 ID
+     */
+    private void requireDifferentVersions(Long baseVersionId, Long targetVersionId) {
+        if (Objects.equals(baseVersionId, targetVersionId)) {
+            throw new ResponseStatusException(BAD_REQUEST, "请选择两个不同版本进行对比");
+        }
+    }
+
+    /**
+     * 将切片列表转为有序 Map，方便对两个版本的切片进行稳定对齐。
+     *
+     * @param chunks 切片列表
+     * @return 以切片结构键为 key 的有序 Map
+     */
+    private Map<String, KnowledgeChunk> toChunkMap(List<KnowledgeChunk> chunks) {
+        Map<String, KnowledgeChunk> chunkMap = new LinkedHashMap<>();
+        for (KnowledgeChunk chunk : chunks) {
+            chunkMap.put(buildChunkDiffKey(chunk), chunk);
+        }
+        return chunkMap;
+    }
+
+    /**
+     * 构造版本对比使用的切片结构键，优先保持同一章节、类型和序号的切片互相对齐。
+     *
+     * @param chunk 知识切片
+     * @return 切片结构键
+     */
+    private String buildChunkDiffKey(KnowledgeChunk chunk) {
+        return "%s|%s|%s|%d".formatted(
+                normalizeText(chunk.getHeadingPath()),
+                normalizeText(chunk.getSectionTitle()),
+                normalizeText(chunk.getChunkType()),
+                chunk.getChunkIndex() == null ? -1 : chunk.getChunkIndex()
+        );
+    }
+
+    /**
+     * 根据切片内容是否一致判断两个版本中同一结构位置的切片是否发生变化。
+     *
+     * @param baseChunk   基准版本切片
+     * @param targetChunk 目标版本切片
+     * @return 内容标准化后是否一致
+     */
+    private boolean sameChunkContent(KnowledgeChunk baseChunk, KnowledgeChunk targetChunk) {
+        return normalizeText(baseChunk.getContent()).equals(normalizeText(targetChunk.getContent()))
+                && normalizeText(baseChunk.getHeadingPath()).equals(normalizeText(targetChunk.getHeadingPath()))
+                && normalizeText(baseChunk.getSectionTitle()).equals(normalizeText(targetChunk.getSectionTitle()))
+                && normalizeText(baseChunk.getChunkType()).equals(normalizeText(targetChunk.getChunkType()));
+    }
+
+    /**
+     * 构造前端展示用的版本差异条目，避免直接返回完整长文本。
+     *
+     * @param changeType  变化类型
+     * @param key         切片结构键
+     * @param baseChunk   基准版本切片，可为空
+     * @param targetChunk 目标版本切片，可为空
+     * @return 版本差异条目
+     */
+    private KnowledgeVersionDiffItem toDiffItem(String changeType, String key, KnowledgeChunk baseChunk, KnowledgeChunk targetChunk) {
+        KnowledgeChunk displayChunk = targetChunk != null ? targetChunk : baseChunk;
+        return new KnowledgeVersionDiffItem(
+                changeType,
+                key,
+                baseChunk == null ? null : baseChunk.getChunkIndex(),
+                targetChunk == null ? null : targetChunk.getChunkIndex(),
+                displayChunk == null ? null : displayChunk.getChunkType(),
+                displayChunk == null ? null : displayChunk.getSectionTitle(),
+                displayChunk == null ? null : displayChunk.getHeadingPath(),
+                baseChunk == null ? null : baseChunk.getCharCount(),
+                targetChunk == null ? null : targetChunk.getCharCount(),
+                baseChunk == null ? null : preview(baseChunk.getContent()),
+                targetChunk == null ? null : preview(targetChunk.getContent())
+        );
+    }
+
+    /**
+     * 生成短文本预览，避免版本对比接口返回过长内容。
+     *
+     * @param content 原始切片内容
+     * @return 文本预览
+     */
+    private String preview(String content) {
+        String normalized = normalizeText(content);
+        if (normalized.length() <= DIFF_PREVIEW_MAX_CHARS) {
+            return normalized;
+        }
+        return normalized.substring(0, DIFF_PREVIEW_MAX_CHARS) + "...";
+    }
+
+    /**
+     * 标准化文本用于对比和展示，消除空白字符差异带来的噪声。
+     *
+     * @param text 原始文本
+     * @return 标准化文本
+     */
+    private String normalizeText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replaceAll("\\s+", " ").trim();
+    }
     /**
      * 查询并校验知识文档存在且未被删除。
      *

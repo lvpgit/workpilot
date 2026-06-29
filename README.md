@@ -95,7 +95,7 @@ npm run build
 
 - 用户登录与角色模型
 - Redis Session 登录态、权限校验和审计日志
-- 知识文档上传、多版本治理、版本回滚、文档停用/启用/软删除、标题/段落感知切分、dense/sparse embedding 和 Qdrant native hybrid 检索
+- 知识文档上传、多版本治理、文档详情、版本 chunk 查看、版本差异对比、版本回滚、文档停用/启用/软删除、标题/段落感知切分、dense/sparse embedding 和 Qdrant native hybrid 检索
 - LangGraph Agent、工具调用、RAG 路由、query rewrite、Qdrant RRF 混合召回和本地 model rerank
 - 基于 `conversation_id -> thread_id` 的短期多轮记忆、上下文窗口裁剪和较早消息摘要
 - 可配置 Redis checkpointer、7 天 TTL、读取续期和跨服务重启恢复
@@ -107,7 +107,7 @@ npm run build
 - 工单创建与状态流转
 - 前端工作台、知识库文档与版本管理、工单和审计日志页面
 
-当前进度：RAG 第一轮增强闭环已完成，覆盖标题/段落感知切片、chunk 元数据、dense/sparse 索引、Qdrant native hybrid 检索和 `BAAI/bge-reranker-v2-m3` 本地模型重排。知识库文档管理阶段已完成主要闭环：首次上传创建 v1，上传新版本会归档旧版本并激活新版本；前端支持版本历史、历史版本回滚、非激活版本软删除，以及主文档停用、启用和软删除。RAG 默认只召回当前激活且文档状态为 `ACTIVE` 的版本。下一步可继续做索引失败重试、版本差异对比、物理清理策略、metadata filter、权限感知检索或 RAG 质量评估增强。
+当前进度：RAG 第一轮增强闭环已完成，覆盖标题/段落感知切片、chunk 元数据、dense/sparse 索引、Qdrant native hybrid 检索和 `BAAI/bge-reranker-v2-m3` 本地模型重排。知识库文档管理阶段已完成主要闭环：首次上传创建 v1，上传新版本会归档旧版本并激活新版本；前端支持文档详情、版本历史、版本 chunk 查看、版本差异对比、历史版本回滚、非激活版本软删除，以及主文档停用、启用和软删除。RAG 默认只召回当前激活且文档状态为 `ACTIVE` 的版本。下一步可继续做索引失败重试、物理清理策略、metadata filter、权限感知检索或 RAG 质量评估增强。
 
 ## 关键文档
 

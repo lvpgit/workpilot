@@ -112,6 +112,66 @@ export interface KnowledgeDocumentVersion {
   indexedAt?: string | null
 }
 
+
+export interface KnowledgeChunk {
+  id: number
+  documentId: number
+  documentVersionId?: number | null
+  chunkIndex: number
+  chunkType: string
+  sectionTitle?: string | null
+  headingPath?: string | null
+  content: string
+  charCount: number
+  startOffset?: number | null
+  endOffset?: number | null
+  prevChunkIndex?: number | null
+  nextChunkIndex?: number | null
+  embeddingStatus?: string | null
+  vectorId?: string | null
+  indexedAt?: string | null
+  createdAt?: string | null
+}
+
+export interface KnowledgeDocumentDetail {
+  document: KnowledgeDocument
+  versions: KnowledgeDocumentVersion[]
+}
+
+export interface KnowledgeVersionChunksResponse {
+  documentId: number
+  versionId: number
+  chunks: KnowledgeChunk[]
+}
+
+export type KnowledgeVersionDiffType = 'ADDED' | 'REMOVED' | 'CHANGED' | 'UNCHANGED'
+
+export interface KnowledgeVersionDiffItem {
+  changeType: KnowledgeVersionDiffType
+  key: string
+  baseChunkIndex?: number | null
+  targetChunkIndex?: number | null
+  chunkType?: string | null
+  sectionTitle?: string | null
+  headingPath?: string | null
+  baseCharCount?: number | null
+  targetCharCount?: number | null
+  basePreview?: string | null
+  targetPreview?: string | null
+}
+
+export interface KnowledgeVersionDiffResponse {
+  documentId: number
+  baseVersionId: number
+  targetVersionId: number
+  baseChunkCount: number
+  targetChunkCount: number
+  addedCount: number
+  removedCount: number
+  changedCount: number
+  unchangedCount: number
+  items: KnowledgeVersionDiffItem[]
+}
 export interface AuditLog {
   id: number
   actor: string
@@ -314,6 +374,25 @@ export function deleteDocument(documentId: number): Promise<{ deleted: boolean }
   })
 }
 
+
+/** 查询知识文档详情和版本历史。 */
+export function getDocumentDetail(documentId: number): Promise<KnowledgeDocumentDetail> {
+  return request(`/knowledge/documents/${documentId}/detail`)
+}
+
+/** 查询指定知识文档版本的切片列表。 */
+export function listVersionChunks(documentId: number, versionId: number): Promise<KnowledgeVersionChunksResponse> {
+  return request(`/knowledge/documents/${documentId}/versions/${versionId}/chunks`)
+}
+
+/** 对比同一知识文档的两个版本切片差异。 */
+export function compareDocumentVersions(
+  documentId: number,
+  baseVersionId: number,
+  targetVersionId: number
+): Promise<KnowledgeVersionDiffResponse> {
+  return request(`/knowledge/documents/${documentId}/versions/diff?baseVersionId=${baseVersionId}&targetVersionId=${targetVersionId}`)
+}
 /** 查询指定知识文档的版本历史。 */
 export function listDocumentVersions(documentId: number): Promise<KnowledgeDocumentVersion[]> {
   return request(`/knowledge/documents/${documentId}/versions`)

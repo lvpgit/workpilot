@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   activateDocument,
   activateDocumentVersion,
+  compareDocumentVersions,
   agentRunEventsUrl,
   createAgentConversation,
   createTicket,
@@ -11,11 +12,13 @@ import {
   deleteDocument,
   deleteDocumentVersion,
   getAgentRunStatus,
+  getDocumentDetail,
   listAuditLogs,
   listAgentConversationRuns,
   listAgentConversations,
   listDocuments,
   listDocumentVersions,
+  listVersionChunks,
   listTickets,
   login,
   clearCurrentSession,
@@ -34,7 +37,10 @@ import {
   type AgentRunHistoryItem,
   type AgentRunStatusResponse,
   type CurrentUser,
+  type KnowledgeChunk,
   type KnowledgeDocument,
+  type KnowledgeVersionDiffResponse,
+  type KnowledgeVersionDiffType,
   type KnowledgeDocumentVersion,
   type Ticket
 } from './api'
@@ -75,6 +81,11 @@ const documentFileInput = ref<HTMLInputElement | null>(null)
 const selectedVersionDocument = ref<KnowledgeDocument | null>(null)
 const selectedVersionPanelDocument = ref<KnowledgeDocument | null>(null)
 const documentVersions = ref<KnowledgeDocumentVersion[]>([])
+const selectedChunkVersionId = ref<number | null>(null)
+const versionChunks = ref<KnowledgeChunk[]>([])
+const diffBaseVersionId = ref<number | null>(null)
+const diffTargetVersionId = ref<number | null>(null)
+const versionDiff = ref<KnowledgeVersionDiffResponse | null>(null)
 const documentVersionFile = ref<File | null>(null)
 const documentVersionFileInput = ref<HTMLInputElement | null>(null)
 const loading = ref(false)
@@ -87,6 +98,10 @@ const AGENT_ANSWER_RENDER_INTERVAL_MS = 24
 const AGENT_ANSWER_MIN_CHARS_PER_TICK = 1
 const AGENT_ANSWER_MAX_CHARS_PER_TICK = 8
 
+
+const visibleVersionDiffItems = computed(() => {
+  return versionDiff.value?.items.filter((item) => item.changeType !== 'UNCHANGED') ?? []
+})
 const displayedAgentRunHistory = computed(() => {
   if (!activeRunId.value) return agentRunHistory.value
   return agentRunHistory.value.filter((run) => run.runId !== activeRunId.value)
@@ -777,7 +792,6 @@ function onDocumentFileChange(event: Event) {
   }
 }
 
-
 function startDocumentVersionUpload(document: KnowledgeDocument) {
   if (!canUploadDocumentVersion(document)) return
   selectedVersionDocument.value = document
@@ -823,16 +837,30 @@ async function refreshKnowledgeDocuments() {
   }
 }
 
-/** 打开指定知识文档的版本历史面板。 */
+/** 打开指定知识文档的详情和版本历史面板。 */
 function openDocumentVersions(document: KnowledgeDocument) {
   selectedVersionPanelDocument.value = document
-  safeRun(refreshDocumentVersions)
+  clearVersionInspection()
+  clearVersionDiff()
+  safeRun(refreshDocumentDetail)
 }
 
-/** 关闭知识文档版本历史面板。 */
+/** 关闭知识文档详情和版本历史面板。 */
 function closeDocumentVersions() {
   selectedVersionPanelDocument.value = null
   documentVersions.value = []
+  clearVersionInspection()
+  clearVersionDiff()
+}
+
+/** 重新加载当前版本面板中的文档详情和版本历史。 */
+async function refreshDocumentDetail() {
+  const document = selectedVersionPanelDocument.value
+  if (!document) return
+  const detail = await getDocumentDetail(document.id)
+  selectedVersionPanelDocument.value = detail.document
+  documentVersions.value = detail.versions
+  initializeVersionDiffSelection()
 }
 
 /** 重新加载当前版本面板中的版本历史。 */
@@ -840,8 +868,86 @@ async function refreshDocumentVersions() {
   const document = selectedVersionPanelDocument.value
   if (!document) return
   documentVersions.value = await listDocumentVersions(document.id)
+
+  initializeVersionDiffSelection()
 }
 
+/** 初始化版本对比选择项，默认使用当前版本和相邻历史版本。 */
+function initializeVersionDiffSelection() {
+  if (documentVersions.value.length < 2 || versionDiff.value) return
+  const activeVersionId = selectedVersionPanelDocument.value?.activeVersionId
+  const targetVersion = documentVersions.value.find((version) => version.id === activeVersionId) ?? documentVersions.value[0]
+  const baseVersion = documentVersions.value.find((version) => version.id !== targetVersion.id) ?? null
+  diffTargetVersionId.value = targetVersion.id
+  diffBaseVersionId.value = baseVersion?.id ?? null
+}
+
+/** 清空当前查看的版本切片内容。 */
+function clearVersionInspection() {
+  selectedChunkVersionId.value = null
+  versionChunks.value = []
+}
+
+/** 清空当前版本差异对比结果。 */
+function clearVersionDiff() {
+  diffBaseVersionId.value = null
+  diffTargetVersionId.value = null
+  versionDiff.value = null
+}
+
+/** 加载指定版本的切片列表，用于查看入库后的真实 chunk 内容。 */
+function selectVersionChunks(version: KnowledgeDocumentVersion) {
+  const document = selectedVersionPanelDocument.value
+  if (!document) return
+  safeRun(async () => {
+    const response = await listVersionChunks(document.id, version.id)
+    selectedChunkVersionId.value = response.versionId
+    versionChunks.value = response.chunks
+  })
+}
+
+/** 执行两个版本的切片差异对比。 */
+function runVersionDiff() {
+  const document = selectedVersionPanelDocument.value
+  const baseVersionId = diffBaseVersionId.value
+  const targetVersionId = diffTargetVersionId.value
+  if (!document || !baseVersionId || !targetVersionId) return
+  if (baseVersionId === targetVersionId) {
+    error.value = '请选择两个不同版本进行对比'
+    return
+  }
+  safeRun(async () => {
+    versionDiff.value = await compareDocumentVersions(document.id, baseVersionId, targetVersionId)
+  })
+}
+
+/** 根据版本 ID 返回页面展示用的版本名称。 */
+function versionLabelById(versionId?: number | null) {
+  if (!versionId) return '-'
+  const version = documentVersions.value.find((item) => item.id === versionId)
+  return version ? `v${version.versionNo}` : `#${versionId}`
+}
+
+/** 返回当前正在查看切片的版本名称。 */
+function selectedChunkVersionLabel() {
+  return versionLabelById(selectedChunkVersionId.value)
+}
+
+/** 将版本差异类型转换为页面展示文案。 */
+function diffChangeLabel(changeType: KnowledgeVersionDiffType) {
+  const labels: Record<KnowledgeVersionDiffType, string> = {
+    ADDED: '新增',
+    REMOVED: '删除',
+    CHANGED: '变更',
+    UNCHANGED: '未变'
+  }
+  return labels[changeType] ?? changeType
+}
+
+/** 将版本差异类型转换为样式类名。 */
+function diffChangeClass(changeType: KnowledgeVersionDiffType) {
+  return changeType.toLowerCase()
+}
 /** 将一个历史版本重新设为当前激活版本。 */
 function activateKnowledgeVersion(version: KnowledgeDocumentVersion) {
   if (!canCreateDocument() || !selectedVersionPanelDocument.value) return
@@ -868,7 +974,6 @@ function deleteKnowledgeVersion(version: KnowledgeDocumentVersion) {
     auditLogs.value = await listAuditLogs()
   })
 }
-
 
 /** 判断知识文档是否允许上传新版本。 */
 function canUploadDocumentVersion(document: KnowledgeDocument) {
@@ -1575,12 +1680,38 @@ onUnmounted(() => {
           <section v-if="selectedVersionPanelDocument" class="version-list-panel">
             <div class="version-list-header">
               <div>
-                <strong>版本记录</strong>
+                <strong>文档详情</strong>
                 <span>{{ selectedVersionPanelDocument.title }} / 文档 #{{ selectedVersionPanelDocument.id }}</span>
               </div>
               <div class="table-actions">
-                <button class="text-button" :disabled="loading" type="button" @click="refreshDocumentVersions">刷新</button>
+                <button class="text-button" :disabled="loading" type="button" @click="refreshDocumentDetail">刷新</button>
                 <button class="text-button" :disabled="loading" type="button" @click="closeDocumentVersions">关闭</button>
+              </div>
+            </div>
+            <div class="document-detail-grid">
+              <div>
+                <span>分类</span>
+                <strong>{{ selectedVersionPanelDocument.category }}</strong>
+              </div>
+              <div>
+                <span>状态</span>
+                <strong>{{ documentStatusLabel(selectedVersionPanelDocument.status) }}</strong>
+              </div>
+              <div>
+                <span>当前版本</span>
+                <strong>{{ versionLabelById(selectedVersionPanelDocument.activeVersionId) }}</strong>
+              </div>
+              <div>
+                <span>文件</span>
+                <strong>{{ selectedVersionPanelDocument.fileName || '-' }}</strong>
+              </div>
+              <div>
+                <span>大小</span>
+                <strong>{{ formatFileSize(selectedVersionPanelDocument.fileSize) }}</strong>
+              </div>
+              <div>
+                <span>版本数</span>
+                <strong>{{ documentVersions.length }}</strong>
               </div>
             </div>
             <div class="version-table-wrap">
@@ -1610,6 +1741,14 @@ onUnmounted(() => {
                     <td>
                       <div class="table-actions">
                         <button
+                          class="text-button"
+                          :disabled="loading"
+                          type="button"
+                          @click="selectVersionChunks(version)"
+                        >
+                          查看片段
+                        </button>
+                        <button
                           v-if="canActivateDocumentVersion(version)"
                           class="text-button"
                           :disabled="loading"
@@ -1627,7 +1766,6 @@ onUnmounted(() => {
                         >
                           删除
                         </button>
-                        <span v-if="!canActivateDocumentVersion(version) && !canDeleteDocumentVersion(version)" class="muted">无</span>
                       </div>
                     </td>
                   </tr>
@@ -1638,6 +1776,90 @@ onUnmounted(() => {
             <p v-for="version in documentVersions.filter((item) => item.indexError)" :key="`version-error-${version.id}`" class="version-error">
               v{{ version.versionNo }} 索引错误：{{ version.indexError }}
             </p>
+            <section v-if="documentVersions.length >= 2" class="version-tools-panel">
+              <div class="version-tool-heading">
+                <strong>版本差异对比</strong>
+                <span>按版本切片对齐，查看新增、删除和变更的片段摘要。</span>
+              </div>
+              <div class="diff-controls">
+                <label>
+                  <span>基准版本</span>
+                  <select v-model.number="diffBaseVersionId">
+                    <option v-for="version in documentVersions" :key="`base-${version.id}`" :value="version.id">
+                      v{{ version.versionNo }} / {{ versionStatusLabel(version.status) }}
+                    </option>
+                  </select>
+                </label>
+                <label>
+                  <span>目标版本</span>
+                  <select v-model.number="diffTargetVersionId">
+                    <option v-for="version in documentVersions" :key="`target-${version.id}`" :value="version.id">
+                      v{{ version.versionNo }} / {{ versionStatusLabel(version.status) }}
+                    </option>
+                  </select>
+                </label>
+                <button class="primary" :disabled="loading || !diffBaseVersionId || !diffTargetVersionId" type="button" @click="runVersionDiff">
+                  对比版本
+                </button>
+              </div>
+              <div v-if="versionDiff" class="diff-result">
+                <div class="diff-summary">
+                  <span class="diff-stat added">新增 {{ versionDiff.addedCount }}</span>
+                  <span class="diff-stat removed">删除 {{ versionDiff.removedCount }}</span>
+                  <span class="diff-stat changed">变更 {{ versionDiff.changedCount }}</span>
+                  <span class="diff-stat unchanged">未变 {{ versionDiff.unchangedCount }}</span>
+                  <span class="muted">{{ versionLabelById(versionDiff.baseVersionId) }}：{{ versionDiff.baseChunkCount }} 个片段 / {{ versionLabelById(versionDiff.targetVersionId) }}：{{ versionDiff.targetChunkCount }} 个片段</span>
+                </div>
+                <p v-if="visibleVersionDiffItems.length === 0" class="empty">两个版本片段未发现内容差异。</p>
+                <div v-else class="diff-list">
+                  <article
+                    v-for="item in visibleVersionDiffItems"
+                    :key="item.key"
+                    class="diff-card"
+                    :class="diffChangeClass(item.changeType)"
+                  >
+                    <div class="diff-card-header">
+                      <span class="diff-tag">{{ diffChangeLabel(item.changeType) }}</span>
+                      <strong>{{ item.headingPath || item.sectionTitle || item.chunkType || '片段' }}</strong>
+                      <span class="muted">#{{ item.baseChunkIndex ?? '-' }} -> #{{ item.targetChunkIndex ?? '-' }}</span>
+                    </div>
+                    <div class="diff-preview-grid">
+                      <div>
+                        <span>基准</span>
+                        <p>{{ item.basePreview || '-' }}</p>
+                      </div>
+                      <div>
+                        <span>目标</span>
+                        <p>{{ item.targetPreview || '-' }}</p>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </section>
+            <section v-if="selectedChunkVersionId" class="chunk-panel">
+              <div class="version-tool-heading">
+                <strong>{{ selectedChunkVersionLabel() }} 切片内容</strong>
+                <span>共 {{ versionChunks.length }} 个片段，展示的是当前版本实际写入知识库的 chunk。</span>
+              </div>
+              <div class="chunk-list">
+                <article v-for="chunk in versionChunks" :key="chunk.id" class="chunk-card">
+                  <div class="chunk-card-header">
+                    <strong>#{{ chunk.chunkIndex }} {{ chunk.headingPath || chunk.sectionTitle || chunk.chunkType }}</strong>
+                    <span>{{ chunk.charCount }} 字 / {{ chunk.embeddingStatus || '-' }}</span>
+                  </div>
+                  <div class="chunk-meta">
+                    <span>类型：{{ chunk.chunkType }}</span>
+                    <span>向量：{{ chunk.vectorId || '-' }}</span>
+                    <span>索引：{{ chunk.indexedAt ? formatDateTime(chunk.indexedAt) : '-' }}</span>
+                  </div>
+                  <details>
+                    <summary>查看内容</summary>
+                    <p>{{ chunk.content }}</p>
+                  </details>
+                </article>
+              </div>
+            </section>
           </section>
           <table>
             <thead>
@@ -1671,7 +1893,7 @@ onUnmounted(() => {
                       type="button"
                       @click="openDocumentVersions(doc)"
                     >
-                      版本记录
+                      详情 / 版本
                     </button>
                     <button
                       v-if="canDeactivateKnowledgeDocument(doc)"
