@@ -21,7 +21,7 @@ Agent 是系统里的 AI 助手。
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
 当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
-当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已完成版本治理和文档状态治理：新版本上传后会自动归档旧版本、激活新版本；前端支持文档详情、版本历史、版本 chunk 查看、版本差异对比、历史版本回滚、版本软删除、主文档停用/启用/软删除；问答检索只召回当前激活且文档状态为 `ACTIVE` 的版本。
+当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已完成版本治理和文档状态治理：新版本上传后会自动归档旧版本、激活新版本；前端支持文档详情、版本历史、版本 chunk 查看、版本差异对比、索引失败重试、历史版本回滚、版本软删除、主文档停用/启用/软删除和手动物理清理；问答检索只召回当前激活且文档状态为 `ACTIVE` 的版本。
 
 ### 知识库
 
@@ -166,7 +166,7 @@ web -> backend /api/tickets -> MySQL tickets
 - 新版本索引成功后，`knowledge_documents.active_version_id` 指向新版本，旧版本标记为 `ARCHIVED`
 - Qdrant payload 写入 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus` 和 `versionStatus`
 - ai-service 检索时过滤 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED`，避免旧版本、停用文档和删除文档参与默认 RAG 召回
-- 前端支持查看文档详情、版本历史、版本 chunk 内容和版本差异对比，管理员可回滚到历史 `INDEXED` / `ARCHIVED` 版本
+- 前端支持查看文档详情、版本历史、版本 chunk 内容和版本差异对比，管理员可对 `INDEX_FAILED` 版本重试索引，也可回滚到历史 `INDEXED` / `ARCHIVED` 版本
 - 管理员可软删除非当前激活版本；当前激活版本不能直接删除
 - 管理员可停用、启用或软删除主文档；停用只隔离检索，删除会软删主文档并将全部历史版本标记为 `DELETED`
 - 查询知识文档列表
@@ -210,7 +210,7 @@ infra/mysql/init/001_schema.sql
 - 前端工单真实创建表单
 - 前端知识库 `.txt` / `.md` 上传表单
 - 前端知识库文档列表支持上传新版本，使用后端返回的文档 ID 调用 `POST /api/knowledge/documents/{id}/versions`
-- 前端知识库文档列表支持查看详情、版本历史、版本 chunk、版本差异对比、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除
+- 前端知识库文档列表支持查看详情、版本历史、版本 chunk、版本差异对比、索引失败重试、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除和手动物理清理
 - MinIO 文档原文件保存
 - 知识库文档基础文本解析，解析结果写入 `content_text`
 - 知识库文本切分，chunk 内容写入 `knowledge_chunks`，并通过 `document_version_id` 绑定具体版本
@@ -323,31 +323,26 @@ infra/mysql/init/001_schema.sql
 
 ## 下一步计划
 
-### 1. 知识库文档管理下一步
+### 1. 知识库文档管理当前状态
 
 - 当前文档版本治理和主文档状态治理已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
-- 前端已支持文档详情、版本历史、版本 chunk 查看、版本差异对比、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除。
+- 前端已支持文档详情、版本历史、版本 chunk 查看、版本差异对比、索引失败重试、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除和手动物理清理。
+- 手动物理清理会删除 MySQL 主文档/版本记录、`knowledge_chunks`、Qdrant points 和 MinIO 原文件；当前第一版只做管理员点击，定时清理任务后续再升级。
 - 当前 RAG 只召回 Qdrant 中 `isActiveVersion=true`、`documentStatus=ACTIVE` 且 `versionStatus=INDEXED` 的片段，旧版本、停用文档和删除文档不会参与默认 RAG 回答。
-- 下一步可补充上传失败展示与重试索引、物理清理策略，以及把分类、权限、租户等字段纳入 metadata filter。
 
-### 2. RAG 下一阶段增强
+### 2. 文档格式增强与多模态入口
 
-- RAG 第一轮增强已完成：标题/段落感知切片、chunk 元数据、dense/sparse 索引、Qdrant RRF 混合召回和本地 model rerank 均已接入并通过评估验证。
-- `BAAI/bge-reranker-v2-m3` 使用“按分数排序取 TopN”的策略，不再沿用 LLM rerank 的固定阈值过滤；最新评估中文档命中、标题命中和路由准确率均为 `100%`。
-- 后续可选方向：metadata filter 接入文档版本、状态、分类和权限字段；query decomposition 解决多意图/对比型问题；权限感知检索避免返回无权知识；完善 RAG 质量评估与线上反馈闭环。
+- 下一步先做知识库文档格式增强：新增 `DocumentParser` 抽象，保留 `.txt/.md` 解析，并新增 `.pdf` / `.docx` 文本提取。
+- PDF / DOCX 解析后的纯文本继续复用现有链路：上传文件 -> 解析文本 -> 标题/段落感知 chunk -> embedding -> Qdrant -> Agent 引用展示。
+- 第二阶段再做 `.xlsx/.csv` 表格文档，将 sheet、表头和行数据转为结构化文本或表格 chunk。
+- 第三阶段再做聊天附件：前端消息携带附件，backend 存储附件，ai-service 根据附件类型解析文本或调用 vision 模型。
+- 第四阶段再进入真正多模态 Agent：截图报错分析、架构图理解、文件总结和表格异常分析。
 
-### 3. 后续功能增强
+### 3. 暂缓方向
 
-- 人工确认体验可以后续补充历史记录中的确认标记、完成后的确认摘要展示，以及更完整的执行轨迹说明。
-- 工具结果可继续沉淀到 Agent steps 或后续执行轨迹，便于前端解释“Agent 查了什么、为什么这么回答”。
-
-### 4. 后续系统治理
-
-- SSE token 刷新、`Last-Event-ID` 断线补发、生产网关配置和 heartbeat 策略。
-- 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。
-- 长耗时文档解析、embedding、Qdrant 批量索引后续可独立异步化；Redis checkpoint 读写、普通 Qdrant 查询和小文件上传暂不需要单独异步化。
-- 扩充 RAG 离线评估集，并评估 query decomposition、metadata filter、context compression 和权限感知检索。
-
+- 单独 category filter 暂缓，收益不如文档格式增强明显。
+- 权限感知检索暂缓，等业务权限模型更稳定后再推进。
+- RAG query decomposition、context compression、质量评估增强可以在多模态/文档格式主线之后继续推进。
 ## 本地启动顺序
 
 ### 1. 启动基础设施

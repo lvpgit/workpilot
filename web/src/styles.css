@@ -270,6 +270,16 @@ textarea {
   align-items: center;
 }
 
+
+.deleted-documents-panel {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fffafa;
+  margin-top: 14px;
+  padding: 12px;
+}
 .version-list-panel {
   display: grid;
   gap: 10px;

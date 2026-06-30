@@ -156,24 +156,25 @@
 - 已支持主文档停用：主文档状态更新为 `INACTIVE`，Qdrant 中该文档全部向量 `isActiveVersion=false`，默认 RAG 不再召回。
 - 已支持主文档启用：恢复主文档 `ACTIVE`，并重新激活当前 `active_version_id` 对应版本。
 - 已支持主文档软删除：主文档写入 `deleted_at`，全部历史版本标记为 `DELETED`，Qdrant payload 同步为 `documentStatus=DELETED` 和 `versionStatus=DELETED`。
-- 用户已完成前端联调：版本历史、回滚、版本软删除、文档停用/启用/软删除均可正常使用。
 - 已完成文档详情页：前端可在知识库列表打开详情面板，查看基础信息和版本历史。
 - 已完成版本 chunk 查看：可查看指定版本实际入库的切片内容、向量 ID 和索引状态。
 - 已完成版本差异对比：可选择两个版本，对比新增、删除、变更和未变更切片，并查看差异预览。
+- 已完成索引失败重试：管理员可对 `INDEX_FAILED` 版本执行重试索引，成功后刷新版本状态并激活该版本。
+- 已完成手动物理清理：管理员可清理已软删除主文档或 `DELETED` 版本，删除 MySQL 记录、chunk、Qdrant point 和 MinIO 原文件。
 
-## 后续：知识库文档管理深化
+## 后续：Phase 13 文档格式增强与多模态入口
 
-- 上传失败与重试：展示 `INDEX_FAILED` 和 `index_error`，提供重试索引入口。
-- 物理清理策略：为软删除版本和软删除文档设计 Qdrant point、MinIO object 和 MySQL 历史记录保留周期。
-- 将版本、状态、分类、权限等字段纳入 metadata filter。
+- 第一阶段：新增 `DocumentParser` 抽象，保留 `.txt/.md` 解析，并新增 `.pdf` / `.docx` 文本提取。
+- 第一阶段复用现有 RAG 链路：上传文件 -> 解析文本 -> 标题/段落感知 chunk -> embedding -> Qdrant -> Agent 引用展示。
+- 第二阶段：支持 `.xlsx/.csv`，将表格 sheet、表头和行数据转为结构化文本或表格 chunk。
+- 第三阶段：支持聊天附件，前端发送 `message + attachments[]`，backend 存 MinIO，ai-service 根据类型解析文本或调用 vision 模型。
+- 第四阶段：形成多模态 Agent 能力，支持截图报错分析、架构图理解、文件总结和表格异常分析。
 
 ## 后续：RAG 深化方向
 
 - Query decomposition：将对比型、多意图、跨章节问题拆成多个子查询分别检索，再合并证据。
-- Metadata filter：按租户、部门、文档状态、版本状态、当前激活版本、知识库范围、文档类型等元数据限制召回范围。
-- 权限感知检索：结合用户角色、部门和知识权限，避免返回无权查看的片段。
 - RAG 质量评估增强：区分召回、重排、答案事实性和最终回答采纳反馈。
-
+- Metadata filter、权限感知检索暂缓，后续在业务权限模型更稳定后再推进。
 ## 后续：人工确认体验与写工具扩展
 
 - 补充历史记录中的人工确认标记和审批摘要展示。

@@ -171,6 +171,65 @@ public class KnowledgeDocumentService {
         return version.getId();
     }
 
+
+    /**
+     * 查询已软删除的知识文档，供管理员执行物理清理。
+     *
+     * @return 已软删除文档列表
+     */
+    public List<KnowledgeDocument> findDeletedDocuments() {
+        return mapper.findDeleted();
+    }
+
+    /**
+     * 物理清理已软删除的知识文档及其全部版本、切片、向量和对象存储文件。
+     *
+     * @param documentId 知识文档 ID
+     */
+    @Transactional
+    public void purgeDocument(Long documentId) {
+        KnowledgeDocument document = requireDocumentForPurge(documentId);
+        List<KnowledgeDocumentVersion> versions = versionMapper.findByDocumentId(document.getId());
+
+        vectorStoreService.purgeDocument(document.getId());
+        for (KnowledgeDocumentVersion version : versions) {
+            objectStorageService.delete(version.getObjectKey());
+        }
+        chunkMapper.deleteByDocumentId(document.getId());
+        versionMapper.deleteByDocumentId(document.getId());
+        mapper.deleteById(document.getId());
+        auditLogService.record(
+                "知识文档物理清理",
+                "知识文档",
+                String.valueOf(documentId),
+                "物理清理知识文档：%s".formatted(document.getTitle())
+        );
+    }
+
+    /**
+     * 物理清理已软删除的知识文档版本及其切片、向量和对象存储文件。
+     *
+     * @param documentId 知识文档 ID
+     * @param versionId  知识文档版本 ID
+     */
+    @Transactional
+    public void purgeVersion(Long documentId, Long versionId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        KnowledgeDocumentVersion version = requireVersion(versionId);
+        assertVersionBelongsToDocument(document, version);
+        assertVersionCanBePurged(document, version);
+
+        vectorStoreService.purgeDocumentVersion(version.getId());
+        objectStorageService.delete(version.getObjectKey());
+        chunkMapper.deleteByDocumentVersionId(version.getId());
+        versionMapper.deleteById(version.getId());
+        auditLogService.record(
+                "知识文档版本物理清理",
+                "知识文档",
+                String.valueOf(documentId),
+                "物理清理知识文档版本：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
+        );
+    }
     /**
      * 停用知识文档，使其全部版本不再参与知识库检索。
      *
@@ -339,6 +398,29 @@ public class KnowledgeDocumentService {
                 items
         );
     }
+
+    /**
+     * 重试索引一个失败的知识文档版本，成功后该版本会重新成为当前激活版本。
+     *
+     * @param documentId 知识文档 ID
+     * @param versionId  知识文档版本 ID
+     */
+    public void retryVersionIndex(Long documentId, Long versionId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        KnowledgeDocumentVersion version = requireVersion(versionId);
+        assertVersionBelongsToDocument(document, version);
+        assertDocumentCanRetryIndex(document);
+        assertVersionCanRetryIndex(version);
+
+        knowledgeIndexService.indexVersion(version.getId());
+        auditLogService.record(
+                "知识文档版本重试索引",
+                "知识文档",
+                String.valueOf(documentId),
+                "重试索引知识文档版本：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
+        );
+    }
+
     /**
      * 将一个已索引的历史版本重新设为当前激活版本，并同步主文档快照和向量库激活标记。
      *
@@ -402,6 +484,29 @@ public class KnowledgeDocumentService {
                 String.valueOf(documentId),
                 "删除知识文档历史版本：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
         );
+    }
+
+
+    /**
+     * 校验知识文档当前状态是否允许重试索引，避免停用文档被重试动作重新激活。
+     *
+     * @param document 知识文档实体
+     */
+    private void assertDocumentCanRetryIndex(KnowledgeDocument document) {
+        if ("INACTIVE".equals(document.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "已停用文档不能重试索引，请先启用文档");
+        }
+    }
+
+    /**
+     * 校验知识文档版本是否处于可重试的索引失败状态。
+     *
+     * @param version 知识文档版本实体
+     */
+    private void assertVersionCanRetryIndex(KnowledgeDocumentVersion version) {
+        if (!"INDEX_FAILED".equals(version.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "只有索引失败的版本可以重试索引");
+        }
     }
 
     /**
@@ -510,6 +615,41 @@ public class KnowledgeDocumentService {
             return "";
         }
         return text.replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * 查询并校验知识文档已软删除，只有软删除文档允许物理清理。
+     *
+     * @param documentId 知识文档 ID
+     * @return 已软删除的知识文档实体
+     */
+    private KnowledgeDocument requireDocumentForPurge(Long documentId) {
+        if (documentId == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "文档 ID 不能为空");
+        }
+        KnowledgeDocument document = mapper.findById(documentId);
+        if (document == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档不存在");
+        }
+        if (document.getDeletedAt() == null && !"DELETED".equals(document.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "只有已软删除文档可以物理清理");
+        }
+        return document;
+    }
+
+    /**
+     * 校验知识文档版本是否允许物理清理。
+     *
+     * @param document 知识文档实体
+     * @param version  知识文档版本实体
+     */
+    private void assertVersionCanBePurged(KnowledgeDocument document, KnowledgeDocumentVersion version) {
+        if (Objects.equals(document.getActiveVersionId(), version.getId())) {
+            throw new ResponseStatusException(BAD_REQUEST, "当前激活版本不能物理清理，请先切换到其他版本");
+        }
+        if (!"DELETED".equals(version.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "只有已软删除版本可以物理清理");
+        }
     }
     /**
      * 查询并校验知识文档存在且未被删除。

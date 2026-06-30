@@ -1,6 +1,7 @@
 package com.workpilot.mapper;
 
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -69,6 +70,16 @@ public interface KnowledgeDocumentMapper {
             ORDER BY id DESC
             """)
     List<KnowledgeDocument> findAll();
+
+    /** 查询已软删除的知识文档，供管理员执行物理清理。 */
+    @Select("""
+            SELECT id, title, category, active_version_id, content_type, status, object_key, file_name, file_size,
+                   content_text, created_at, updated_at, deleted_at
+            FROM knowledge_documents
+            WHERE deleted_at IS NOT NULL
+            ORDER BY deleted_at DESC, id DESC
+            """)
+    List<KnowledgeDocument> findDeleted();
 
     @Select("""
             SELECT id, title, category, active_version_id, content_type, status, object_key, file_name, file_size,
@@ -142,4 +153,7 @@ public interface KnowledgeDocumentMapper {
           WHERE id = #{id}
           """)
     int markDeleted(@Param("id") Long id);
+    /** 物理删除知识文档主记录。 */
+    @Delete("DELETE FROM knowledge_documents WHERE id = #{id}")
+    int deleteById(@Param("id") Long id);
 }

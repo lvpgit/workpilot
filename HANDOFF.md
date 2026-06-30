@@ -25,8 +25,14 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - backend 新增 `GET /api/knowledge/documents/{id}/versions/{versionId}/chunks`，可查看指定版本实际入库的 chunk 内容和索引状态。
   - backend 新增 `GET /api/knowledge/documents/{id}/versions/diff?baseVersionId=...&targetVersionId=...`，按版本切片对齐后返回 `ADDED / REMOVED / CHANGED / UNCHANGED` 汇总和差异预览。
   - 前端知识库页面的“详情 / 版本”面板已展示文档基础信息、版本列表、版本 chunk 内容和版本差异摘要。
+  - backend 新增 `POST /api/knowledge/documents/{id}/versions/{versionId}/retry-index`，管理员可对 `INDEX_FAILED` 版本重试索引。
+  - 前端版本列表已在索引失败版本上展示“重试索引”按钮，重试成功后刷新文档详情、版本历史和审计日志。
+  - backend 新增 `GET /api/knowledge/documents/deleted`、`POST /api/knowledge/documents/{id}/purge` 和 `POST /api/knowledge/documents/{id}/versions/{versionId}/purge`。
+  - 前端已新增已删除文档区域，支持管理员手动物理清理已软删除主文档；版本列表中 `DELETED` 版本也支持物理清理。
+  - 物理清理会删除 MySQL 主文档/版本记录、`knowledge_chunks`、Qdrant points 和 MinIO 原文件，当前第一版只做手动点击，定时任务后续再升级。
 - 当前判断：
-  - 文档管理链路已具备基础治理、版本可视化和版本影响分析能力；后续再补索引失败重试、物理清理和 metadata filter 即可继续增强运维性。
+  - 文档管理链路已具备基础治理、版本可视化、版本影响分析、索引失败恢复和手动物理清理能力；下一阶段转向知识库文档格式增强，再逐步进入聊天附件和多模态 Agent。
+
 ## 2026-06-27 主要变更
 
 - 知识库文档管理版本治理闭环已完成并通过前端联调：
@@ -47,7 +53,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
   - 主文档停用、启用、软删除均可正常使用，RAG 检索隔离符合预期。
 - 当前判断：
   - 文档管理链路已从“单文档覆盖式索引”升级为“主文档 + 多版本 + active version + 文档状态治理”的企业知识库管理雏形。
-  - 旧版本数据、chunk、Qdrant 向量和 MinIO 原文件默认保留，为后续重试索引和物理清理策略打基础。
+  - 旧版本数据、chunk、Qdrant 向量和 MinIO 原文件默认保留；当前已补充手动物理清理入口，定时清理后续再升级。
   - RAG 默认检索已经具备文档状态和版本状态隔离能力，后续可继续扩展分类、权限、租户等 metadata filter。
 
 ## 2026-06-14 主要变更
@@ -522,26 +528,28 @@ npm run build
 
 ## 下一步建议继续做
 
-下一步建议从知识库管理的“可运维性”和 RAG 检索治理继续推进。
+下一步建议从“知识库支持更多文档格式”开始，再逐步进入真正的多模态 Agent。
 
 当前完成情况：
 
 1. 文档版本治理已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
-2. 前端已支持文档详情、版本历史、版本 chunk 查看、版本差异对比、历史版本回滚、非激活版本软删除，以及主文档停用、启用和软删除。
+2. 前端已支持文档详情、版本历史、版本 chunk 查看、版本差异对比、索引失败重试、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除，以及手动物理清理。
 3. Qdrant payload 已带文档和版本治理字段，ai-service 检索只召回当前激活、文档状态为 `ACTIVE`、版本状态为 `INDEXED` 的片段。
 4. RAG 第一轮增强仍保持完成状态：标题/段落感知 chunk、dense/sparse 索引、Qdrant native hybrid、model rerank 和评估链路均已跑通。
 5. Agent 异步 run、SSE 流式输出、历史会话、工具调用、联网搜索、人工确认写操作和工单状态更新工具均已完成真实联调。
 
 建议后续顺序：
 
-1. 上传失败与重试：前端展示 `INDEX_FAILED` 和 `index_error`，后端提供版本级重试索引入口。
-2. 文档物理清理策略：为已软删除版本或文档设计 Qdrant point、MinIO object 和 MySQL 历史记录的保留周期与后台清理任务。
-3. RAG metadata filter：把分类、文档状态、版本状态、权限、租户或部门等过滤条件纳入正式检索。
-4. RAG 质量评估增强：扩充评估集，区分召回、重排、答案事实性和最终回答采纳反馈。
+1. 新增 `DocumentParser` 抽象，保留 `.txt/.md` 解析，并优先支持 `.pdf` / `.docx` 文本提取。
+2. 解析后的文本继续复用现有 RAG 链路：标题/段落感知 chunk、embedding、Qdrant native hybrid、model rerank 和 Agent 引用展示。
+3. 第二阶段再支持 `.xlsx/.csv` 表格文档，将 sheet、表头和行数据转换为结构化文本或表格 chunk。
+4. 第三阶段再支持聊天附件，前端发送 `message + attachments[]`，backend 存 MinIO，ai-service 根据类型解析文本或调用 vision 模型。
+5. 第四阶段再形成真正多模态 Agent 能力，例如截图报错分析、架构图理解、文件总结和表格异常分析。
 
 暂缓项：
 
-- Query decomposition、context compression、权限感知检索和线上反馈闭环。
+- 单独 category filter 和权限感知检索先暂缓，等业务分类和权限模型更稳定后再推进。
+- Query decomposition、context compression、RAG 质量评估增强和线上反馈闭环。
 - SSE token 刷新、`Last-Event-ID` 断线补发、生产网关配置和 heartbeat 策略。
 - 全局 Agent 并发上限、单用户并发上限、队列和拒绝策略。
 - 长耗时文档解析、embedding、Qdrant 批量索引等任务的独立异步化。
@@ -552,7 +560,7 @@ npm run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md、docs/api-contract.md 和 docs/roadmap.md，然后继续上传失败重试、物理清理策略或 RAG metadata filter。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md、docs/api-contract.md 和 docs/roadmap.md，然后继续知识库 PDF / DOCX 文档格式增强。
 ```
 
 如果继续人工确认主线，可以说：

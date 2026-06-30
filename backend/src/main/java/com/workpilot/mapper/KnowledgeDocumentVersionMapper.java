@@ -1,6 +1,7 @@
 package com.workpilot.mapper;
 
 import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -129,4 +130,11 @@ public interface KnowledgeDocumentVersionMapper {
             WHERE document_id = #{documentId}
             """)
     int markDocumentVersionsDeleted(@Param("documentId") Long documentId);
+    /** 物理删除指定知识文档版本记录。 */
+    @Delete("DELETE FROM knowledge_document_versions WHERE id = #{id}")
+    int deleteById(@Param("id") Long id);
+
+    /** 物理删除指定知识文档下的全部版本记录。 */
+    @Delete("DELETE FROM knowledge_document_versions WHERE document_id = #{documentId}")
+    int deleteByDocumentId(@Param("documentId") Long documentId);
 }

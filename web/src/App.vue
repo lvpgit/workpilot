@@ -17,12 +17,16 @@ import {
   listAgentConversationRuns,
   listAgentConversations,
   listDocuments,
+  listDeletedDocuments,
   listDocumentVersions,
   listVersionChunks,
   listTickets,
   login,
+  purgeDocument,
+  purgeDocumentVersion,
   clearCurrentSession,
   resumeAgentRun,
+  retryDocumentVersionIndex,
   setCurrentSession,
   submitAgentRun,
   uploadDocument,
@@ -66,6 +70,7 @@ const createdAgentTicketId = ref<number | null>(null)
 const createdHistoryTicketIds = ref<Record<number, number>>({})
 const tickets = ref<Ticket[]>([])
 const documents = ref<KnowledgeDocument[]>([])
+const deletedDocuments = ref<KnowledgeDocument[]>([])
 const auditLogs = ref<AuditLog[]>([])
 const ticketForm = ref({
   title: '',
@@ -289,14 +294,16 @@ function normalizeErrorMessage(err: unknown) {
 }
 
 async function loadInitialData() {
-  const [ticketData, documentData, auditData, conversationData] = await Promise.allSettled([
+  const [ticketData, documentData, deletedDocumentData, auditData, conversationData] = await Promise.allSettled([
     listTickets(),
     listDocuments(),
+    listDeletedDocuments(),
     listAuditLogs(),
     ensureActiveConversation()
   ])
   if (ticketData.status === 'fulfilled') tickets.value = ticketData.value
   if (documentData.status === 'fulfilled') documents.value = documentData.value
+  if (deletedDocumentData.status === 'fulfilled') deletedDocuments.value = deletedDocumentData.value
   if (auditData.status === 'fulfilled') auditLogs.value = auditData.value
   if (conversationData.status === 'rejected' && canRunAgent()) {
     throw conversationData.reason
@@ -321,6 +328,7 @@ function logout() {
   currentUser.value = null
   tickets.value = []
   documents.value = []
+  deletedDocuments.value = []
   auditLogs.value = []
   activeView.value = 'workspace'
 }
@@ -772,7 +780,7 @@ function submitDocument() {
       throw new Error('请选择要上传的 .txt 或 .md 文档')
     }
     await uploadDocument(documentForm.value.title.trim(), documentForm.value.category.trim(), documentForm.value.file)
-    documents.value = await listDocuments()
+    await refreshKnowledgeDocuments()
     auditLogs.value = await listAuditLogs()
     documentForm.value = {
       title: '',
@@ -828,9 +836,11 @@ function submitDocumentVersion() {
   })
 }
 
-/** 刷新知识文档列表，并同步版本面板中正在查看的文档快照。 */
+/** 刷新知识文档列表和已删除文档列表，并同步版本面板中正在查看的文档快照。 */
 async function refreshKnowledgeDocuments() {
-  documents.value = await listDocuments()
+  const [activeDocuments, removedDocuments] = await Promise.all([listDocuments(), listDeletedDocuments()])
+  documents.value = activeDocuments
+  deletedDocuments.value = removedDocuments
   if (selectedVersionPanelDocument.value) {
     const refreshed = documents.value.find((document) => document.id === selectedVersionPanelDocument.value?.id)
     selectedVersionPanelDocument.value = refreshed ?? selectedVersionPanelDocument.value
@@ -948,6 +958,36 @@ function diffChangeLabel(changeType: KnowledgeVersionDiffType) {
 function diffChangeClass(changeType: KnowledgeVersionDiffType) {
   return changeType.toLowerCase()
 }
+
+
+/** 物理清理已软删除的知识文档版本。 */
+function purgeKnowledgeVersion(version: KnowledgeDocumentVersion) {
+  if (!canPurgeDocumentVersion(version) || !selectedVersionPanelDocument.value) return
+  const document = selectedVersionPanelDocument.value
+  if (!window.confirm(`确认物理清理 v${version.versionNo}？该操作会删除版本记录、切片、向量和原文件，且不可恢复。`)) return
+
+  safeRun(async () => {
+    await purgeDocumentVersion(document.id, version.id)
+    await refreshKnowledgeDocuments()
+    await refreshDocumentVersions()
+    clearVersionInspection()
+    clearVersionDiff()
+    auditLogs.value = await listAuditLogs()
+  })
+}
+/** 重试索引失败的知识文档版本。 */
+function retryKnowledgeVersionIndex(version: KnowledgeDocumentVersion) {
+  if (!canRetryDocumentVersionIndex(version) || !selectedVersionPanelDocument.value) return
+  const document = selectedVersionPanelDocument.value
+  if (!window.confirm(`确认重试索引 v${version.versionNo}？成功后该版本会成为当前激活版本。`)) return
+
+  safeRun(async () => {
+    await retryDocumentVersionIndex(document.id, version.id)
+    await refreshKnowledgeDocuments()
+    await refreshDocumentDetail()
+    auditLogs.value = await listAuditLogs()
+  })
+}
 /** 将一个历史版本重新设为当前激活版本。 */
 function activateKnowledgeVersion(version: KnowledgeDocumentVersion) {
   if (!canCreateDocument() || !selectedVersionPanelDocument.value) return
@@ -1020,6 +1060,18 @@ function activateKnowledgeDocument(document: KnowledgeDocument) {
   })
 }
 
+
+/** 物理清理已软删除的知识文档。 */
+function purgeKnowledgeDocument(document: KnowledgeDocument) {
+  if (!canCreateDocument()) return
+  if (!window.confirm(`确认物理清理「${document.title}」？该操作会删除主文档、全部版本、切片、向量和原文件，且不可恢复。`)) return
+
+  safeRun(async () => {
+    await purgeDocument(document.id)
+    await refreshKnowledgeDocuments()
+    auditLogs.value = await listAuditLogs()
+  })
+}
 /** 软删除知识文档，并让其全部历史版本不再可用。 */
 function deleteKnowledgeDocument(document: KnowledgeDocument) {
   if (!canCreateDocument()) return
@@ -1054,6 +1106,21 @@ function documentStatusLabel(status: string) {
 /** 判断版本是否是当前文档的激活版本。 */
 function isActiveDocumentVersion(version: KnowledgeDocumentVersion) {
   return selectedVersionPanelDocument.value?.activeVersionId === version.id
+}
+
+
+
+/** 判断版本是否允许物理清理。 */
+function canPurgeDocumentVersion(version: KnowledgeDocumentVersion) {
+  return canCreateDocument()
+    && !isActiveDocumentVersion(version)
+    && version.status === 'DELETED'
+}
+/** 判断版本是否允许重试索引。 */
+function canRetryDocumentVersionIndex(version: KnowledgeDocumentVersion) {
+  return canCreateDocument()
+    && selectedVersionPanelDocument.value?.status !== 'INACTIVE'
+    && version.status === 'INDEX_FAILED'
 }
 
 /** 判断版本是否可以被手动激活。 */
@@ -1749,6 +1816,15 @@ onUnmounted(() => {
                           查看片段
                         </button>
                         <button
+                          v-if="canRetryDocumentVersionIndex(version)"
+                          class="text-button"
+                          :disabled="loading"
+                          type="button"
+                          @click="retryKnowledgeVersionIndex(version)"
+                        >
+                          重试索引
+                        </button>
+                        <button
                           v-if="canActivateDocumentVersion(version)"
                           class="text-button"
                           :disabled="loading"
@@ -1758,6 +1834,14 @@ onUnmounted(() => {
                           设为当前版本
                         </button>
                         <button
+                          v-if="canPurgeDocumentVersion(version)"
+                          class="text-button danger"
+                          :disabled="loading"
+                          type="button"
+                          @click="purgeKnowledgeVersion(version)"
+                        >
+                          物理清理
+                        </button>                        <button
                           v-if="canDeleteDocumentVersion(version)"
                           class="text-button danger"
                           :disabled="loading"
@@ -1936,6 +2020,50 @@ onUnmounted(() => {
               </tr>
             </tbody>
           </table>
+          <section v-if="deletedDocuments.length > 0" class="deleted-documents-panel">
+            <div class="version-list-header">
+              <div>
+                <strong>已删除文档</strong>
+                <span>软删除后的文档不会参与检索，可在这里执行不可恢复的物理清理。</span>
+              </div>
+            </div>
+            <div class="version-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>标题</th>
+                    <th>分类</th>
+                    <th>文件</th>
+                    <th>大小</th>
+                    <th>删除时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="doc in deletedDocuments" :key="`deleted-${doc.id}`">
+                    <td>{{ doc.id }}</td>
+                    <td>{{ doc.title }}</td>
+                    <td>{{ doc.category }}</td>
+                    <td>{{ doc.fileName || '-' }}</td>
+                    <td>{{ formatFileSize(doc.fileSize) }}</td>
+                    <td>{{ doc.deletedAt ? formatDateTime(doc.deletedAt) : '-' }}</td>
+                    <td>
+                      <button
+                        v-if="canCreateDocument()"
+                        class="text-button danger"
+                        :disabled="loading"
+                        type="button"
+                        @click="purgeKnowledgeDocument(doc)"
+                      >
+                        物理清理
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
         </section>
       </section>
 

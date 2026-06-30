@@ -43,6 +43,20 @@ public interface VectorStoreService {
      */
     void deleteDocument(Long documentId);
 
+
+    /**
+     * 从向量库物理删除指定文档的全部 point。
+     *
+     * @param documentId 知识文档 ID
+     */
+    void purgeDocument(Long documentId);
+
+    /**
+     * 从向量库物理删除指定文档版本的全部 point。
+     *
+     * @param documentVersionId 知识文档版本 ID
+     */
+    void purgeDocumentVersion(Long documentVersionId);
     /**
      * 执行知识片段向量检索，当前仅返回激活版本结果。
      *

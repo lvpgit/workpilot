@@ -38,6 +38,13 @@ public class KnowledgeDocumentController {
         return ApiResponse.ok(service.findAll());
     }
 
+
+    /** 查询已软删除的知识文档，供管理员执行物理清理。 */
+    @GetMapping("/deleted")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<List<KnowledgeDocument>> listDeletedDocuments() {
+        return ApiResponse.ok(service.findDeletedDocuments());
+    }
     /** 查询知识文档详情和版本历史。 */
     @GetMapping("/{id}/detail")
     @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
@@ -85,6 +92,14 @@ public class KnowledgeDocumentController {
         return ApiResponse.ok(Map.of("deleted", true));
     }
 
+
+    /** 物理清理已软删除的知识文档。 */
+    @PostMapping("/{id}/purge")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Boolean>> purgeDocument(@PathVariable Long id) {
+        service.purgeDocument(id);
+        return ApiResponse.ok(Map.of("purged", true));
+    }
     /** 查询指定知识文档的版本历史。 */
     @GetMapping("/{id}/versions")
     @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
@@ -120,6 +135,29 @@ public class KnowledgeDocumentController {
             @RequestParam MultipartFile file
     ) {
         return ApiResponse.ok(Map.of("versionId", service.uploadVersion(id, file)));
+    }
+
+
+
+    /** 物理清理已软删除的知识文档版本。 */
+    @PostMapping("/{id}/versions/{versionId}/purge")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Boolean>> purgeVersion(
+            @PathVariable Long id,
+            @PathVariable Long versionId
+    ) {
+        service.purgeVersion(id, versionId);
+        return ApiResponse.ok(Map.of("purged", true));
+    }
+    /** 重试索引指定知识文档版本。 */
+    @PostMapping("/{id}/versions/{versionId}/retry-index")
+    @RequireRole({"ADMIN"})
+    public ApiResponse<Map<String, Boolean>> retryVersionIndex(
+            @PathVariable Long id,
+            @PathVariable Long versionId
+    ) {
+        service.retryVersionIndex(id, versionId);
+        return ApiResponse.ok(Map.of("retried", true));
     }
 
     /** 将指定历史版本重新激活为当前版本。 */

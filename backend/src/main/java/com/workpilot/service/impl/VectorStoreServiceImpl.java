@@ -200,6 +200,42 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         }
     }
 
+
+    /**
+     * 从 Qdrant 物理删除指定文档的全部 point。
+     *
+     * @param documentId 知识文档 ID
+     */
+    @Override
+    public void purgeDocument(Long documentId) {
+        if (documentId == null) {
+            throw new IllegalArgumentException("知识文档 ID 不能为空");
+        }
+        try {
+            ensureCollection();
+            deletePoints(Map.of("must", List.of(matchCondition("documentId", documentId))));
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("物理删除 Qdrant 知识文档失败", e);
+        }
+    }
+
+    /**
+     * 从 Qdrant 物理删除指定文档版本的全部 point。
+     *
+     * @param documentVersionId 知识文档版本 ID
+     */
+    @Override
+    public void purgeDocumentVersion(Long documentVersionId) {
+        if (documentVersionId == null) {
+            throw new IllegalArgumentException("知识文档版本 ID 不能为空");
+        }
+        try {
+            ensureCollection();
+            deletePoints(Map.of("must", List.of(matchCondition("documentVersionId", documentVersionId))));
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("物理删除 Qdrant 知识文档版本失败", e);
+        }
+    }
     private void ensureCollection() {
         if (collectionReady.get()) {
             return;
@@ -409,6 +445,19 @@ public class VectorStoreServiceImpl implements VectorStoreService {
                 .toBodilessEntity();
     }
 
+
+    /**
+     * 按过滤条件从 Qdrant 删除 point。
+     *
+     * @param filter Qdrant filter
+     */
+    private void deletePoints(Map<String, Object> filter) {
+        qdrantRestClient.post()
+                .uri("/collections/{collection}/points/delete?wait=true", collectionName)
+                .body(Map.of("filter", filter))
+                .retrieve()
+                .toBodilessEntity();
+    }
     /**
      * 向 payload 写入非空字符串字段。
      *

@@ -96,6 +96,9 @@ export interface KnowledgeDocument {
   objectKey?: string
   fileName?: string
   fileSize?: number
+  createdAt?: string | null
+  updatedAt?: string | null
+  deletedAt?: string | null
 }
 
 export interface KnowledgeDocumentVersion {
@@ -353,6 +356,25 @@ export function uploadDocumentVersion(documentId: number, file: File): Promise<{
   })
 }
 
+
+/** 查询已软删除的知识文档。 */
+export function listDeletedDocuments(): Promise<KnowledgeDocument[]> {
+  return request('/knowledge/documents/deleted')
+}
+
+/** 物理清理已软删除的知识文档。 */
+export function purgeDocument(documentId: number): Promise<{ purged: boolean }> {
+  return request(`/knowledge/documents/${documentId}/purge`, {
+    method: 'POST'
+  })
+}
+
+/** 物理清理已软删除的知识文档版本。 */
+export function purgeDocumentVersion(documentId: number, versionId: number): Promise<{ purged: boolean }> {
+  return request(`/knowledge/documents/${documentId}/versions/${versionId}/purge`, {
+    method: 'POST'
+  })
+}
 /** 停用知识文档，使其不再参与知识库检索。 */
 export function deactivateDocument(documentId: number): Promise<{ deactivated: boolean }> {
   return request(`/knowledge/documents/${documentId}/deactivate`, {
@@ -398,6 +420,13 @@ export function listDocumentVersions(documentId: number): Promise<KnowledgeDocum
   return request(`/knowledge/documents/${documentId}/versions`)
 }
 
+
+/** 重试索引指定知识文档版本。 */
+export function retryDocumentVersionIndex(documentId: number, versionId: number): Promise<{ retried: boolean }> {
+  return request(`/knowledge/documents/${documentId}/versions/${versionId}/retry-index`, {
+    method: 'POST'
+  })
+}
 /** 将指定历史版本切换为当前激活版本。 */
 export function activateDocumentVersion(documentId: number, versionId: number): Promise<{ activated: boolean }> {
   return request(`/knowledge/documents/${documentId}/versions/${versionId}/activate`, {

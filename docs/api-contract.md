@@ -750,6 +750,29 @@ Qdrant 新版本 isActiveVersion=true，旧版本 isActiveVersion=false
   ]
 }
 ```
+
+`POST /api/knowledge/documents/{id}/versions/{versionId}/retry-index`
+
+重试索引指定知识文档版本。仅管理员可调用；目标版本必须属于当前文档，且版本状态必须为 `INDEX_FAILED`。停用文档不能直接重试索引，避免重试动作意外重新激活停用文档。
+
+处理结果：
+
+```text
+目标版本 -> INDEXING
+重新索引 PENDING chunk 或补齐失败前未完成的 chunk
+成功后目标版本 -> INDEXED
+knowledge_documents.active_version_id -> versionId
+同文档其他非删除版本 -> ARCHIVED
+Qdrant 目标 versionId 点 isActiveVersion=true
+```
+
+返回：
+
+```json
+{
+  "retried": true
+}
+```
 `POST /api/knowledge/documents/{id}/versions/{versionId}/activate`
 
 将指定历史版本重新激活为当前版本。目标版本必须属于当前文档，且状态为 `INDEXED` 或 `ARCHIVED`。已删除版本不能激活；停用文档需要先启用后再切换版本。
@@ -775,7 +798,7 @@ Qdrant 目标 versionId 点 isActiveVersion=true，documentStatus=ACTIVE，versi
 
 `DELETE /api/knowledge/documents/{id}/versions/{versionId}`
 
-软删除指定知识文档版本。当前激活版本不能直接删除；非激活版本会标记为 `DELETED`，保留 MySQL 记录、chunk、Qdrant point 和 MinIO 文件，后续可由物理清理任务处理。
+软删除指定知识文档版本。当前激活版本不能直接删除；非激活版本会标记为 `DELETED`，保留 MySQL 记录、chunk、Qdrant point 和 MinIO 文件。管理员可后续通过版本物理清理接口手动清理。
 
 返回：
 
@@ -785,6 +808,34 @@ Qdrant 目标 versionId 点 isActiveVersion=true，documentStatus=ACTIVE，versi
 }
 ```
 
+
+`GET /api/knowledge/documents/deleted`
+
+查询已软删除的知识文档，供管理员在前端“已删除文档”区域执行手动物理清理。
+
+`POST /api/knowledge/documents/{id}/purge`
+
+物理清理已软删除的知识文档。仅管理员可调用。该操作会删除主文档记录、全部版本记录、`knowledge_chunks`、Qdrant points 和 MinIO 原文件，不可恢复。
+
+返回：
+
+```json
+{
+  "purged": true
+}
+```
+
+`POST /api/knowledge/documents/{id}/versions/{versionId}/purge`
+
+物理清理已软删除的知识文档版本。仅管理员可调用。目标版本必须为 `DELETED`，且不能是当前激活版本。该操作会删除版本记录、该版本 chunk、Qdrant points 和 MinIO 原文件，不可恢复。
+
+返回：
+
+```json
+{
+  "purged": true
+}
+```
 `POST /api/knowledge/documents/{id}/deactivate`
 
 停用主文档。停用后主文档状态为 `INACTIVE`，Qdrant 中该文档全部 point 会标记为 `isActiveVersion=false`、`documentStatus=INACTIVE`，默认 RAG 不再召回该文档。停用不会改变历史版本状态。
@@ -865,6 +916,7 @@ Agent 对话
 知识文档分片
 知识文档版本上传
 知识文档版本激活
+知识文档版本重试索引
 知识文档版本删除
 知识文档停用
 知识文档启用
