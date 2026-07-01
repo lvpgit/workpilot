@@ -1,14 +1,16 @@
 package com.workpilot.module.knowledge;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
+import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
 import com.workpilot.service.impl.KnowledgeChunkService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
@@ -27,8 +29,12 @@ class KnowledgeChunkServiceTest {
     @Mock
     private KnowledgeDocumentMapper knowledgeDocumentMapper;
 
-    @InjectMocks
     private KnowledgeChunkService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new KnowledgeChunkService(knowledgeChunkMapper, knowledgeDocumentMapper, new ObjectMapper());
+    }
 
     @Test
     void chunkSplitsDocumentAndUpdatesStatus() {
@@ -128,6 +134,41 @@ class KnowledgeChunkServiceTest {
         assertThat(chunks.get(1).getContent()).isEqualTo("引导用户重置密码。");
     }
 
+
+    @Test
+    void chunkVersionUsesParsedBlocksAsSourceMetadata() {
+        KnowledgeDocument document = KnowledgeDocument.builder()
+                .id(15L)
+                .contentText("fallback")
+                .build();
+        KnowledgeDocumentVersion version = KnowledgeDocumentVersion.builder()
+                .id(99L)
+                .documentId(15L)
+                .contentText("fallback")
+                .parsedBlocksJson("""
+                        [
+                          {"type":"HEADING","text":"权限申请","headingLevel":1,"headingPath":"权限申请","metadata":{}},
+                          {"type":"PAGE","text":"员工需要提交权限申请。","pageNumber":3,"metadata":{}}
+                        ]
+                        """)
+                .build();
+
+        int count = service.chunk(document, version);
+
+        assertThat(count).isEqualTo(1);
+        ArgumentCaptor<KnowledgeChunk> captor = ArgumentCaptor.forClass(KnowledgeChunk.class);
+        verify(knowledgeChunkMapper).insert(captor.capture());
+        KnowledgeChunk chunk = captor.getValue();
+        assertThat(chunk.getDocumentVersionId()).isEqualTo(99L);
+        assertThat(chunk.getChunkType()).isEqualTo("PAGE");
+        assertThat(chunk.getSectionTitle()).isEqualTo("权限申请");
+        assertThat(chunk.getHeadingPath()).isEqualTo("权限申请");
+        assertThat(chunk.getSourceBlockType()).isEqualTo("PAGE");
+        assertThat(chunk.getSourceMetadataJson()).contains("\"pageNumber\":\"3\"");
+        assertThat(chunk.getContent()).isEqualTo("员工需要提交权限申请。");
+        verify(knowledgeChunkMapper).deleteByDocumentVersionId(99L);
+        verify(knowledgeDocumentMapper).updateStatus(15L, "CHUNKED");
+    }
     @Test
     void chunkRejectsEmptyContent() {
         KnowledgeDocument document = KnowledgeDocument.builder()

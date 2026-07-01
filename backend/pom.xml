@@ -60,6 +60,16 @@
             <version>8.5.17</version>
         </dependency>
         <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>2.0.31</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.3.0</version>
+        </dependency>
+        <dependency>
             <groupId>io.qdrant</groupId>
             <artifactId>client</artifactId>
             <version>${qdrant.version}</version>

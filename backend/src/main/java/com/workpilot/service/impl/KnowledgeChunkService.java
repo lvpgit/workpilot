@@ -1,18 +1,25 @@
 package com.workpilot.service.impl;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.mapper.KnowledgeChunkMapper;
 import com.workpilot.mapper.KnowledgeDocumentMapper;
 import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
+import com.workpilot.service.parser.ParsedDocumentBlock;
+import com.workpilot.service.parser.ParsedDocumentBlockType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,10 +36,12 @@ public class KnowledgeChunkService {
 
     private final KnowledgeChunkMapper knowledgeChunkMapper;
     private final KnowledgeDocumentMapper knowledgeDocumentMapper;
+    private final ObjectMapper objectMapper;
 
-    public KnowledgeChunkService(KnowledgeChunkMapper knowledgeChunkMapper, KnowledgeDocumentMapper knowledgeDocumentMapper) {
+    public KnowledgeChunkService(KnowledgeChunkMapper knowledgeChunkMapper, KnowledgeDocumentMapper knowledgeDocumentMapper, ObjectMapper objectMapper) {
         this.knowledgeChunkMapper = knowledgeChunkMapper;
         this.knowledgeDocumentMapper = knowledgeDocumentMapper;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -71,7 +80,10 @@ public class KnowledgeChunkService {
             throw new ResponseStatusException(BAD_REQUEST, "知识文档版本不属于当前文档");
         }
 
-        List<ChunkDraft> chunks = splitText(version.getContentText());
+        List<ChunkDraft> chunks = splitParsedBlocks(version.getParsedBlocksJson());
+        if (chunks.isEmpty()) {
+            chunks = splitText(version.getContentText());
+        }
         knowledgeChunkMapper.deleteByDocumentVersionId(version.getId());
         insertChunks(document.getId(), version.getId(), chunks);
         knowledgeDocumentMapper.updateStatus(document.getId(), "CHUNKED");
@@ -113,6 +125,8 @@ public class KnowledgeChunkService {
                     .chunkType(draft.chunkType())
                     .sectionTitle(draft.sectionTitle())
                     .headingPath(draft.headingPath())
+                    .sourceBlockType(draft.sourceBlockType())
+                    .sourceMetadataJson(draft.sourceMetadataJson())
                     .content(draft.content())
                     .charCount(draft.content().length())
                     .startOffset(draft.startOffset())
@@ -121,6 +135,230 @@ public class KnowledgeChunkService {
                     .nextChunkIndex(i == chunks.size() - 1 ? null : i + 1)
                     .embeddingStatus("PENDING")
                     .build());
+        }
+    }
+
+    /**
+     * 从版本记录中反序列化结构化解析块，并按块语义生成知识片段草稿。
+     *
+     * @param parsedBlocksJson 版本表中保存的结构化解析块 JSON
+     * @return 知识片段草稿列表；没有可用 block 时返回空列表
+     */
+    private List<ChunkDraft> splitParsedBlocks(String parsedBlocksJson) {
+        List<ParsedDocumentBlock> blocks = parseParsedBlocks(parsedBlocksJson);
+        if (blocks.isEmpty()) {
+            return List.of();
+        }
+
+        List<ChunkDraft> chunks = new ArrayList<>();
+        ChunkAccumulator accumulator = new ChunkAccumulator();
+        SectionContext sectionContext = SectionContext.empty();
+
+        for (ParsedDocumentBlock block : blocks) {
+            if (block.type() == ParsedDocumentBlockType.HEADING) {
+                flushAccumulator(chunks, accumulator);
+                sectionContext = sectionContextFromHeading(block);
+                continue;
+            }
+            if (block.type() == ParsedDocumentBlockType.TABLE_CELL) {
+                continue;
+            }
+            if (block.type() == ParsedDocumentBlockType.TABLE) {
+                flushAccumulator(chunks, accumulator);
+                chunks.addAll(splitBlockContent(block.text(), sectionContextFromBlock(block, sectionContext), "TABLE", block.type().name(), sourceMetadataJson(block)));
+                continue;
+            }
+            if (block.text() == null || block.text().isBlank()) {
+                continue;
+            }
+
+            SectionContext effectiveContext = sectionContextFromBlock(block, sectionContext);
+            String chunkType = chunkTypeForBlock(block, effectiveContext);
+            List<ChunkDraft> blockChunks = splitBlockContent(
+                    block.text(),
+                    effectiveContext,
+                    chunkType,
+                    block.type().name(),
+                    sourceMetadataJson(block)
+            );
+            for (ChunkDraft blockChunk : blockChunks) {
+                if (accumulator.canAppend(blockChunk)) {
+                    accumulator.append(blockChunk);
+                } else {
+                    flushAccumulator(chunks, accumulator);
+                    accumulator.append(blockChunk);
+                }
+            }
+        }
+
+        flushAccumulator(chunks, accumulator);
+        return chunks;
+    }
+
+    /**
+     * 将版本表中的结构化解析块 JSON 转为 Java 对象。
+     *
+     * @param parsedBlocksJson 结构化解析块 JSON
+     * @return 解析块列表
+     */
+    private List<ParsedDocumentBlock> parseParsedBlocks(String parsedBlocksJson) {
+        if (parsedBlocksJson == null || parsedBlocksJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(parsedBlocksJson, new TypeReference<List<ParsedDocumentBlock>>() {
+            });
+        } catch (JsonProcessingException e) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档结构化解析结果读取失败", e);
+        }
+    }
+
+    /**
+     * 根据 heading block 生成后续正文继承的章节上下文。
+     *
+     * @param block 标题解析块
+     * @return 章节上下文
+     */
+    private SectionContext sectionContextFromHeading(ParsedDocumentBlock block) {
+        String headingPath = block.headingPath() == null || block.headingPath().isBlank() ? block.text() : block.headingPath();
+        return new SectionContext(block.text(), headingPath);
+    }
+
+    /**
+     * 根据解析块自身携带的标题路径或当前标题上下文生成有效章节上下文。
+     *
+     * @param block 当前解析块
+     * @param fallbackContext 当前扫描上下文
+     * @return 有效章节上下文
+     */
+    private SectionContext sectionContextFromBlock(ParsedDocumentBlock block, SectionContext fallbackContext) {
+        if (block.headingPath() == null || block.headingPath().isBlank()) {
+            return fallbackContext;
+        }
+        String sectionTitle = lastHeading(block.headingPath());
+        return new SectionContext(sectionTitle, block.headingPath());
+    }
+
+    /**
+     * 从标题路径中提取最后一级标题。
+     *
+     * @param headingPath 标题路径
+     * @return 最后一级标题
+     */
+    private String lastHeading(String headingPath) {
+        String[] parts = headingPath.split("\\s*>\\s*");
+        return parts.length == 0 ? headingPath : parts[parts.length - 1];
+    }
+
+    /**
+     * 根据解析块类型确定 chunk_type。
+     *
+     * @param block 当前解析块
+     * @param sectionContext 当前章节上下文
+     * @return chunk 类型
+     */
+    private String chunkTypeForBlock(ParsedDocumentBlock block, SectionContext sectionContext) {
+        return switch (block.type()) {
+            case PAGE -> "PAGE";
+            case TABLE, TABLE_ROW -> "TABLE";
+            case LIST_ITEM -> "LIST";
+            default -> sectionContext.sectionTitle() == null ? "TEXT" : "SECTION";
+        };
+    }
+
+    /**
+     * 将一个解析块正文按 chunk 大小切分为一个或多个草稿。
+     *
+     * @param content 原始块正文
+     * @param sectionContext 当前章节上下文
+     * @param chunkType chunk 类型
+     * @param sourceBlockType 来源解析块类型
+     * @param sourceMetadataJson 来源定位元数据 JSON
+     * @return chunk 草稿列表
+     */
+    private List<ChunkDraft> splitBlockContent(
+            String content,
+            SectionContext sectionContext,
+            String chunkType,
+            String sourceBlockType,
+            String sourceMetadataJson
+    ) {
+        String normalized = content == null ? "" : content.trim();
+        if (normalized.isBlank()) {
+            return List.of();
+        }
+        if (normalized.length() <= CHUNK_SIZE) {
+            return List.of(new ChunkDraft(normalized, null, null, chunkType, sectionContext.sectionTitle(), sectionContext.headingPath(), sourceBlockType, sourceMetadataJson));
+        }
+
+        List<ChunkDraft> chunks = new ArrayList<>();
+        int start = 0;
+        while (start < normalized.length()) {
+            int end = Math.min(start + CHUNK_SIZE, normalized.length());
+            int contentStart = start;
+            while (contentStart < end && Character.isWhitespace(normalized.charAt(contentStart))) {
+                contentStart++;
+            }
+            int contentEnd = end;
+            while (contentEnd > contentStart && Character.isWhitespace(normalized.charAt(contentEnd - 1))) {
+                contentEnd--;
+            }
+            if (contentStart < contentEnd) {
+                chunks.add(new ChunkDraft(
+                        normalized.substring(contentStart, contentEnd),
+                        null,
+                        null,
+                        chunkType,
+                        sectionContext.sectionTitle(),
+                        sectionContext.headingPath(),
+                        sourceBlockType,
+                        sourceMetadataJson
+                ));
+            }
+            if (end == normalized.length()) {
+                break;
+            }
+            start = Math.max(end - CHUNK_OVERLAP, start + 1);
+        }
+        return chunks;
+    }
+
+    /**
+     * 将解析块上的定位信息压缩为 JSON，避免为每种文件格式不断新增数据库列。
+     *
+     * @param block 解析块
+     * @return source_metadata_json；没有定位信息时返回 null
+     */
+    private String sourceMetadataJson(ParsedDocumentBlock block) {
+        Map<String, String> metadata = new LinkedHashMap<>(block.metadata());
+        putMetadata(metadata, "pageNumber", block.pageNumber());
+        putMetadata(metadata, "sheetName", block.sheetName());
+        putMetadata(metadata, "rowIndex", block.rowIndex());
+        putMetadata(metadata, "columnIndex", block.columnIndex());
+        putMetadata(metadata, "headingLevel", block.headingLevel());
+        putMetadata(metadata, "headingPath", block.headingPath());
+        putMetadata(metadata, "objectKey", block.objectKey());
+        putMetadata(metadata, "mimeType", block.mimeType());
+        if (metadata.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(metadata);
+        } catch (JsonProcessingException e) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识片段来源元数据序列化失败", e);
+        }
+    }
+
+    /**
+     * 将非空元数据写入 Map。
+     *
+     * @param metadata 元数据 Map
+     * @param key 元数据键
+     * @param value 元数据值
+     */
+    private void putMetadata(Map<String, String> metadata, String key, Object value) {
+        if (value != null && !value.toString().isBlank()) {
+            metadata.put(key, value.toString());
         }
     }
     /**
@@ -358,7 +596,9 @@ public class KnowledgeChunkService {
                 endOffset,
                 sectionContext.sectionTitle() == null ? "TEXT" : "SECTION",
                 sectionContext.sectionTitle(),
-                sectionContext.headingPath()
+                sectionContext.headingPath(),
+                null,
+                null
         );
     }
 
@@ -413,7 +653,9 @@ public class KnowledgeChunkService {
             Integer endOffset,
             String chunkType,
             String sectionTitle,
-            String headingPath
+            String headingPath,
+            String sourceBlockType,
+            String sourceMetadataJson
     ) {
     }
 
@@ -467,6 +709,8 @@ public class KnowledgeChunkService {
         private String chunkType;
         private String sectionTitle;
         private String headingPath;
+        private String sourceBlockType;
+        private String sourceMetadataJson;
 
         /**
          * 判断一个 chunk 草稿是否可以继续并入当前累积器。
@@ -481,6 +725,8 @@ public class KnowledgeChunkService {
             return sameText(chunkType, chunk.chunkType())
                     && sameText(sectionTitle, chunk.sectionTitle())
                     && sameText(headingPath, chunk.headingPath())
+                    && sameText(sourceBlockType, chunk.sourceBlockType())
+                    && sameText(sourceMetadataJson, chunk.sourceMetadataJson())
                     && content.length() + 2 + chunk.content().length() <= CHUNK_SIZE;
         }
 
@@ -495,6 +741,8 @@ public class KnowledgeChunkService {
                 chunkType = chunk.chunkType();
                 sectionTitle = chunk.sectionTitle();
                 headingPath = chunk.headingPath();
+                sourceBlockType = chunk.sourceBlockType();
+                sourceMetadataJson = chunk.sourceMetadataJson();
             } else {
                 content.append("\n\n");
             }
@@ -511,7 +759,7 @@ public class KnowledgeChunkService {
             if (content.isEmpty()) {
                 return null;
             }
-            return new ChunkDraft(content.toString(), startOffset, endOffset, chunkType, sectionTitle, headingPath);
+            return new ChunkDraft(content.toString(), startOffset, endOffset, chunkType, sectionTitle, headingPath, sourceBlockType, sourceMetadataJson);
         }
 
         /**
@@ -524,6 +772,8 @@ public class KnowledgeChunkService {
             chunkType = null;
             sectionTitle = null;
             headingPath = null;
+            sourceBlockType = null;
+            sourceMetadataJson = null;
         }
 
         /**

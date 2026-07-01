@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS knowledge_document_versions
     file_name    VARCHAR(255),
     file_size    BIGINT,
     content_text LONGTEXT,
+    parsed_blocks_json LONGTEXT,
     index_error  TEXT,
     created_at   TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     indexed_at   TIMESTAMP   NULL,
@@ -55,6 +56,10 @@ CREATE TABLE IF NOT EXISTS knowledge_document_versions
     INDEX idx_knowledge_document_versions_document_id (document_id),
     INDEX idx_knowledge_document_versions_status (status)
 );
+
+ALTER TABLE knowledge_document_versions
+    ADD COLUMN IF NOT EXISTS parsed_blocks_json LONGTEXT AFTER content_text;
+
 CREATE TABLE IF NOT EXISTS tickets
 (
     id          BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -133,6 +138,8 @@ create table if not exists knowledge_chunks
     chunk_type          varchar(32) not null default 'TEXT',
     section_title       varchar(255),
     heading_path        varchar(512),
+    source_block_type   varchar(32),
+    source_metadata_json text,
     content             text        not null,
     char_count          int         not null,
     start_offset        int,
@@ -152,6 +159,8 @@ ALTER TABLE knowledge_chunks
     ADD COLUMN IF NOT EXISTS chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT' AFTER chunk_index,
     ADD COLUMN IF NOT EXISTS section_title VARCHAR(255) AFTER chunk_type,
     ADD COLUMN IF NOT EXISTS heading_path VARCHAR(512) AFTER section_title,
+    ADD COLUMN IF NOT EXISTS source_block_type VARCHAR(32) AFTER heading_path,
+    ADD COLUMN IF NOT EXISTS source_metadata_json TEXT AFTER source_block_type,
     ADD COLUMN IF NOT EXISTS start_offset INT AFTER char_count,
     ADD COLUMN IF NOT EXISTS end_offset INT AFTER start_offset,
     ADD COLUMN IF NOT EXISTS prev_chunk_index INT AFTER end_offset,

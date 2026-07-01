@@ -13,11 +13,13 @@ RAG 是 Retrieval-Augmented Generation 的缩写，即“检索增强生成”�
 后端仍然是文档上传、版本管理和索引写入的系统入口：
 
 ```text
-首次上传 .txt / .md 文件
+首次上传 .txt / .md / .pdf / .docx / .xlsx / .csv 文件
 -> 保存原始文件到 MinIO
 -> 创建 knowledge_documents 主记录
 -> 创建 knowledge_document_versions v1
--> 解析文本并按版本切分 chunk
+-> 解析为 contentText 和 ParsedDocumentBlock
+-> parsed_blocks_json 写入 knowledge_document_versions
+-> 优先按 ParsedDocumentBlock 切分 chunk，回退 contentText
 -> 调用 embedding
 -> 写入 Qdrant
 -> 激活 v1
@@ -25,7 +27,7 @@ RAG 是 Retrieval-Augmented Generation 的缩写，即“检索增强生成”�
 上传新版本
 -> 根据路径中的 documentId 找到原文档
 -> 创建递增 version_no 的新版本
--> 按新版本内容切分和索引
+-> 按新版本结构化 block 优先切分和索引
 -> 激活新版本，归档旧版本
 
 版本与文档状态治理
@@ -68,8 +70,9 @@ web 上传文档
 -> MinIO 保存原文件
 -> MySQL 保存 knowledge_documents 主记录
 -> MySQL 保存 knowledge_document_versions v1
--> 文本解析
--> 文本切分为 knowledge_chunks，写入 document_version_id
+-> 文本解析 + 结构化 block 解析
+-> parsed_blocks_json 写入版本表
+-> block-aware 切分为 knowledge_chunks，写入 document_version_id 和来源定位 metadata
 -> dense/sparse embedding
 -> Qdrant upsert named vectors
 -> version 状态更新为 INDEXED
@@ -84,7 +87,7 @@ web 在文档列表选择某个 document.id
 -> backend /api/knowledge/documents/{id}/versions
 -> MinIO 保存新版本原文件
 -> MySQL 新增 knowledge_document_versions v{n+1}
--> 按新版本内容重新切分 chunk
+-> 按新版本结构化 block 优先重新切分 chunk
 -> dense/sparse embedding
 -> Qdrant upsert 新版本 vectors
 -> 新版本状态更新为 INDEXED
@@ -122,6 +125,8 @@ chunkIndex
 chunkType
 sectionTitle
 headingPath
+sourceBlockType
+sourceMetadataJson
 content
 charCount
 startOffset
@@ -139,7 +144,55 @@ sparse 稀疏向量，用于关键词 / BM25 风格召回
 
 重要约束：旧版本的 MySQL 记录、chunk、Qdrant 向量和 MinIO 文件默认保留，但旧版本不会参与默认问答检索。非当前激活版本可以软删除；主文档停用会让该文档所有向量退出默认检索，重新启用后恢复当前激活版本；主文档软删除会把主记录隐藏，并将全部历史版本和 Qdrant payload 标记为 `DELETED`。
 
-### 3.2 问答检索链路
+### 3.2 结构化 block 与 chunk 切分规则
+
+当前知识库索引不是为每种文件格式单独写一套 chunker，而是先由不同 parser 输出统一的 `ParsedDocumentBlock`，再由 `KnowledgeChunkService` 根据 block 类型、标题上下文和来源 metadata 统一切分。
+
+不同文件当前输出的主要 block：
+
+| 文件类型 | parser | 主要 block | 说明 |
+|---|---|---|---|
+| `.txt/.md` | `TextDocumentParser` | `HEADING`、`PARAGRAPH` | Markdown `#` 标题会变成标题 block，正文按空行聚合为段落 block。 |
+| `.pdf` | `PdfDocumentParser` | `PAGE` | 按页提取文本，每页一个 `PAGE` block，并保留 `pageNumber`。 |
+| `.docx` | `DocxDocumentParser` | `HEADING`、`PARAGRAPH`、`LIST_ITEM`、`TABLE`、`TABLE_ROW`、`TABLE_CELL` | 保留标题、段落、列表和表格结构。 |
+| `.xlsx` | `XlsxDocumentParser` | `HEADING`、`TABLE_ROW`、`TABLE_CELL` | sheet 名称作为标题上下文，每行转为表格行 block。 |
+| `.csv` | `CsvDocumentParser` | `HEADING`、`TABLE_ROW`、`TABLE_CELL` | 文件名作为虚拟 sheet 名称，每行转为表格行 block。 |
+
+block 到 chunk 的核心规则：
+
+| block 类型 | chunk 行为 |
+|---|---|
+| `HEADING` | 不直接生成 chunk，只更新后续内容继承的 `sectionTitle` 和 `headingPath`。 |
+| `PAGE` | 生成 `chunkType=PAGE`，保留页码等来源 metadata；单页过长时按固定窗口切分。 |
+| `PARAGRAPH` | 有标题上下文时生成 `chunkType=SECTION`，否则生成 `chunkType=TEXT`。 |
+| `LIST_ITEM` | 生成 `chunkType=LIST`。 |
+| `TABLE` / `TABLE_ROW` | 生成 `chunkType=TABLE`。当前 `.xlsx/.csv` 主要按行生成表格 chunk。 |
+| `TABLE_CELL` | 不单独生成 chunk，避免单元格过碎；单元格信息保留在 `parsed_blocks_json`。 |
+
+切分和合并参数：
+
+```text
+CHUNK_SIZE = 800
+CHUNK_OVERLAP = 120
+```
+
+- 单个 block 文本不超过 800 字符时，先作为一个候选 chunk。
+- 单个 block 文本超过 800 字符时，按 800 字符窗口切分，相邻窗口重叠 120 字符。
+- 相邻短 block 只有在 `chunkType`、`sectionTitle`、`headingPath`、`sourceBlockType`、`sourceMetadataJson` 都一致，且合并后不超过 800 字符时才会合并。
+- 因为 `sourceMetadataJson` 不同，PDF 不同页、表格不同行通常不会被合并，这样后续引用可以定位到页码、sheet 和行号。
+
+不同文件最终实际切分效果：
+
+| 文件类型 | 实际 chunk 效果 |
+|---|---|
+| `.txt/.md` | 标题下的短段落会聚合为 `SECTION` chunk；没有标题时为 `TEXT` chunk。 |
+| `.pdf` | 通常一页对应一个或多个 `PAGE` chunk，metadata 中包含 `pageNumber`。 |
+| `.docx` | 普通段落多为 `SECTION` chunk，列表为 `LIST` chunk，表格为 `TABLE` chunk。 |
+| `.xlsx/.csv` | sheet 下每一行通常生成一个 `TABLE` chunk，内容形如 `列名: 值 | 列名: 值`，metadata 中包含 `sheetName`、`rowIndex`、`rowNumber` 等定位信息。 |
+
+如果 `parsed_blocks_json` 为空，chunker 会回退到旧的 `contentText` 纯文本切分逻辑：识别 Markdown / 中文编号 / 章节类标题，按空行形成段落，再按同样的 800 字符窗口和 120 字符 overlap 处理超长段落。
+
+### 3.3 问答检索链路
 
 LangGraph 首先执行 `decide_retrieval_node`：
 
@@ -185,7 +238,7 @@ retrieval_error=...
 改写后的 `retrieval_query` 会用于 embedding、Qdrant 和 rerank。关闭 rewrite、没有历史或改写失败时，
 会降级为本轮用户原始问题。
 
-### 3.3 Native hybrid 召回
+### 3.4 Native hybrid 召回
 
 AI 服务通过：
 
@@ -220,7 +273,7 @@ versionStatus = INDEXED
 
 当前实现使用 Qdrant 官方 native hybrid search：索引阶段写入 dense 和 sparse 两类 named vectors，查询阶段同时构造 dense query 与 sparse query，再用 Qdrant 的 RRF fusion 合并候选。这样不再依赖 ai-service 本地手写关键词匹配作为正式链路。
 
-### 3.4 向量阈值过滤
+### 3.5 向量阈值过滤
 
 检索结果会执行：
 
@@ -242,7 +295,7 @@ filtered_results
 RAG_SCORE_THRESHOLD=0.5
 ```
 
-### 3.5 Rerank provider
+### 3.6 Rerank provider
 
 当前通过：
 
@@ -445,24 +498,13 @@ model rerank 的优点：
 
 ## 9. 后续扩展方向
 
-LangGraph 短期记忆已经接入 Redis checkpointer，并已接入 LLM 输入窗口裁剪和较早消息摘要。RAG 第一轮增强已经覆盖切片、metadata、hybrid search 和 model rerank。文档治理当前已完成文档详情、版本历史、版本 chunk 查看、版本差异对比、索引失败重试、回滚、版本软删除、主文档停用/启用/软删除和手动物理清理，默认检索能够保证“只查当前有效知识”。
+当前 RAG 主链路已经完成第一轮增强：结构化解析、block-aware chunk、hybrid search、model rerank、文档版本隔离和多格式文档输入都已跑通。
 
-### 短期
+下一步优先级：
 
-1. 新增知识库文档解析抽象，优先支持 `.pdf` / `.docx` 文本提取。
-2. 保持解析后的文本继续复用现有 chunk、embedding、Qdrant 和引用展示链路。
-3. 记录检索总耗时、embedding 耗时、Qdrant 耗时和 rerank 耗时。
+1. 引用定位展示：把 `source_metadata_json` 显示为 PDF 页码、表格 sheet/行号等可读来源。
+2. citation 透传：保证 ai-service 检索结果和前端引用卡片都能拿到定位 metadata。
+3. 聊天附件：支持本轮对话临时文件解析。
+4. 多模态入口：OCR、图片理解、扫描 PDF 和截图报错分析。
 
-### 中期
-
-1. 增加 `.xlsx/.csv` 表格文档支持，将表格结构转换为可检索文本。
-2. 增加聊天附件能力，支持本轮对话携带文件或图片。
-3. 对多意图和对比型问题引入 query decomposition，分别检索后合并证据。
-4. 对候选片段去重，减少同一文档重复内容。
-5. 增加 context compression，控制传入回答 LLM 的 Token。
-
-### 暂缓
-
-1. 单独 category filter 暂缓。
-2. 权限感知检索暂缓，等业务权限模型更稳定后再推进。
-3. 自动定时物理清理后续再升级，当前保留管理员手动清理。
+暂缓：query decomposition、context compression、权限感知检索、线上反馈闭环和生产化治理。

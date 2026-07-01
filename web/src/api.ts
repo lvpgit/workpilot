@@ -124,6 +124,8 @@ export interface KnowledgeChunk {
   chunkType: string
   sectionTitle?: string | null
   headingPath?: string | null
+  sourceBlockType?: string | null
+  sourceMetadataJson?: string | null
   content: string
   charCount: number
   startOffset?: number | null

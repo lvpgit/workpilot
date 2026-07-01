@@ -95,7 +95,7 @@ npm run build
 
 - 用户登录与角色模型
 - Redis Session 登录态、权限校验和审计日志
-- 知识文档上传、多版本治理、文档详情、版本 chunk 查看、版本差异对比、索引失败重试、版本回滚、文档停用/启用/软删除、手动物理清理、标题/段落感知切分、dense/sparse embedding 和 Qdrant native hybrid 检索
+- 知识文档上传、多版本治理、文档详情、版本 chunk 查看、版本差异对比、索引失败重试、版本回滚、文档停用/启用/软删除、手动物理清理、结构化 block 持久化、block-aware 切分、dense/sparse embedding 和 Qdrant native hybrid 检索
 - LangGraph Agent、工具调用、RAG 路由、query rewrite、Qdrant RRF 混合召回和本地 model rerank
 - 基于 `conversation_id -> thread_id` 的短期多轮记忆、上下文窗口裁剪和较早消息摘要
 - 可配置 Redis checkpointer、7 天 TTL、读取续期和跨服务重启恢复
@@ -107,7 +107,7 @@ npm run build
 - 工单创建与状态流转
 - 前端工作台、知识库文档与版本管理、工单和审计日志页面
 
-当前进度：RAG 第一轮增强闭环已完成，覆盖标题/段落感知切片、chunk 元数据、dense/sparse 索引、Qdrant native hybrid 检索和 `BAAI/bge-reranker-v2-m3` 本地模型重排。知识库文档管理阶段已完成主要闭环：首次上传创建 v1，上传新版本会归档旧版本并激活新版本；前端支持文档详情、版本历史、版本 chunk 查看、版本差异对比、索引失败重试、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除，以及手动物理清理。RAG 默认只召回当前激活且文档状态为 `ACTIVE` 的版本。下一步进入知识库文档格式增强，优先支持 PDF / DOCX，后续再扩展表格文档、聊天附件和真正多模态 Agent。
+当前进度：Agent、工单、会话、SSE 流式输出、人工确认写操作和知识库治理已形成可用闭环。RAG 已完成 hybrid search、本地 reranker、结构化 block-aware chunk 和多格式文档解析，当前支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。下一步优先增强引用定位展示，再进入聊天附件和多模态能力。
 
 ## 关键文档
 

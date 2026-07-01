@@ -19,6 +19,8 @@ public class KnowledgeChunk {
     private String chunkType;
     private String sectionTitle;
     private String headingPath;
+    private String sourceBlockType;
+    private String sourceMetadataJson;
     private String content;
     private Integer charCount;
     private Integer startOffset;

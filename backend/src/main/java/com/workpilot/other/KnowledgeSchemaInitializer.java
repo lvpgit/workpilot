@@ -34,12 +34,15 @@ public class KnowledgeSchemaInitializer implements ApplicationRunner {
         ensureColumn("updated_at", documentMapper::addUpdatedAtColumn);
         ensureColumn("deleted_at", documentMapper::addDeletedAtColumn);
         versionMapper.ensureTable();
+        ensureVersionColumn("parsed_blocks_json", versionMapper::addParsedBlocksJsonColumn);
         chunkMapper.ensureTable();
         ensureChunkColumn("document_version_id", chunkMapper::addDocumentVersionIdColumn);
         ensureChunkIndex("idx_knowledge_chunks_document_version_id", chunkMapper::addDocumentVersionIdIndex);
         ensureChunkColumn("chunk_type", chunkMapper::addChunkTypeColumn);
         ensureChunkColumn("section_title", chunkMapper::addSectionTitleColumn);
         ensureChunkColumn("heading_path", chunkMapper::addHeadingPathColumn);
+        ensureChunkColumn("source_block_type", chunkMapper::addSourceBlockTypeColumn);
+        ensureChunkColumn("source_metadata_json", chunkMapper::addSourceMetadataJsonColumn);
         ensureChunkColumn("start_offset", chunkMapper::addStartOffsetColumn);
         ensureChunkColumn("end_offset", chunkMapper::addEndOffsetColumn);
         ensureChunkColumn("prev_chunk_index", chunkMapper::addPrevChunkIndexColumn);
@@ -55,6 +58,12 @@ public class KnowledgeSchemaInitializer implements ApplicationRunner {
         }
     }
 
+
+    private void ensureVersionColumn(String columnName, Runnable addColumn) {
+        if (versionMapper.countColumn(columnName) == 0) {
+            addColumn.run();
+        }
+    }
     private void ensureChunkColumn(String columnName, Runnable addColumn) {
         if (chunkMapper.countColumn(columnName) == 0) {
             addColumn.run();

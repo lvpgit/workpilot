@@ -33,7 +33,7 @@ Agent 是系统里的 AI 助手。
 - 产品说明
 - 历史问题复盘
 
-知识库当前已支持文档上传、版本管理、版本历史查看、历史版本回滚、版本软删除、主文档停用/启用/软删除、内容解析、标题/段落感知切分、dense/sparse embedding、写入 Qdrant named vectors、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。文档主记录通过 `active_version_id` 指向当前版本，历史版本保留在 `knowledge_document_versions`，旧版本 chunk 与向量保留但不参与默认 RAG 召回；停用或删除的主文档也不会参与默认 RAG 召回。
+知识库当前已支持文档上传、版本管理、版本历史查看、历史版本回滚、版本软删除、主文档停用/启用/软删除、内容解析、结构化 block 持久化、block-aware 切分、dense/sparse embedding、写入 Qdrant named vectors、后端检索服务、检索调试接口，并已把检索到的 chunk 内容传给 AI 服务用于生成回答；前端也会以引用卡片展示知识库来源。文档主记录通过 `active_version_id` 指向当前版本，历史版本保留在 `knowledge_document_versions`，旧版本 chunk 与向量保留但不参与默认 RAG 召回；停用或删除的主文档也不会参与默认 RAG 召回。
 
 ### 工单
 
@@ -156,12 +156,13 @@ web -> backend /api/tickets -> MySQL tickets
 当前支持：
 
 - 创建知识文档元数据
-- 通过真实表单上传 `.txt` / `.md` 文档
+- 通过真实表单上传 `.txt` / `.md` / `.pdf` / `.docx` / `.xlsx` / `.csv` 文档
 - 首次上传会创建 `knowledge_documents` 主记录和 `knowledge_document_versions` 的 v1
 - 前端文档列表展示 `activeVersionId`，管理员可在指定文档行上传新版本
 - 上传新版本时通过路径中的文档 ID 绑定原文档，不通过文件名或标题自动判断
 - 原始文件保存到 MinIO，版本文件名、对象 key、文件大小和解析文本写入 MySQL
-- 按当前版本内容切分文本并写入 `knowledge_chunks.document_version_id`
+- 解析层已输出 `contentText` 和 `ParsedDocumentBlock`，结构化 block 会保存到 `knowledge_document_versions.parsed_blocks_json`
+- chunker 优先消费 `ParsedDocumentBlock` 并写入 `knowledge_chunks.document_version_id`、`source_block_type` 和 `source_metadata_json`；结构化结果为空时回退 `contentText` 切分
 - 上传后自动生成 dense/sparse embedding 并写入 Qdrant
 - 新版本索引成功后，`knowledge_documents.active_version_id` 指向新版本，旧版本标记为 `ARCHIVED`
 - Qdrant payload 写入 `documentVersionId`、`versionNo`、`isActiveVersion`、`documentStatus` 和 `versionStatus`
@@ -183,8 +184,8 @@ infra/mysql/init/001_schema.sql
 
 - `users`：用户
 - `knowledge_documents`：知识库文档主记录，保存当前激活版本 ID 和当前版本快照
-- `knowledge_document_versions`：知识库文档历史版本，保存版本号、文件快照、索引状态和失败原因
-- `knowledge_chunks`：知识库文档切分片段，通过 `document_version_id` 绑定具体版本
+- `knowledge_document_versions`：知识库文档历史版本，保存版本号、文件快照、解析文本、结构化解析块、索引状态和失败原因
+- `knowledge_chunks`：知识库文档切分片段，通过 `document_version_id` 绑定具体版本，并保存来源 block 类型和定位元数据
 - `tickets`：工单
 - `agent_runs`：Agent 运行记录
 - `audit_logs`：操作审计日志
@@ -208,12 +209,12 @@ infra/mysql/init/001_schema.sql
 - Agent 一键创建工单
 - 知识库文档创建与列表
 - 前端工单真实创建表单
-- 前端知识库 `.txt` / `.md` 上传表单
+- 前端知识库 `.txt` / `.md` / `.pdf` / `.docx` / `.xlsx` / `.csv` 上传表单
 - 前端知识库文档列表支持上传新版本，使用后端返回的文档 ID 调用 `POST /api/knowledge/documents/{id}/versions`
 - 前端知识库文档列表支持查看详情、版本历史、版本 chunk、版本差异对比、索引失败重试、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除和手动物理清理
 - MinIO 文档原文件保存
-- 知识库文档基础文本解析，解析结果写入 `content_text`
-- 知识库文本切分，chunk 内容写入 `knowledge_chunks`，并通过 `document_version_id` 绑定具体版本
+- 知识库文档解析，解析文本写入 `content_text`，结构化 block 写入 `parsed_blocks_json`
+- 知识库结构化 block 感知切分，chunk 内容写入 `knowledge_chunks`，并通过 `document_version_id` 绑定具体版本，同时保存 `source_block_type` 和 `source_metadata_json`
 - 上传后自动完成版本创建、切片、索引和激活；当前主文档状态更新为 `ACTIVE`，版本状态为 `INDEXED`，旧版本状态为 `ARCHIVED`
 - Embedding 抽象和 mock 实现
 - 知识库索引编排，`PENDING` chunk 可标记为 `INDEXED`
@@ -323,26 +324,24 @@ infra/mysql/init/001_schema.sql
 
 ## 下一步计划
 
-### 1. 知识库文档管理当前状态
+### 1. 当前状态
 
-- 当前文档版本治理和主文档状态治理已完成：首次上传创建 v1，上传新版本创建递增版本号，索引成功后自动激活新版本并归档旧版本。
-- 前端已支持文档详情、版本历史、版本 chunk 查看、版本差异对比、索引失败重试、历史版本回滚、非激活版本软删除、主文档停用/启用/软删除和手动物理清理。
-- 手动物理清理会删除 MySQL 主文档/版本记录、`knowledge_chunks`、Qdrant points 和 MinIO 原文件；当前第一版只做管理员点击，定时清理任务后续再升级。
-- 当前 RAG 只召回 Qdrant 中 `isActiveVersion=true`、`documentStatus=ACTIVE` 且 `versionStatus=INDEXED` 的片段，旧版本、停用文档和删除文档不会参与默认 RAG 回答。
+- Agent、工单、会话、SSE 流式输出、历史记录和人工确认写操作已形成可用闭环。
+- 知识库文档治理已完成第一版：多版本、active version、状态隔离、详情、差异、回滚、软删除和手动物理清理。
+- RAG 主链路已完成第一轮增强：结构化 chunk、dense/sparse hybrid search、本地 reranker、离线评估。
+- 文档格式增强已完成第一版：`.txt/.md/.pdf/.docx/.xlsx/.csv` 统一解析为 `ParsedDocumentBlock`，再进入同一套 chunk 和索引流程。
 
-### 2. 文档格式增强与多模态入口
+### 2. 下一步
 
-- 下一步先做知识库文档格式增强：新增 `DocumentParser` 抽象，保留 `.txt/.md` 解析，并新增 `.pdf` / `.docx` 文本提取。
-- PDF / DOCX 解析后的纯文本继续复用现有链路：上传文件 -> 解析文本 -> 标题/段落感知 chunk -> embedding -> Qdrant -> Agent 引用展示。
-- 第二阶段再做 `.xlsx/.csv` 表格文档，将 sheet、表头和行数据转为结构化文本或表格 chunk。
-- 第三阶段再做聊天附件：前端消息携带附件，backend 存储附件，ai-service 根据附件类型解析文本或调用 vision 模型。
-- 第四阶段再进入真正多模态 Agent：截图报错分析、架构图理解、文件总结和表格异常分析。
+1. 引用定位展示增强：把 `source_metadata_json` 转成用户可读信息，例如 PDF 第几页、表格 sheet 和行号。
+2. citation 数据透传：确认 ai-service 检索结果、citation 和前端引用卡片都能拿到定位 metadata。
+3. 聊天附件：支持本轮对话上传文件并临时解析，不一定进入长期知识库。
+4. 多模态入口：后续再接 OCR、图片理解、截图报错分析和扫描 PDF。
 
-### 3. 暂缓方向
+### 3. 暂缓
 
-- 单独 category filter 暂缓，收益不如文档格式增强明显。
-- 权限感知检索暂缓，等业务权限模型更稳定后再推进。
-- RAG query decomposition、context compression、质量评估增强可以在多模态/文档格式主线之后继续推进。
+- category filter、权限感知检索、query decomposition、context compression、线上反馈闭环和生产级并发治理先不展开。
+
 ## 本地启动顺序
 
 ### 1. 启动基础设施

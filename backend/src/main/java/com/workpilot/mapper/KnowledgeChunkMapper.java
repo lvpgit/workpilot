@@ -16,6 +16,8 @@ public interface KnowledgeChunkMapper {
               chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT',
               section_title VARCHAR(255),
               heading_path VARCHAR(512),
+              source_block_type VARCHAR(32),
+              source_metadata_json TEXT,
               content TEXT NOT NULL,
               char_count INT NOT NULL,
               start_offset INT,
@@ -70,6 +72,12 @@ public interface KnowledgeChunkMapper {
     @Update("ALTER TABLE knowledge_chunks ADD COLUMN heading_path VARCHAR(512) AFTER section_title")
     void addHeadingPathColumn();
 
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN source_block_type VARCHAR(32) AFTER heading_path")
+    void addSourceBlockTypeColumn();
+
+    @Update("ALTER TABLE knowledge_chunks ADD COLUMN source_metadata_json TEXT AFTER source_block_type")
+    void addSourceMetadataJsonColumn();
+
     @Update("ALTER TABLE knowledge_chunks ADD COLUMN start_offset INT AFTER char_count")
     void addStartOffsetColumn();
 
@@ -90,12 +98,12 @@ public interface KnowledgeChunkMapper {
 
     @Insert("""
             INSERT INTO knowledge_chunks(
-                document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+                document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, source_block_type, source_metadata_json, content, char_count,
                 start_offset, end_offset, prev_chunk_index, next_chunk_index,
                 embedding_status, vector_id, indexed_at
             )
             VALUES(
-                #{documentId}, #{documentVersionId}, #{chunkIndex}, #{chunkType}, #{sectionTitle}, #{headingPath}, #{content}, #{charCount},
+                #{documentId}, #{documentVersionId}, #{chunkIndex}, #{chunkType}, #{sectionTitle}, #{headingPath}, #{sourceBlockType}, #{sourceMetadataJson}, #{content}, #{charCount},
                 #{startOffset}, #{endOffset}, #{prevChunkIndex}, #{nextChunkIndex},
                 #{embeddingStatus}, #{vectorId}, #{indexedAt}
             )
@@ -110,7 +118,7 @@ public interface KnowledgeChunkMapper {
     void deleteByDocumentVersionId(Long documentVersionId);
 
     @Select("""
-            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, source_block_type, source_metadata_json, content, char_count,
                    start_offset, end_offset, prev_chunk_index, next_chunk_index,
                    embedding_status, vector_id, indexed_at, created_at
             FROM knowledge_chunks
@@ -120,7 +128,7 @@ public interface KnowledgeChunkMapper {
     List<KnowledgeChunk> findByDocumentId(Long documentId);
 
     @Select("""
-            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, source_block_type, source_metadata_json, content, char_count,
                    start_offset, end_offset, prev_chunk_index, next_chunk_index,
                    embedding_status, vector_id, indexed_at, created_at
             FROM knowledge_chunks
@@ -130,7 +138,7 @@ public interface KnowledgeChunkMapper {
     List<KnowledgeChunk> findByDocumentVersionId(Long documentVersionId);
 
     @Select("""
-            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, source_block_type, source_metadata_json, content, char_count,
                    start_offset, end_offset, prev_chunk_index, next_chunk_index,
                    embedding_status, vector_id, indexed_at, created_at
             FROM knowledge_chunks
@@ -141,7 +149,7 @@ public interface KnowledgeChunkMapper {
     List<KnowledgeChunk> findPendingByDocumentId(Long documentId);
 
     @Select("""
-            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, content, char_count,
+            SELECT id, document_id, document_version_id, chunk_index, chunk_type, section_title, heading_path, source_block_type, source_metadata_json, content, char_count,
                    start_offset, end_offset, prev_chunk_index, next_chunk_index,
                    embedding_status, vector_id, indexed_at, created_at
             FROM knowledge_chunks

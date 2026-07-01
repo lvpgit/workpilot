@@ -25,6 +25,7 @@ public interface KnowledgeDocumentVersionMapper {
               file_name VARCHAR(255),
               file_size BIGINT,
               content_text LONGTEXT,
+              parsed_blocks_json LONGTEXT,
               index_error TEXT,
               created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
               indexed_at TIMESTAMP NULL,
@@ -34,14 +35,27 @@ public interface KnowledgeDocumentVersionMapper {
             )
             """)
     void ensureTable();
+    /** 查询 knowledge_document_versions 表中指定列是否存在。 */
+    @Select("""
+            SELECT COUNT(*)
+            FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND table_name = 'knowledge_document_versions'
+              AND column_name = #{columnName}
+            """)
+    int countColumn(@Param("columnName") String columnName);
+
+    /** 为知识文档版本表补充结构化解析块 JSON 字段。 */
+    @Update("ALTER TABLE knowledge_document_versions ADD COLUMN parsed_blocks_json LONGTEXT AFTER content_text")
+    void addParsedBlocksJsonColumn();
 
     /** 新增一个知识文档版本记录。 */
     @Insert("""
             INSERT INTO knowledge_document_versions(
-                document_id, version_no, content_type, status, object_key, file_name, file_size, content_text, index_error, indexed_at
+                document_id, version_no, content_type, status, object_key, file_name, file_size, content_text, parsed_blocks_json, index_error, indexed_at
             )
             VALUES(
-                #{documentId}, #{versionNo}, #{contentType}, #{status}, #{objectKey}, #{fileName}, #{fileSize}, #{contentText}, #{indexError}, #{indexedAt}
+                #{documentId}, #{versionNo}, #{contentType}, #{status}, #{objectKey}, #{fileName}, #{fileSize}, #{contentText}, #{parsedBlocksJson}, #{indexError}, #{indexedAt}
             )
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -50,7 +64,7 @@ public interface KnowledgeDocumentVersionMapper {
     /** 根据版本 ID 查询知识文档版本。 */
     @Select("""
             SELECT id, document_id, version_no, content_type, status, object_key, file_name, file_size,
-                   content_text, index_error, created_at, indexed_at
+                   content_text, parsed_blocks_json, index_error, created_at, indexed_at
             FROM knowledge_document_versions
             WHERE id = #{id}
             """)
@@ -59,7 +73,7 @@ public interface KnowledgeDocumentVersionMapper {
     /** 查询一个知识文档下的所有版本，按版本号倒序返回。 */
     @Select("""
             SELECT id, document_id, version_no, content_type, status, object_key, file_name, file_size,
-                   NULL AS content_text, index_error, created_at, indexed_at
+                   NULL AS content_text, NULL AS parsed_blocks_json, index_error, created_at, indexed_at
             FROM knowledge_document_versions
             WHERE document_id = #{documentId}
             ORDER BY version_no DESC

@@ -162,19 +162,18 @@
 - 已完成索引失败重试：管理员可对 `INDEX_FAILED` 版本执行重试索引，成功后刷新版本状态并激活该版本。
 - 已完成手动物理清理：管理员可清理已软删除主文档或 `DELETED` 版本，删除 MySQL 记录、chunk、Qdrant point 和 MinIO 原文件。
 
-## 后续：Phase 13 文档格式增强与多模态入口
+## 进行中：Phase 13 文档格式增强与多模态入口
 
-- 第一阶段：新增 `DocumentParser` 抽象，保留 `.txt/.md` 解析，并新增 `.pdf` / `.docx` 文本提取。
-- 第一阶段复用现有 RAG 链路：上传文件 -> 解析文本 -> 标题/段落感知 chunk -> embedding -> Qdrant -> Agent 引用展示。
-- 第二阶段：支持 `.xlsx/.csv`，将表格 sheet、表头和行数据转为结构化文本或表格 chunk。
-- 第三阶段：支持聊天附件，前端发送 `message + attachments[]`，backend 存 MinIO，ai-service 根据类型解析文本或调用 vision 模型。
-- 第四阶段：形成多模态 Agent 能力，支持截图报错分析、架构图理解、文件总结和表格异常分析。
+- 已完成第一版多格式解析：`.txt/.md/.pdf/.docx/.xlsx/.csv` -> `ParsedDocumentBlock` -> block-aware chunk -> embedding -> Qdrant。
+- 已保存来源定位 metadata：PDF 页码、表格 sheet/行号、block 类型等信息已进入 chunk/Qdrant payload。
+- 下一步：引用定位展示增强，让前端把来源显示为“第 N 页 / Sheet X 第 N 行”等可读信息。
+- 后续：聊天附件、OCR/图片理解、截图报错分析和扫描 PDF。
 
 ## 后续：RAG 深化方向
 
-- Query decomposition：将对比型、多意图、跨章节问题拆成多个子查询分别检索，再合并证据。
-- RAG 质量评估增强：区分召回、重排、答案事实性和最终回答采纳反馈。
-- Metadata filter、权限感知检索暂缓，后续在业务权限模型更稳定后再推进。
+- Query decomposition、候选去重、context compression 和线上反馈闭环放在多模态入口之后。
+- Metadata filter、权限感知检索暂缓，等业务权限模型更稳定后再推进。
+
 ## 后续：人工确认体验与写工具扩展
 
 - 补充历史记录中的人工确认标记和审批摘要展示。

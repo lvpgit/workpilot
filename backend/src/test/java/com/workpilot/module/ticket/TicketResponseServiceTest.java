@@ -65,17 +65,17 @@ class TicketResponseServiceTest {
 
     @Test
     void searchNormalizesFiltersAndClampsLimit() {
-        when(ticketMapper.search("支付", "RESOLVED", "HIGH", 50)).thenReturn(List.of(ticketEntity("RESOLVED")));
+        when(ticketMapper.search(null, "支付", "RESOLVED", "HIGH", 50)).thenReturn(List.of(ticketEntity("RESOLVED")));
 
-        List<TicketResponse> result = ticketService.search(" 支付 ", "resolved", "high", 100);
+        List<TicketResponse> result = ticketService.search(null, " 支付 ", "resolved", "high", 100);
 
         assertThat(result).hasSize(1);
-        verify(ticketMapper).search("支付", "RESOLVED", "HIGH", 50);
+        verify(ticketMapper).search(null, "支付", "RESOLVED", "HIGH", 50);
     }
 
     @Test
     void searchRejectsUnsupportedPriority() {
-        assertThatThrownBy(() -> ticketService.search(null, null, "P0", 10))
+        assertThatThrownBy(() -> ticketService.search(null, null, null, "P0", 10))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("不支持的工单优先级");
     }

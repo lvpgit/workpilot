@@ -575,7 +575,7 @@ ai-service 才会调用该内部接口。
 ```text
 title: 文档标题
 category: 文档分类
-file: .txt 或 .md 文件，最大 5MB
+file: .txt、.md、.pdf、.docx、.xlsx 或 .csv 文件，最大 5MB
 ```
 
 处理结果：
@@ -585,7 +585,8 @@ file: .txt 或 .md 文件，最大 5MB
 主文档元数据 -> knowledge_documents
 版本元数据 -> knowledge_document_versions v1
 解析文本 -> knowledge_document_versions.content_text
-文本切分 -> knowledge_chunks.document_version_id
+结构化解析块 -> knowledge_document_versions.parsed_blocks_json
+block-aware 切分 -> knowledge_chunks.document_version_id / source_block_type / source_metadata_json
 embedding -> Qdrant named dense/sparse vectors
 主文档 active_version_id -> v1
 ```
@@ -600,7 +601,7 @@ embedding -> Qdrant named dense/sparse vectors
 字段：
 
 ```text
-file: .txt 或 .md 文件，最大 5MB
+file: .txt、.md、.pdf、.docx、.xlsx 或 .csv 文件，最大 5MB
 ```
 
 处理结果：
@@ -608,7 +609,7 @@ file: .txt 或 .md 文件，最大 5MB
 ```text
 原始文件 -> MinIO bucket workpilot-knowledge
 新版本元数据 -> knowledge_document_versions
-新版本文本切分 -> knowledge_chunks.document_version_id
+新版本 block-aware 切分 -> knowledge_chunks.document_version_id / source_block_type / source_metadata_json
 embedding -> Qdrant named dense/sparse vectors
 新版本 -> INDEXED
 主文档 active_version_id -> 新版本 ID
@@ -706,6 +707,8 @@ Qdrant 新版本 isActiveVersion=true，旧版本 isActiveVersion=false
       "chunkType": "SECTION",
       "sectionTitle": "支付失败排查",
       "headingPath": "支付系统/支付失败排查",
+      "sourceBlockType": "PARAGRAPH",
+      "sourceMetadataJson": "{\"pageNumber\":\"3\",\"headingPath\":\"支付系统/支付失败排查\"}",
       "content": "支付失败排查步骤...",
       "charCount": 128,
       "embeddingStatus": "INDEXED",

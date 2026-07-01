@@ -10,20 +10,23 @@ import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
 import com.workpilot.pojo.vo.KnowledgeDocumentDetailResponse;
 import com.workpilot.pojo.vo.KnowledgeVersionChunksResponse;
 import com.workpilot.pojo.vo.KnowledgeVersionDiffItem;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.pojo.vo.KnowledgeVersionDiffResponse;
 import com.workpilot.service.VectorStoreService;
+import com.workpilot.service.parser.DocumentParserService;
+import com.workpilot.service.parser.ParsedDocument;
+import com.workpilot.service.parser.ParsedDocumentBlock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -44,6 +47,8 @@ public class KnowledgeDocumentService {
     private final KnowledgeChunkService knowledgeChunkService;
     private final KnowledgeIndexService knowledgeIndexService;
     private final VectorStoreService vectorStoreService;
+    private final DocumentParserService documentParserService;
+    private final ObjectMapper objectMapper;
 
     public KnowledgeDocumentService(
             KnowledgeDocumentMapper mapper,
@@ -53,7 +58,9 @@ public class KnowledgeDocumentService {
             ObjectStorageService objectStorageService,
             KnowledgeChunkService knowledgeChunkService,
             KnowledgeIndexService knowledgeIndexService,
-            VectorStoreService vectorStoreService
+            VectorStoreService vectorStoreService,
+            DocumentParserService documentParserService,
+            ObjectMapper objectMapper
     ) {
         this.mapper = mapper;
         this.versionMapper = versionMapper;
@@ -63,6 +70,8 @@ public class KnowledgeDocumentService {
         this.knowledgeChunkService = knowledgeChunkService;
         this.knowledgeIndexService = knowledgeIndexService;
         this.vectorStoreService = vectorStoreService;
+        this.documentParserService = documentParserService;
+        this.objectMapper = objectMapper;
     }
 
     public List<KnowledgeDocument> findAll() {
@@ -729,11 +738,12 @@ public class KnowledgeDocumentService {
                 .fileName(uploadedFile.fileName())
                 .fileSize(uploadedFile.fileSize())
                 .contentText(uploadedFile.contentText())
+                .parsedBlocksJson(uploadedFile.parsedBlocksJson())
                 .build();
     }
 
     /**
-     * 校验、读取并上传知识文档文件，返回后续入库需要的文件快照。
+     * 校验、读取、解析并上传知识文档文件，返回后续入库需要的文件快照。
      *
      * @param file 上传文件
      * @return 文件快照
@@ -741,19 +751,34 @@ public class KnowledgeDocumentService {
     private UploadedKnowledgeFile storeUploadedFile(MultipartFile file) {
         validateUploadFile(file);
         String originalFileName = normalizeFileName(file.getOriginalFilename());
-        String contentType = resolveContentType(originalFileName);
         String objectKey = buildObjectKey(originalFileName);
         byte[] content = readContent(file);
+        ParsedDocument parsedDocument = documentParserService.parse(originalFileName, file.getContentType(), content);
         objectStorageService.upload(objectKey, content, normalizeMimeType(file.getContentType()));
         return new UploadedKnowledgeFile(
                 originalFileName,
-                contentType,
+                parsedDocument.contentType(),
                 objectKey,
                 file.getSize(),
-                new String(content, StandardCharsets.UTF_8)
+                parsedDocument.contentText(),
+                serializeParsedBlocks(parsedDocument.blocks())
         );
     }
 
+
+    /**
+     * 将解析器输出的结构化 block 序列化为 JSON，供版本记录持久化和后续结构感知切片使用。
+     *
+     * @param blocks 结构化解析块列表
+     * @return JSON 字符串
+     */
+    private String serializeParsedBlocks(List<ParsedDocumentBlock> blocks) {
+        try {
+            return objectMapper.writeValueAsString(blocks == null ? List.of() : blocks);
+        } catch (JsonProcessingException e) {
+            throw new ResponseStatusException(INTERNAL_SERVER_ERROR, "文档结构化解析结果序列化失败", e);
+        }
+    }
     /**
      * 校验上传文件是否存在、大小是否合规。
      *
@@ -799,22 +824,6 @@ public class KnowledgeDocumentService {
         }
     }
 
-    /**
-     * 解析上传文件类型，并返回对应的内容类型。
-     *
-     * @param fileName 文件名
-     * @return 内容类型
-     */
-    private String resolveContentType(String fileName) {
-        String lowerName = fileName.toLowerCase(Locale.ROOT);
-        if (lowerName.endsWith(".md")) {
-            return "MARKDOWN";
-        }
-        if (lowerName.endsWith(".txt")) {
-            return "TEXT";
-        }
-        throw new ResponseStatusException(BAD_REQUEST, "仅支持.txt和.md格式的文档");
-    }
 
     /**
      * 构建对象键，确保文件名安全且不重复。
@@ -859,7 +868,8 @@ public class KnowledgeDocumentService {
             String contentType,
             String objectKey,
             Long fileSize,
-            String contentText
+            String contentText,
+            String parsedBlocksJson
     ) {
     }
 }

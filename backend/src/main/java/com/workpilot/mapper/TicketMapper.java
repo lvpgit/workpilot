@@ -48,7 +48,7 @@ public interface TicketMapper {
             </script>
             """)
     List<Ticket> search(
-            @Param("keyword") int id,
+            @Param("id") Integer id,
             @Param("keyword") String keyword,
             @Param("status") String status,
             @Param("priority") String priority,

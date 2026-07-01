@@ -777,7 +777,7 @@ function submitDocument() {
   if (!canCreateDocument()) return
   safeRun(async () => {
     if (!documentForm.value.file) {
-      throw new Error('请选择要上传的 .txt 或 .md 文档')
+      throw new Error('请选择要上传的 .txt、.md、.pdf、.docx、.xlsx 或 .csv 文档')
     }
     await uploadDocument(documentForm.value.title.trim(), documentForm.value.category.trim(), documentForm.value.file)
     await refreshKnowledgeDocuments()
@@ -1703,12 +1703,12 @@ onUnmounted(() => {
           <input
             id="document-file"
             ref="documentFileInput"
-            accept=".txt,.md,text/plain,text/markdown"
+            accept=".txt,.md,.pdf,.docx,.xlsx,.csv,text/plain,text/markdown,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             required
             type="file"
             @change="onDocumentFileChange"
           />
-          <p class="permission-note">当前支持 .txt / .md，最大 5 MB。上传后会保存原文件并解析文本。</p>
+          <p class="permission-note">当前支持 .txt / .md / .pdf / .docx / .xlsx / .csv，最大 5 MB。上传后会保存原文件并解析文本。</p>
 
           <button class="primary" :disabled="loading" type="submit">上传并解析</button>
         </form>
@@ -1735,7 +1735,7 @@ onUnmounted(() => {
             <div class="version-upload-controls">
               <input
                 ref="documentVersionFileInput"
-                accept=".txt,.md,text/plain,text/markdown"
+                accept=".txt,.md,.pdf,.docx,.xlsx,.csv,text/plain,text/markdown,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 required
                 type="file"
                 @change="onDocumentVersionFileChange"
@@ -1934,6 +1934,8 @@ onUnmounted(() => {
                   </div>
                   <div class="chunk-meta">
                     <span>类型：{{ chunk.chunkType }}</span>
+                    <span>来源：{{ chunk.sourceBlockType || '-' }}</span>
+                    <span v-if="chunk.sourceMetadataJson">定位：{{ chunk.sourceMetadataJson }}</span>
                     <span>向量：{{ chunk.vectorId || '-' }}</span>
                     <span>索引：{{ chunk.indexedAt ? formatDateTime(chunk.indexedAt) : '-' }}</span>
                   </div>

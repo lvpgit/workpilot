@@ -21,6 +21,7 @@ public class KnowledgeDocumentVersion {
     private String fileName;
     private Long fileSize;
     private String contentText;
+    private String parsedBlocksJson;
     private String indexError;
     private LocalDateTime createdAt;
     private LocalDateTime indexedAt;

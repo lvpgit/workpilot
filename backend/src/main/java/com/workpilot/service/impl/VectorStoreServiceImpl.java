@@ -395,6 +395,8 @@ public class VectorStoreServiceImpl implements VectorStoreService {
         putText(payload, "chunkType", chunk.getChunkType());
         putText(payload, "sectionTitle", chunk.getSectionTitle());
         putText(payload, "headingPath", chunk.getHeadingPath());
+        putText(payload, "sourceBlockType", chunk.getSourceBlockType());
+        putText(payload, "sourceMetadataJson", chunk.getSourceMetadataJson());
         putText(payload, "content", chunk.getContent());
         putInteger(payload, "charCount", chunk.getCharCount());
         putInteger(payload, "startOffset", chunk.getStartOffset());
