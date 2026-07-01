@@ -20,7 +20,7 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
+当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、聊天附件、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
 当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已完成版本治理和文档状态治理：新版本上传后会自动归档旧版本、激活新版本；前端支持文档详情、版本历史、版本 chunk 查看、版本差异对比、索引失败重试、历史版本回滚、版本软删除、主文档停用/启用/软删除和手动物理清理；问答检索只召回当前激活且文档状态为 `ACTIVE` 的版本。
 
 ### 知识库
@@ -138,10 +138,10 @@ web -> backend /api/agent/runs -> backend SSE events -> ai-service /agent/chat/s
 执行过程：
 
 1. 用户在前端 Agent 工作台输入问题。
-2. 前端调用后端 `POST /api/agent/runs` 创建异步 run，后端校验会话归属并抢占同一会话运行锁。
+2. 前端调用后端 `POST /api/agent/runs` 创建异步 run；如果本轮带附件，则调用 `POST /api/agent/runs/with-attachments`。后端校验会话归属并抢占同一会话运行锁。
 3. 前端拿到 `runId` 和短期 `sseToken` 后，用 `EventSource` 订阅 `GET /api/agent/runs/{runId}/events?token=...`。
-4. 后端后台线程通过 `AgentClient.streamChat(...)` 调用 ai-service `/agent/chat/stream`。
-5. AI 服务通过 LangGraph / LangChain streaming 产出执行事件和 `answer_delta`。
+4. 后端后台线程通过 `AgentClient.streamChat(...)` 调用 ai-service `/agent/chat/stream`；带附件时会先复用后端文档解析器提取文本，并把附件上下文透传给 ai-service。
+5. AI 服务通过 LangGraph / LangChain streaming 产出执行事件和 `answer_delta`。附件内容只临时拼入本轮 LLM 输入，不写入知识库、Qdrant 或长期记忆。
 6. 后端通过 `AgentRunEventHub` 转发 `run_status`、`step`、`answer_delta`、`completed`、`failed` 等 SSE 事件。
 7. 前端实时展示执行轨迹，并用缓冲渲染层平滑显示最终回答增量。
 8. Agent 结束后，后端将完整回答、步骤、引用和工单建议写入 `agent_runs`，前端以 `completed` 完整结果修正最终状态。
@@ -330,13 +330,14 @@ infra/mysql/init/001_schema.sql
 - 知识库文档治理已完成第一版：多版本、active version、状态隔离、详情、差异、回滚、软删除和手动物理清理。
 - RAG 主链路已完成第一轮增强：结构化 chunk、dense/sparse hybrid search、本地 reranker、离线评估。
 - 文档格式增强已完成第一版：`.txt/.md/.pdf/.docx/.xlsx/.csv` 统一解析为 `ParsedDocumentBlock`，再进入同一套 chunk 和索引流程。
+- 聊天附件第一版已完成并验证通过：同样支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`，但只临时参与本轮问答，不进入长期知识库。图片、截图和扫描件暂未支持。
 
 ### 2. 下一步
 
-1. 引用定位展示增强：把 `source_metadata_json` 转成用户可读信息，例如 PDF 第几页、表格 sheet 和行号。
-2. citation 数据透传：确认 ai-service 检索结果、citation 和前端引用卡片都能拿到定位 metadata。
-3. 聊天附件：支持本轮对话上传文件并临时解析，不一定进入长期知识库。
-4. 多模态入口：后续再接 OCR、图片理解、截图报错分析和扫描 PDF。
+1. 聊天附件边界补全：附件名展示、解析失败提示、必要的附件元数据记录。
+2. 图片/OCR 入口：支持图片、截图和扫描 PDF 的文本提取，或评估多模态模型直读图片。
+3. 真正多模态能力：截图报错分析、架构图理解、图片内容问答。
+4. 引用定位展示暂不细化，当前保持文档名、chunk 和相似度级别即可。
 
 ### 3. 暂缓
 

@@ -553,9 +553,12 @@ def prepare_prompt_node(state: AgentState) -> dict:
 
 def call_llm_node(state: AgentState) -> dict:
     """调用 LLM 节点"""
-    messages = _build_messages_with_summary(
-        state.get("messages", []),
-        state.get("conversation_summary", ""),
+    messages = _apply_attachments_to_current_user_message(
+        _build_messages_with_summary(
+            state.get("messages", []),
+            state.get("conversation_summary", ""),
+        ),
+        state["request"],
     )
 
     # logger.info("call_llm_node 输入消息=%s", messages)
@@ -591,6 +594,69 @@ def call_llm_node(state: AgentState) -> dict:
     except Exception as error:
         logger.exception("LangGraph LLM 调用失败，异常类型=%s", type(error).__name__)
         return {"error": type(error).__name__}
+
+
+def _apply_attachments_to_current_user_message(messages: list[AnyMessage], request) -> list[AnyMessage]:
+    """将本轮聊天附件临时拼到最后一条用户消息，仅影响本次 LLM 调用。"""
+    attachments = [
+        attachment
+        for attachment in getattr(request, "attachments", [])
+        if str(getattr(attachment, "contentText", "") or "").strip()
+    ]
+    if not messages or not attachments:
+        return messages
+
+    target_index = _last_user_message_index(messages)
+    if target_index is None:
+        return messages
+
+    current_message = messages[target_index]
+    original_content = _get_message_text(current_message)
+    augmented_content = f"{original_content}\n\n{_format_chat_attachments(attachments)}"
+    updated_messages = list(messages)
+    updated_messages[target_index] = _copy_message_with_content(current_message, augmented_content)
+    return updated_messages
+
+
+def _last_user_message_index(messages: list[AnyMessage]) -> int | None:
+    """查找最后一条用户消息的位置，用于只增强当前轮 prompt。"""
+    for index in range(len(messages) - 1, -1, -1):
+        message = messages[index]
+        role = str(message.get("role", "") if isinstance(message, dict) else getattr(message, "type", "")).lower()
+        if role in {"user", "human"}:
+            return index
+    return None
+
+
+def _format_chat_attachments(attachments: list[Any]) -> str:
+    """格式化聊天附件文本，让 LLM 明确这些内容只属于当前轮问题。"""
+    sections = ["本轮用户上传的附件内容如下，仅用于回答当前问题，不要把附件内容当作长期记忆："]
+    for index, attachment in enumerate(attachments, start=1):
+        truncated = "是" if bool(getattr(attachment, "truncated", False)) else "否"
+        sections.append(
+            "\n".join([
+                f"[附件 {index}]",
+                f"文件名：{getattr(attachment, 'fileName', '')}",
+                f"类型：{getattr(attachment, 'contentType', 'UNKNOWN')}",
+                f"原始字符数：{getattr(attachment, 'charCount', 0)}，是否截断：{truncated}",
+                "内容：",
+                str(getattr(attachment, "contentText", "") or "").strip(),
+            ])
+        )
+    return "\n\n".join(sections)
+
+
+def _copy_message_with_content(message: AnyMessage, content: str) -> AnyMessage:
+    """复制消息并替换 content，避免修改 checkpointer 中的原始消息对象。"""
+    if isinstance(message, dict):
+        copied = dict(message)
+        copied["content"] = content
+        return copied
+    if hasattr(message, "model_copy"):
+        return message.model_copy(update={"content": content})
+    if hasattr(message, "copy"):
+        return message.copy(update={"content": content})
+    raise TypeError(f"不支持复制消息类型：{type(message).__name__}")
 
 def human_approval_node(state: AgentState) -> dict:
     """对敏感工具调用发起人工审核，暂停 Graph 并在 resume 后记录人工决策。"""
@@ -1030,9 +1096,9 @@ def _get_last_answer(state: AgentState) -> str:
     return answer
 
 
-def _get_message_text(message: AIMessage) -> str:
-    """提取消息中的纯文本内容，非字符串内容返回空字符串。"""
-    content = getattr(message, "content", "")
+def _get_message_text(message: AnyMessage) -> str:
+    """提取消息中的纯文本内容，兼容 dict 和 LangChain message 对象。"""
+    content = message.get("content", "") if isinstance(message, dict) else getattr(message, "content", "")
     if not isinstance(content, str):
         return ""
     return content.strip()

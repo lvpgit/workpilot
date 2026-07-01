@@ -269,6 +269,9 @@ public class AgentClient {
         Map<String, Object> body = new HashMap<>();
         body.put("conversation_id", request.conversationId());
         body.put("message", request.message());
+        if (!request.attachments().isEmpty()) {
+            body.put("attachments", request.attachments());
+        }
         return body;
     }
 

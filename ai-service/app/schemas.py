@@ -47,9 +47,21 @@ class KnowledgeEmbeddingResponse(BaseModel):
     sparse: SparseEmbeddingVector
 
 
+
+class AgentChatAttachment(BaseModel):
+    """单轮聊天附件上下文，由后端解析文件后透传给 Agent 使用。"""
+
+    fileName: str = ""
+    contentType: str = "UNKNOWN"
+    objectKey: str = ""
+    contentText: str = ""
+    charCount: int = 0
+    truncated: bool = False
+
 class AgentChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    attachments: list[AgentChatAttachment] = Field(default_factory=list)
 
 
 class AgentResumeRequest(BaseModel):

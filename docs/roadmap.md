@@ -166,8 +166,9 @@
 
 - 已完成第一版多格式解析：`.txt/.md/.pdf/.docx/.xlsx/.csv` -> `ParsedDocumentBlock` -> block-aware chunk -> embedding -> Qdrant。
 - 已保存来源定位 metadata：PDF 页码、表格 sheet/行号、block 类型等信息已进入 chunk/Qdrant payload。
-- 下一步：引用定位展示增强，让前端把来源显示为“第 N 页 / Sheet X 第 N 行”等可读信息。
-- 后续：聊天附件、OCR/图片理解、截图报错分析和扫描 PDF。
+- 已完成聊天附件第一版：前端可上传 `.txt/.md/.pdf/.docx/.xlsx/.csv`，后端解析文本，ai-service 将附件内容临时加入本轮 LLM 上下文。
+- 当前边界：聊天附件不入知识库、不写 Qdrant、不作为长期记忆；图片、截图和扫描 PDF 暂未支持。
+- 下一步：附件边界补全和 OCR/图片理解入口规划；引用定位展示暂不细化。
 
 ## 后续：RAG 深化方向
 

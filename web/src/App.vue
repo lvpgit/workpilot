@@ -29,6 +29,7 @@ import {
   retryDocumentVersionIndex,
   setCurrentSession,
   submitAgentRun,
+  submitAgentRunWithAttachments,
   uploadDocument,
   uploadDocumentVersion,
   updateTicketStatus,
@@ -61,6 +62,8 @@ const loginForm = ref({
   password: 'admin123'
 })
 const message = ref('线上订单支付失败率升高，帮我查一下可能原因')
+const agentAttachmentFiles = ref<File[]>([])
+const agentAttachmentInput = ref<HTMLInputElement | null>(null)
 const agentResult = ref<AgentChatResponse | null>(null)
 const agentRunHistory = ref<AgentRunHistoryItem[]>([])
 const activeRunId = ref<number | null>(null)
@@ -362,6 +365,20 @@ function switchView(view: 'workspace' | 'knowledge' | 'tickets' | 'audit') {
   activeView.value = view
 }
 
+
+/** 读取本轮 Agent 问答选择的附件文件。 */
+function onAgentAttachmentsChanged(event: Event) {
+  const input = event.target as HTMLInputElement
+  agentAttachmentFiles.value = Array.from(input.files ?? [])
+}
+
+/** 清空本轮 Agent 附件选择，避免下一轮误带同一批文件。 */
+function clearAgentAttachments() {
+  agentAttachmentFiles.value = []
+  if (agentAttachmentInput.value) {
+    agentAttachmentInput.value.value = ''
+  }
+}
 function runAgent() {
   if (!canRunAgent() || agentRunning.value) return
   safeRun(async () => {
@@ -380,7 +397,13 @@ function runAgent() {
       resetAgentAnswerStream()
       agentResult.value = createPendingAgentResult(conversationId.value)
 
-      const submitted = await submitAgentRun(conversationId.value, message.value)
+      const currentAttachments = [...agentAttachmentFiles.value]
+      const submitted = currentAttachments.length > 0
+        ? await submitAgentRunWithAttachments(conversationId.value, message.value, currentAttachments)
+        : await submitAgentRun(conversationId.value, message.value)
+      if (currentAttachments.length > 0) {
+        clearAgentAttachments()
+      }
       activeRunId.value = submitted.runId
       agentRunStatus.value = submitted.status
       agentResult.value = createPendingAgentResult(submitted.conversationId)
@@ -1467,6 +1490,34 @@ onUnmounted(() => {
             </div>
           </div>
           <textarea id="agent-message" v-model="message" rows="7" />
+          <div class="agent-attachments">
+            <div class="agent-attachment-actions">
+              <label class="attachment-picker" for="agent-attachments">添加附件</label>
+              <input
+                id="agent-attachments"
+                ref="agentAttachmentInput"
+                type="file"
+                multiple
+                accept=".txt,.md,.pdf,.docx,.xlsx,.csv"
+                :disabled="loading || agentRunning || !canRunAgent()"
+                @change="onAgentAttachmentsChanged"
+              />
+              <button
+                v-if="agentAttachmentFiles.length > 0"
+                class="text-button"
+                type="button"
+                :disabled="loading || agentRunning"
+                @click="clearAgentAttachments"
+              >
+                清空附件
+              </button>
+            </div>
+            <div v-if="agentAttachmentFiles.length > 0" class="attachment-list">
+              <span v-for="file in agentAttachmentFiles" :key="`${file.name}-${file.size}-${file.lastModified}`">
+                {{ file.name }} · {{ formatFileSize(file.size) }}
+              </span>
+            </div>
+          </div>
           <button class="primary" :disabled="loading || agentRunning || !canRunAgent()" @click="runAgent">
             {{ agentRunning ? 'Agent 运行中' : '运行 Agent' }}
           </button>

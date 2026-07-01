@@ -149,7 +149,7 @@ knowledge://document/1/chunk/10 score=0.9100
 }
 ```
 
-后端调用 ai-service 时只转发会话 ID 和用户消息。问答阶段的 RAG 检索固定由 ai-service 完成：
+普通问答时，后端调用 ai-service 会转发会话 ID 和用户消息。问答阶段的 RAG 检索固定由 ai-service 完成：
 
 ```json
 {
@@ -160,23 +160,15 @@ knowledge://document/1/chunk/10 score=0.9100
 
 ### Agent 异步运行与 SSE 事件流
 
-以下接口为 Phase 7 Agent 实时执行过程协议。当前已接入 `POST /api/agent/runs`、
-`GET /api/agent/runs/{runId}` 和 `GET /api/agent/runs/{runId}/events?token=...`，
-并已接入后台执行器、ai-service 流式代理和前端流式展示。
+以下接口为 Phase 7 Agent 实时执行过程协议。当前已接入 `POST /api/agent/runs`、`POST /api/agent/runs/with-attachments`、`GET /api/agent/runs/{runId}` 和 `GET /api/agent/runs/{runId}/events?token=...`，并已接入后台执行器、ai-service 流式代理和前端流式展示。
 
 `POST /api/agent/runs`
 
-创建 Agent 异步运行任务。当前版本会校验当前用户是否拥有 `conversationId`，抢占当前会话运行锁，
-创建 `PENDING` 状态的 `agent_runs` 记录，返回 `runId` 和短期 `sseToken`，并把真正的 Agent 调用提交到
-后台线程池执行。
+创建 Agent 异步运行任务。当前版本会校验当前用户是否拥有 `conversationId`，抢占当前会话运行锁，创建 `PENDING` 状态的 `agent_runs` 记录，返回 `runId` 和短期 `sseToken`，并把真正的 Agent 调用提交到后台线程池执行。
 
-后台任务会将 run 状态推进为 `RUNNING -> COMPLETED / FAILED`。如果执行中触发人工确认，会进入
-`WAITING_FOR_HUMAN`。成功时保存最终 answer、steps、citations 和 ticketSuggested；失败时保存
-errorMessage。成功、失败和等待人工确认都会释放当前会话运行锁。
-如果会话标题仍为空，后端会使用本次用户问题生成一个较短的可读标题，供会话列表展示。
+后台任务会将 run 状态推进为 `RUNNING -> COMPLETED / FAILED`。如果执行中触发人工确认，会进入 `WAITING_FOR_HUMAN`。成功时保存最终 answer、steps、citations 和 ticketSuggested；失败时保存 errorMessage。成功、失败和等待人工确认都会释放当前会话运行锁。
 
-如果同一会话已经存在 `WAITING_FOR_HUMAN` run，提交新 run 会返回 `409 CONFLICT`，提示先处理待确认操作。
-这样可以避免新的 Agent run 写入同一个 LangGraph `thread_id`，覆盖尚未 resume 的 checkpoint。
+如果同一会话已经存在 `WAITING_FOR_HUMAN` run，提交新 run 会返回 `409 CONFLICT`，提示先处理待确认操作，避免新的 Agent run 覆盖尚未 resume 的 checkpoint。
 
 请求：
 
@@ -195,6 +187,39 @@ errorMessage。成功、失败和等待人工确认都会释放当前会话运�
   "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
   "status": "PENDING",
   "sseToken": "短期订阅 token"
+}
+```
+
+`POST /api/agent/runs/with-attachments`
+
+创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。附件会由后端复用文档解析器提取文本，并随 run 请求透传给 ai-service；附件内容只参与本轮 LLM 上下文，不入知识库、不写 Qdrant、不作为长期记忆保存。
+
+当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`。当前不支持图片、截图和扫描件；这类文件后续需要 OCR 或多模态模型能力。
+
+请求字段：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `conversationId` | string | 是 | 已创建且归属于当前用户的 Agent 会话 ID |
+| `message` | string | 是 | 用户本轮问题 |
+| `files` | file[] | 否 | 本轮临时附件，当前最多 3 个，单个最大 5 MB |
+
+返回结构与 `POST /api/agent/runs` 相同。后端转发给 ai-service 的请求会在普通字段之外增加 `attachments`：
+
+```json
+{
+  "conversation_id": "conv-001",
+  "message": "请根据附件总结关键风险",
+  "attachments": [
+    {
+      "fileName": "risk-report.pdf",
+      "contentType": "PDF",
+      "objectKey": "agent-attachments/2026-07-01/...",
+      "contentText": "解析后的附件文本片段...",
+      "charCount": 12000,
+      "truncated": true
+    }
+  ]
 }
 ```
 

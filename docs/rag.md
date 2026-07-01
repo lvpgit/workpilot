@@ -496,15 +496,31 @@ model rerank 的优点：
 
 当前 model rerank 使用 `BAAI/bge-reranker-v2-m3`。它不是用固定阈值判断“是否相关”，而是对候选片段做相对排序后取 TopN。后续如果需要更强的复杂问题理解，可以继续评估 Cohere Rerank、Jina Reranker、本地 Cross Encoder 或 LLM fallback 混合策略。
 
-## 9. 后续扩展方向
 
-当前 RAG 主链路已经完成第一轮增强：结构化解析、block-aware chunk、hybrid search、model rerank、文档版本隔离和多格式文档输入都已跑通。
+## 9. 聊天附件与知识库上传的区别
+
+聊天附件第一版已经跑通，当前支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。它复用后端文档解析器提取文本，但不会进入知识库入库链路：
+
+```text
+聊天附件 -> 解析文本 -> 本轮 LLM 上下文 -> 回答
+知识库上传 -> 解析 block -> chunk -> embedding -> Qdrant -> 后续 RAG 检索
+```
+
+聊天附件的边界：
+
+- 只参与当前这一轮问答。
+- 不写入 `knowledge_documents`、`knowledge_chunks` 或 Qdrant。
+- 不作为长期记忆保存，也不会进入后续会话召回。
+- 当前不支持图片、截图和扫描件；后续需要 OCR 或多模态模型能力。
+
+## 10. 后续扩展方向
+
+当前 RAG 主链路已经完成第一轮增强：结构化解析、block-aware chunk、hybrid search、model rerank、文档版本隔离、多格式文档输入和聊天附件临时文本解析都已跑通。
 
 下一步优先级：
 
-1. 引用定位展示：把 `source_metadata_json` 显示为 PDF 页码、表格 sheet/行号等可读来源。
-2. citation 透传：保证 ai-service 检索结果和前端引用卡片都能拿到定位 metadata。
-3. 聊天附件：支持本轮对话临时文件解析。
-4. 多模态入口：OCR、图片理解、扫描 PDF 和截图报错分析。
+1. 聊天附件边界补全：附件名展示、解析失败提示和必要的元数据记录。
+2. 多模态入口：OCR、图片理解、扫描 PDF 和截图报错分析。
+3. 引用定位展示暂不细化，当前保持文档名、chunk 和相似度级别。
 
 暂缓：query decomposition、context compression、权限感知检索、线上反馈闭环和生产化治理。

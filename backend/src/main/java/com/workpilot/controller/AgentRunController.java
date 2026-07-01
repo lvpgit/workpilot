@@ -9,10 +9,12 @@ import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.pojo.vo.AuthSession;
 import com.workpilot.service.impl.AgentRunService;
+import com.workpilot.service.impl.AgentChatAttachmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,7 +24,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
+
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 /**
@@ -33,9 +39,11 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 @Tag(name = "Agent 运行任务", description = "Agent 异步运行任务创建与查询")
 public class AgentRunController {
     private final AgentRunService agentRunService;
+    private final AgentChatAttachmentService attachmentService;
 
-    public AgentRunController(AgentRunService agentRunService) {
+    public AgentRunController(AgentRunService agentRunService, AgentChatAttachmentService attachmentService) {
         this.agentRunService = agentRunService;
+        this.attachmentService = attachmentService;
     }
 
     @PostMapping
@@ -47,6 +55,30 @@ public class AgentRunController {
     ) {
         AuthSession session = currentSession(httpRequest);
         return ApiResponse.ok(agentRunService.submitRun(request, session.username()));
+    }
+
+
+    /** 创建带附件的 Agent 异步运行任务，附件只参与本轮回答上下文。 */
+    @PostMapping(value = "/with-attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequireRole({"ADMIN", "OPERATOR"})
+    @Operation(summary = "创建带附件的 Agent 异步运行任务")
+    public ApiResponse<AgentRunSubmitResponse> submitWithAttachments(
+            @RequestParam("conversationId") String conversationId,
+            @RequestParam("message") String message,
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            HttpServletRequest httpRequest
+    ) {
+        if (conversationId == null || conversationId.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "会话 ID 不能为空");
+        }
+        if (message == null || message.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "用户消息不能为空");
+        }
+        AuthSession session = currentSession(httpRequest);
+        return ApiResponse.ok(agentRunService.submitRun(
+                new AgentChatRequest(conversationId, message, attachmentService.parseAndStore(files)),
+                session.username()
+        ));
     }
 
     @GetMapping("/{runId}")

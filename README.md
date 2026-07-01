@@ -99,7 +99,7 @@ npm run build
 - LangGraph Agent、工具调用、RAG 路由、query rewrite、Qdrant RRF 混合召回和本地 model rerank
 - 基于 `conversation_id -> thread_id` 的短期多轮记忆、上下文窗口裁剪和较早消息摘要
 - 可配置 Redis checkpointer、7 天 TTL、读取续期和跨服务重启恢复
-- Agent 异步 run、SSE 执行事件、最终回答流式输出和会话历史展示
+- Agent 异步 run、SSE 执行事件、最终回答流式输出、会话历史展示和本轮聊天附件
 - Agent 会话标题自动填充、历史 run 详情展示和历史回答一键创建工单
 - Agent 只读工单查询工具 `search_tickets`，通过 backend 内部接口查询业务工单
 - Agent 写操作人工确认链路：`create_ticket` 触发 LangGraph `interrupt`，前端确认 / 拒绝 / 编辑后通过 resume 继续执行
@@ -107,7 +107,7 @@ npm run build
 - 工单创建与状态流转
 - 前端工作台、知识库文档与版本管理、工单和审计日志页面
 
-当前进度：Agent、工单、会话、SSE 流式输出、人工确认写操作和知识库治理已形成可用闭环。RAG 已完成 hybrid search、本地 reranker、结构化 block-aware chunk 和多格式文档解析，当前支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。下一步优先增强引用定位展示，再进入聊天附件和多模态能力。
+当前进度：Agent、工单、会话、SSE 流式输出、人工确认写操作和知识库治理已形成可用闭环。RAG 已完成 hybrid search、本地 reranker、结构化 block-aware chunk 和多格式文档解析，当前支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。聊天附件第一版已跑通，附件只临时参与本轮问答，不入知识库；图片、截图和扫描件暂未支持，后续进入 OCR/多模态能力。
 
 ## 关键文档
 

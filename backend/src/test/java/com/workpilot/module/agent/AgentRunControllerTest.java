@@ -7,6 +7,7 @@ import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.pojo.vo.AuthSession;
 import com.workpilot.service.impl.AgentRunService;
+import com.workpilot.service.impl.AgentChatAttachmentService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -22,7 +23,8 @@ import static org.mockito.Mockito.when;
 /** AgentRunController 单元测试：验证当前登录用户会传递给异步 run 服务。 */
 class AgentRunControllerTest {
     private final AgentRunService agentRunService = mock(AgentRunService.class);
-    private final AgentRunController controller = new AgentRunController(agentRunService);
+    private final AgentChatAttachmentService attachmentService = mock(AgentChatAttachmentService.class);
+    private final AgentRunController controller = new AgentRunController(agentRunService, attachmentService);
 
     @Test
     void submitUsesCurrentSessionUsername() {

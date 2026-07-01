@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
+import com.workpilot.pojo.dto.AgentChatAttachment;
 import com.workpilot.pojo.dto.AgentRunResumeRequest;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
@@ -121,7 +122,7 @@ public class AgentRunService {
         );
         try {
             // 通过后台线程池 在后台运行 Agent 任务，执行过程中更新数据库记录状态和结果（程序不会阻塞在这里）
-            agentRunTaskExecutor.execute(() -> executeRun(run.getId(), run.getOwnerUsername(), runLock));
+            agentRunTaskExecutor.execute(() -> executeRun(run.getId(), run.getOwnerUsername(), runLock, request.attachments()));
         } catch (RuntimeException error) {
             markRunFailed(run.getId(), run.getOwnerUsername(), error);
             conversationService.releaseRunLock(runLock);
@@ -196,7 +197,7 @@ public class AgentRunService {
     /**
      * 在后台执行 Agent run，负责推进状态、保存最终结果并释放会话运行锁。
      */
-    private void executeRun(Long runId, String ownerUsername, AgentRunLock runLock) {
+    private void executeRun(Long runId, String ownerUsername, AgentRunLock runLock, List<AgentChatAttachment> attachments) {
         try {
             agentRunMapper.markRunning(runId, ownerUsername);
             AgentRun run = agentRunMapper.findOwnedById(runId, ownerUsername);
@@ -210,7 +211,8 @@ public class AgentRunService {
             StreamRunAccumulator accumulator = new StreamRunAccumulator();
             AgentChatRequest request = new AgentChatRequest(
                     run.getConversationId(),
-                    run.getUserMessage()
+                    run.getUserMessage(),
+                    attachments
             );
             agentClient.streamChat(request, new AgentStreamEventHandler() {
                 /** 接收 ai-service step 事件，缓存步骤并实时推送给前端。 */

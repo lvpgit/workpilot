@@ -262,6 +262,21 @@ export function submitAgentRun(conversationId: string, message: string): Promise
   })
 }
 
+
+export function submitAgentRunWithAttachments(
+  conversationId: string,
+  message: string,
+  files: File[]
+): Promise<AgentRunSubmitResponse> {
+  const formData = new FormData()
+  formData.append('conversationId', conversationId)
+  formData.append('message', message)
+  files.forEach((file) => formData.append('files', file))
+  return request('/agent/runs/with-attachments', {
+    method: 'POST',
+    body: formData
+  })
+}
 export function getAgentRunStatus(runId: number): Promise<AgentRunStatusResponse> {
   return request(`/agent/runs/${runId}`)
 }
