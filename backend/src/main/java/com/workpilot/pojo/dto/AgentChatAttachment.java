@@ -8,6 +8,7 @@ public record AgentChatAttachment(
         String contentType,
         String objectKey,
         String contentText,
+        long fileSize,
         int charCount,
         boolean truncated
 ) {
@@ -16,6 +17,7 @@ public record AgentChatAttachment(
         contentType = contentType == null ? "UNKNOWN" : contentType;
         objectKey = objectKey == null ? "" : objectKey;
         contentText = contentText == null ? "" : contentText;
+        fileSize = Math.max(fileSize, 0L);
         charCount = Math.max(charCount, contentText.length());
     }
 }

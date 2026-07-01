@@ -38,9 +38,15 @@ public interface AgentRunMapper {
     void addCitationsJsonColumn();
 
     /**
+     * 为旧 agent_runs 表补充聊天附件元数据 JSON 字段。
+     */
+    @Update("ALTER TABLE agent_runs ADD COLUMN attachments_json TEXT AFTER citations_json")
+    void addAttachmentsJsonColumn();
+
+    /**
      * 为旧 agent_runs 表补充是否建议创建工单字段。
      */
-    @Update("ALTER TABLE agent_runs ADD COLUMN ticket_suggested TINYINT(1) NOT NULL DEFAULT 0 AFTER citations_json")
+    @Update("ALTER TABLE agent_runs ADD COLUMN ticket_suggested TINYINT(1) NOT NULL DEFAULT 0 AFTER attachments_json")
     void addTicketSuggestedColumn();
 
     /**
@@ -80,8 +86,8 @@ public interface AgentRunMapper {
     void addUpdatedAtColumn();
 
     @Insert("""
-            INSERT INTO agent_runs(conversation_id, owner_username, user_message, final_answer, status)
-            VALUES(#{conversationId}, #{ownerUsername}, #{userMessage}, #{finalAnswer}, #{status})
+            INSERT INTO agent_runs(conversation_id, owner_username, user_message, final_answer, attachments_json, status)
+            VALUES(#{conversationId}, #{ownerUsername}, #{userMessage}, #{finalAnswer}, #{attachmentsJson}, #{status})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insert(AgentRun param);
@@ -91,11 +97,11 @@ public interface AgentRunMapper {
      */
     @Insert("""
             INSERT INTO agent_runs(
-                conversation_id, owner_username, user_message, status,
+                conversation_id, owner_username, user_message, attachments_json, status,
                 sse_token, sse_token_expires_at
             )
             VALUES(
-                #{conversationId}, #{ownerUsername}, #{userMessage}, #{status},
+                #{conversationId}, #{ownerUsername}, #{userMessage}, #{attachmentsJson}, #{status},
                 #{sseToken}, #{sseTokenExpiresAt}
             )
             """)
@@ -107,7 +113,7 @@ public interface AgentRunMapper {
      */
     @Select("""
             SELECT id, conversation_id, owner_username, user_message, final_answer,
-                   steps_json, citations_json, ticket_suggested, error_message,
+                   steps_json, citations_json, attachments_json, ticket_suggested, error_message,
                    sse_token, sse_token_expires_at, status,
                    started_at, finished_at, updated_at, created_at
             FROM agent_runs
@@ -121,7 +127,7 @@ public interface AgentRunMapper {
      */
     @Select("""
             SELECT id, conversation_id, owner_username, user_message, final_answer,
-                   steps_json, citations_json, ticket_suggested, error_message,
+                   steps_json, citations_json, attachments_json, ticket_suggested, error_message,
                    sse_token, sse_token_expires_at, status,
                    started_at, finished_at, updated_at, created_at
             FROM agent_runs
@@ -234,12 +240,12 @@ public interface AgentRunMapper {
 
     @Select("""
             SELECT id, conversation_id, owner_username, user_message, final_answer,
-                   steps_json, citations_json, ticket_suggested, error_message,
+                   steps_json, citations_json, attachments_json, ticket_suggested, error_message,
                    sse_token, sse_token_expires_at, status,
                    started_at, finished_at, updated_at, created_at
             FROM (
                 SELECT id, conversation_id, owner_username, user_message, final_answer,
-                       steps_json, citations_json, ticket_suggested, error_message,
+                       steps_json, citations_json, attachments_json, ticket_suggested, error_message,
                        sse_token, sse_token_expires_at, status,
                        started_at, finished_at, updated_at, created_at
                 FROM agent_runs

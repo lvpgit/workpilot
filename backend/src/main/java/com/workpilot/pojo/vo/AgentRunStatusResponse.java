@@ -13,6 +13,7 @@ public record AgentRunStatusResponse(
         String answer,
         List<String> steps,
         List<String> citations,
+        List<AgentRunAttachmentResponse> attachments,
         boolean ticketSuggested,
         String errorMessage,
         LocalDateTime createdAt,

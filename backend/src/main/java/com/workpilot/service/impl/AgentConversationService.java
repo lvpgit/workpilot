@@ -8,6 +8,7 @@ import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.pojo.vo.AgentRunHistoryResponse;
+import com.workpilot.pojo.vo.AgentRunAttachmentResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -37,6 +38,8 @@ public class AgentConversationService {
     private final ObjectMapper objectMapper;
 
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
+    };
+    private static final TypeReference<List<AgentRunAttachmentResponse>> ATTACHMENT_LIST_TYPE = new TypeReference<>() {
     };
 
     public AgentConversationService(
@@ -103,6 +106,7 @@ public class AgentConversationService {
                             agentRun.getFinalAnswer(),
                             parseStringList(agentRun.getStepsJson(), agentRun.getId(), "steps_json"),
                             parseStringList(agentRun.getCitationsJson(), agentRun.getId(), "citations_json"),
+                            parseAttachmentList(agentRun.getAttachmentsJson(), agentRun.getId()),
                             Boolean.TRUE.equals(agentRun.getTicketSuggested()),
                             agentRun.getErrorMessage(),
                             agentRun.getCreatedAt(),
@@ -295,6 +299,19 @@ public class AgentConversationService {
         }
     }
 
+
+    /** 将 agent_runs.attachments_json 解析为附件元数据列表；空值或解析失败时返回空列表。 */
+    private List<AgentRunAttachmentResponse> parseAttachmentList(String rawJson, Long runId) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(rawJson, ATTACHMENT_LIST_TYPE);
+        } catch (JsonProcessingException error) {
+            log.warn("Agent 历史 run 附件 JSON 解析失败，runId={}，异常类型={}", runId, error.getClass().getSimpleName());
+            return List.of();
+        }
+    }
     /**
      * Agent 运行锁凭证，用于确保释放锁时只释放当前请求持有的锁。
      */

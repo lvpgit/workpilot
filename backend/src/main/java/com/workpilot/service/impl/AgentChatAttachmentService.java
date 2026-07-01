@@ -55,11 +55,11 @@ public class AgentChatAttachmentService {
         List<AgentChatAttachment> attachments = new ArrayList<>();
         int remainingChars = MAX_TOTAL_ATTACHMENT_CHARS;
         for (MultipartFile file : normalizedFiles) {
-            validateUploadFile(file);
-            byte[] content = readContent(file);
             String fileName = normalizeFileName(file.getOriginalFilename());
+            validateUploadFile(file, fileName);
+            byte[] content = readContent(file, fileName);
             String objectKey = buildObjectKey(fileName);
-            ParsedDocument parsedDocument = documentParserService.parse(fileName, file.getContentType(), content);
+            ParsedDocument parsedDocument = parseAttachment(fileName, file.getContentType(), content);
             objectStorageService.upload(objectKey, content, normalizeMimeType(file.getContentType()));
 
             String parsedText = parsedDocument.contentText();
@@ -74,6 +74,7 @@ public class AgentChatAttachmentService {
                     parsedDocument.contentType(),
                     objectKey,
                     contextText,
+                    file.getSize(),
                     originalCharCount,
                     truncated
             ));
@@ -87,27 +88,64 @@ public class AgentChatAttachmentService {
             return List.of();
         }
         return files.stream()
-                .filter(file -> file != null && !file.isEmpty())
+                .filter(file -> file != null)
                 .toList();
     }
 
     /** 校验聊天附件是否存在且大小合规。 */
-    private void validateUploadFile(MultipartFile file) {
+    private void validateUploadFile(MultipartFile file, String fileName) {
         if (file == null || file.isEmpty()) {
-            throw new ResponseStatusException(BAD_REQUEST, "附件文件不能为空");
+            throw new ResponseStatusException(BAD_REQUEST, "附件 %s 为空，请重新选择文件".formatted(fileName));
         }
         if (file.getSize() > MAX_ATTACHMENT_BYTES) {
-            throw new ResponseStatusException(BAD_REQUEST, "单个附件大小不能超过 %d MB".formatted(MAX_ATTACHMENT_BYTES / (1024 * 1024)));
+            throw new ResponseStatusException(
+                    BAD_REQUEST,
+                    "附件 %s 超过大小限制，单个附件最大 %d MB".formatted(fileName, MAX_ATTACHMENT_BYTES / (1024 * 1024))
+            );
         }
     }
 
     /** 读取附件字节内容，供对象存储和解析器共同使用。 */
-    private byte[] readContent(MultipartFile file) {
+    private byte[] readContent(MultipartFile file, String fileName) {
         try {
             return file.getBytes();
         } catch (IOException error) {
-            throw new ResponseStatusException(INTERNAL_SERVER_ERROR, "读取聊天附件失败", error);
+            throw new ResponseStatusException(INTERNAL_SERVER_ERROR, "读取附件 %s 失败，请重新上传".formatted(fileName), error);
         }
+    }
+
+    /** 调用文档解析器解析聊天附件，并把解析错误转换成面向附件上传的提示。 */
+    private ParsedDocument parseAttachment(String fileName, String mimeType, byte[] content) {
+        try {
+            return documentParserService.parse(fileName, mimeType, content);
+        } catch (ResponseStatusException error) {
+            throw new ResponseStatusException(
+                    error.getStatusCode(),
+                    buildAttachmentParseErrorMessage(fileName, error.getReason()),
+                    error
+            );
+        } catch (RuntimeException error) {
+            throw new ResponseStatusException(
+                    BAD_REQUEST,
+                    "附件 %s 解析失败，请确认文件未损坏且格式受支持".formatted(fileName),
+                    error
+            );
+        }
+    }
+
+    /** 根据底层解析器错误生成更容易被前端用户理解的附件错误提示。 */
+    private String buildAttachmentParseErrorMessage(String fileName, String reason) {
+        String normalizedReason = reason == null ? "" : reason.trim();
+        if (normalizedReason.contains("仅支持")) {
+            return "附件 %s 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv".formatted(fileName);
+        }
+        if (normalizedReason.contains("未解析出有效文本")) {
+            return "附件 %s 未解析出有效文本，暂不支持图片、扫描件或空文件".formatted(fileName);
+        }
+        if (normalizedReason.isBlank()) {
+            return "附件 %s 解析失败，请确认文件未损坏且格式受支持".formatted(fileName);
+        }
+        return "附件 %s 解析失败：%s".formatted(fileName, normalizedReason);
     }
 
     /** 构建聊天附件对象存储 key，避免不同上传互相覆盖。 */

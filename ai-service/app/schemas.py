@@ -55,6 +55,7 @@ class AgentChatAttachment(BaseModel):
     contentType: str = "UNKNOWN"
     objectKey: str = ""
     contentText: str = ""
+    fileSize: int = 0
     charCount: int = 0
     truncated: bool = False
 

@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS agent_runs
     final_answer    TEXT,
     steps_json      TEXT,
     citations_json  TEXT,
+    attachments_json TEXT,
     ticket_suggested TINYINT(1) NOT NULL DEFAULT 0,
     error_message   TEXT,
     sse_token       VARCHAR(128),
@@ -97,6 +98,9 @@ CREATE TABLE IF NOT EXISTS agent_runs
 
 ALTER TABLE agent_runs
     ADD COLUMN IF NOT EXISTS owner_username VARCHAR(64) AFTER conversation_id;
+
+ALTER TABLE agent_runs
+    ADD COLUMN IF NOT EXISTS attachments_json TEXT AFTER citations_json;
 
 CREATE TABLE IF NOT EXISTS agent_conversations
 (

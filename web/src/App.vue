@@ -443,6 +443,7 @@ function createPendingAgentResult(currentConversationId: string): AgentChatRespo
     answer: '',
     steps: [],
     citations: [],
+    attachments: [],
     ticketSuggested: false
   }
 }
@@ -773,6 +774,7 @@ function applyAgentRunStatus(status: AgentRunStatusResponse) {
     answer: status.answer || '',
     steps: status.steps || [],
     citations: status.citations || [],
+    attachments: status.attachments || [],
     ticketSuggested: status.ticketSuggested
   }
 }
@@ -1224,6 +1226,9 @@ function buildAgentTicketTitle() {
 function buildAgentTicketDescription(result: AgentChatResponse) {
   const steps = result.steps.length > 0 ? result.steps.map((step, index) => `${index + 1}. ${step}`).join('\n') : '无'
   const citations = result.citations.length > 0 ? result.citations.join('\n') : '无'
+  const attachments = result.attachments.length > 0
+    ? result.attachments.map((attachment) => `${attachment.fileName}（${formatFileSize(attachment.fileSize)}）`).join('\n')
+    : '无'
 
   return [
     '来源：Agent 工作台',
@@ -1238,7 +1243,10 @@ function buildAgentTicketDescription(result: AgentChatResponse) {
     steps,
     '',
     '引用来源：',
-    citations
+    citations,
+    '',
+    '参考附件：',
+    attachments
   ].join('\n')
 }
 
@@ -1253,6 +1261,9 @@ function buildHistoryTicketTitle(run: AgentRunHistoryItem) {
 function buildHistoryTicketDescription(run: AgentRunHistoryItem) {
   const steps = run.steps.length > 0 ? run.steps.map((step, index) => `${index + 1}. ${step}`).join('\n') : '无'
   const citations = run.citations.length > 0 ? run.citations.join('\n') : '无'
+  const attachments = run.attachments.length > 0
+    ? run.attachments.map((attachment) => `${attachment.fileName}（${formatFileSize(attachment.fileSize)}）`).join('\n')
+    : '无'
 
   return [
     '来源：Agent 历史记录',
@@ -1269,7 +1280,10 @@ function buildHistoryTicketDescription(run: AgentRunHistoryItem) {
     steps,
     '',
     '引用来源：',
-    citations
+    citations,
+    '',
+    '参考附件：',
+    attachments
   ].join('\n')
 }
 
@@ -1530,6 +1544,11 @@ onUnmounted(() => {
             <p class="answer" :class="{ 'streaming-answer': agentRunning && agentResult.answer }">
               {{ agentResult.answer || (agentRunning ? '正在等待 Agent 返回最终回答...' : '暂无回答') }}
             </p>
+            <div v-if="agentResult.attachments.length > 0" class="attachment-list result-attachment-list">
+              <span v-for="attachment in agentResult.attachments" :key="`${agentResult.conversationId}-${attachment.objectKey || attachment.fileName}`">
+                {{ attachment.fileName }} · {{ formatFileSize(attachment.fileSize) }}
+              </span>
+            </div>
             <div class="meta-grid">
               <div>
                 <span>运行状态</span>
@@ -1677,6 +1696,11 @@ onUnmounted(() => {
               <div class="history-message user">
                 <strong>用户</strong>
                 <p>{{ run.userMessage }}</p>
+              </div>
+              <div v-if="run.attachments.length > 0" class="attachment-list history-attachment-list">
+                <span v-for="attachment in run.attachments" :key="`${run.runId}-${attachment.objectKey || attachment.fileName}`">
+                  {{ attachment.fileName }} · {{ formatFileSize(attachment.fileSize) }}
+                </span>
               </div>
               <div class="history-message assistant">
                 <strong>Agent</strong>

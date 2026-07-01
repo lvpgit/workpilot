@@ -19,6 +19,7 @@ public class AgentRun {
     private String finalAnswer;
     private String stepsJson;
     private String citationsJson;
+    private String attachmentsJson;
     private Boolean ticketSuggested;
     private String errorMessage;
     private String sseToken;

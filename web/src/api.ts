@@ -1,10 +1,20 @@
 const API_BASE = '/api'
 
+export interface AgentRunAttachment {
+  fileName: string
+  contentType: string
+  objectKey: string
+  fileSize: number
+  charCount: number
+  truncated: boolean
+}
+
 export interface AgentChatResponse {
   conversationId: string
   answer: string
   steps: string[]
   citations: string[]
+  attachments: AgentRunAttachment[]
   ticketSuggested: boolean
 }
 
@@ -22,6 +32,7 @@ export interface AgentRunStatusResponse {
   answer: string | null
   steps: string[]
   citations: string[]
+  attachments: AgentRunAttachment[]
   ticketSuggested: boolean
   errorMessage: string | null
   createdAt: string
@@ -60,6 +71,7 @@ export interface AgentRunHistoryItem {
   answer: string | null
   steps: string[]
   citations: string[]
+  attachments: AgentRunAttachment[]
   ticketSuggested: boolean
   errorMessage: string | null
   createdAt: string

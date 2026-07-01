@@ -50,6 +50,7 @@ class AgentRunControllerTest {
                 "Done",
                 List.of("step-1"),
                 List.of(),
+                List.of(),
                 false,
                 null,
                 LocalDateTime.now(),

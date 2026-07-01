@@ -10,6 +10,7 @@ import com.workpilot.pojo.dto.AgentRunResumeRequest;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
+import com.workpilot.pojo.vo.AgentRunAttachmentResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.service.impl.AgentConversationService.AgentRunLock;
 import com.workpilot.service.impl.AgentClient.AgentStreamCompletedEvent;
@@ -50,6 +51,8 @@ public class AgentRunService {
     private static final int SSE_TOKEN_TTL_MINUTES = 10;
     private static final long SSE_TIMEOUT_MILLIS = 10 * 60 * 1000L;  // 10 分钟
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
+    };
+    private static final TypeReference<List<AgentRunAttachmentResponse>> ATTACHMENT_LIST_TYPE = new TypeReference<>() {
     };
 
     private final AgentRunMapper agentRunMapper;
@@ -97,6 +100,7 @@ public class AgentRunService {
                 .conversationId(conversation.getConversationId())
                 .ownerUsername(conversation.getOwnerUsername())
                 .userMessage(request.message())
+                .attachmentsJson(toAttachmentsJson(request.attachments()))
                 .status(STATUS_PENDING)
                 .sseToken(createSseToken())
                 .sseTokenExpiresAt(LocalDateTime.now().plusMinutes(SSE_TOKEN_TTL_MINUTES))
@@ -603,6 +607,7 @@ public class AgentRunService {
                 answer,
                 steps,
                 citations,
+                parseAttachmentList(run.getAttachmentsJson(), run.getId()),
                 ticketSuggested,
                 null,
                 run.getCreatedAt(),
@@ -623,6 +628,7 @@ public class AgentRunService {
                 null,
                 List.of(),
                 List.of(),
+                List.of(),
                 false,
                 errorMessage,
                 null,
@@ -632,6 +638,45 @@ public class AgentRunService {
         );
     }
 
+
+    /** 将聊天附件转换为仅包含元数据的响应对象，避免持久化附件正文。 */
+    private List<AgentRunAttachmentResponse> toAttachmentResponses(List<AgentChatAttachment> attachments) {
+        if (attachments == null || attachments.isEmpty()) {
+            return List.of();
+        }
+        return attachments.stream()
+                .map(attachment -> new AgentRunAttachmentResponse(
+                        attachment.fileName(),
+                        attachment.contentType(),
+                        attachment.objectKey(),
+                        attachment.fileSize(),
+                        attachment.charCount(),
+                        attachment.truncated()
+                ))
+                .toList();
+    }
+
+    /** 将聊天附件元数据序列化为 JSON，供 agent_runs.attachments_json 持久化。 */
+    private String toAttachmentsJson(List<AgentChatAttachment> attachments) {
+        try {
+            return objectMapper.writeValueAsString(toAttachmentResponses(attachments));
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException("Agent 附件元数据序列化失败", error);
+        }
+    }
+
+    /** 将 agent_runs.attachments_json 解析为附件元数据列表，解析失败时返回空列表。 */
+    private List<AgentRunAttachmentResponse> parseAttachmentList(String rawJson, Long runId) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(rawJson, ATTACHMENT_LIST_TYPE);
+        } catch (JsonProcessingException error) {
+            log.warn("Agent run 附件 JSON 解析失败，runId={}，异常类型={}", runId, error.getClass().getSimpleName());
+            return List.of();
+        }
+    }
     /**
      * 将字符串列表序列化为 JSON，供 agent_runs 持久化 steps 和 citations。
      */
@@ -654,6 +699,7 @@ public class AgentRunService {
                 run.getFinalAnswer(),
                 parseStringList(run.getStepsJson(), run.getId(), "steps_json"),
                 parseStringList(run.getCitationsJson(), run.getId(), "citations_json"),
+                parseAttachmentList(run.getAttachmentsJson(), run.getId()),
                 Boolean.TRUE.equals(run.getTicketSuggested()),
                 run.getErrorMessage(),
                 run.getCreatedAt(),

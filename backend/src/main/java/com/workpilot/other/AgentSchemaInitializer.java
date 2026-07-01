@@ -50,6 +50,9 @@ public class AgentSchemaInitializer implements ApplicationRunner {
         if (agentRunMapper.countColumn("citations_json") == 0) {
             agentRunMapper.addCitationsJsonColumn();
         }
+        if (agentRunMapper.countColumn("attachments_json") == 0) {
+            agentRunMapper.addAttachmentsJsonColumn();
+        }
         if (agentRunMapper.countColumn("ticket_suggested") == 0) {
             agentRunMapper.addTicketSuggestedColumn();
         }
