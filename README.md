@@ -107,7 +107,7 @@ npm run build
 - 工单创建与状态流转
 - 前端工作台、知识库文档与版本管理、工单和审计日志页面
 
-当前进度：Agent、工单、会话、SSE 流式输出、人工确认写操作和知识库治理已形成可用闭环。RAG 已完成 hybrid search、本地 reranker、结构化 block-aware chunk 和多格式文档解析，当前支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。聊天附件第一版已跑通，附件只临时参与本轮问答，不入知识库；图片、截图和扫描件暂未支持，后续进入 OCR/多模态能力。
+当前进度：Agent、工单、会话、SSE 流式输出、人工确认写操作和知识库治理已形成可用闭环。RAG 已完成 hybrid search、本地 reranker、结构化 block-aware chunk 和多格式文档解析，当前知识库支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。聊天附件已支持文本/文档解析和图片多模态输入，附件只临时参与本轮问答，不入知识库；扫描 PDF、音频、视频暂未接入。
 
 ## 关键文档
 

@@ -4,10 +4,15 @@ import com.workpilot.common.ApiResponse;
 import com.workpilot.pojo.dto.CreateTicketRequest;
 import com.workpilot.pojo.dto.UpdateTicketStatusRequest;
 import com.workpilot.pojo.vo.TicketResponse;
+import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.impl.TicketService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,15 +31,19 @@ import java.util.Map;
 @RequestMapping("/internal/agent-tools")
 public class InternalAgentToolController {
     private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Agent-Token";
+    private static final String AGENT_ATTACHMENT_PREFIX = "agent-attachments/";
 
     private final TicketService ticketService;
+    private final ObjectStorageService objectStorageService;
     private final String internalToken;
 
     public InternalAgentToolController(
             TicketService ticketService,
+            ObjectStorageService objectStorageService,
             @Value("${workpilot.agent-tool.internal-token}") String internalToken
     ) {
         this.ticketService = ticketService;
+        this.objectStorageService = objectStorageService;
         this.internalToken = internalToken;
     }
 
@@ -52,6 +61,25 @@ public class InternalAgentToolController {
     ) {
         verifyInternalToken(providedToken);
         return ApiResponse.ok(ticketService.search(id,keyword, status, priority, limit));
+    }
+
+    /**
+     * 为 ai-service 提供聊天附件原始内容下载入口，用于本地多模态图片转 base64。
+     */
+    @GetMapping("/attachments/content")
+    public ResponseEntity<byte[]> downloadAttachmentContent(
+            @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
+            @RequestParam String objectKey,
+            @RequestParam(required = false) String contentType
+    ) {
+        verifyInternalToken(providedToken);
+        verifyAgentAttachmentKey(objectKey);
+        byte[] content = objectStorageService.download(objectKey);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .contentType(parseMediaType(contentType))
+                .body(content);
     }
 
     /**
@@ -87,6 +115,28 @@ public class InternalAgentToolController {
         }
         if (providedToken == null || !internalToken.equals(providedToken)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "内部 Agent 工具 token 无效");
+        }
+    }
+
+    /** 限制内部附件下载接口只能读取聊天附件目录，避免扩大对象存储读取范围。 */
+    private void verifyAgentAttachmentKey(String objectKey) {
+        if (objectKey == null || objectKey.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "附件 objectKey 不能为空");
+        }
+        if (!objectKey.startsWith(AGENT_ATTACHMENT_PREFIX) || objectKey.contains("..")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "附件 objectKey 不合法");
+        }
+    }
+
+    /** 将可选 contentType 转成响应 MediaType，解析失败时降级为二进制流。 */
+    private MediaType parseMediaType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+        try {
+            return MediaType.parseMediaType(contentType);
+        } catch (RuntimeException error) {
+            return MediaType.APPLICATION_OCTET_STREAM;
         }
     }
 }

@@ -2,6 +2,7 @@ package com.workpilot.service.impl;
 
 import com.workpilot.config.MinioProperties;
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -34,6 +35,25 @@ public class ObjectStorageService {
         }
     }
 
+    /**
+     * 从对象存储读取文件内容，供内部服务在受控场景下获取附件原始字节。
+     *
+     * @param objectKey 对象存储 key
+     * @return 文件字节内容
+     */
+    public byte[] download(String objectKey) {
+        if (objectKey == null || objectKey.isBlank()) {
+            throw new IllegalArgumentException("objectKey 不能为空");
+        }
+        try (var stream = minioClient.getObject(GetObjectArgs.builder()
+                .bucket(bucket)
+                .object(objectKey)
+                .build())) {
+            return stream.readAllBytes();
+        } catch (Exception e) {
+            throw new IllegalStateException("下载 MinIO 文件失败", e);
+        }
+    }
 
     /**
      * 删除对象存储中的文件，用于知识文档版本物理清理。

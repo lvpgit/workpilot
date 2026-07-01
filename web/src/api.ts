@@ -3,6 +3,7 @@ const API_BASE = '/api'
 export interface AgentRunAttachment {
   fileName: string
   contentType: string
+  modality: string
   objectKey: string
   fileSize: number
   charCount: number

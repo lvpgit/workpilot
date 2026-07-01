@@ -296,18 +296,11 @@ class WorkflowTest(TestCase):
         retrieve_knowledge,
     ):
         router_llm = Mock()
-        router_llm.invoke.side_effect = [
-            Mock(
-                should_retrieve=True,
-                should_reuse_recent_context=False,
-                reason="首轮涉及企业制度",
-            ),
-            Mock(
-                should_retrieve=True,
-                should_reuse_recent_context=False,
-                reason="追问涉及企业制度且最近片段不足",
-            ),
-        ]
+        router_llm.invoke.return_value = Mock(
+            should_retrieve=True,
+            should_reuse_recent_context=False,
+            reason="追问涉及企业制度且最近片段不足",
+        )
         rewrite_llm = Mock()
         rewrite_llm.invoke.return_value = Mock(
             query="临时权限最长可以申请多少天？",
@@ -319,7 +312,7 @@ class WorkflowTest(TestCase):
             AIMessage(content="最长可以申请 30 天。"),
         ]
         model = Mock()
-        model.with_structured_output.side_effect = [router_llm, router_llm, rewrite_llm]
+        model.with_structured_output.side_effect = [router_llm, rewrite_llm]
         model.bind_tools.return_value = bound_model
         get_llm_model.return_value = model
         retrieve_knowledge.side_effect = [
@@ -361,18 +354,11 @@ class WorkflowTest(TestCase):
             score=0.92,
         )
         router_llm = Mock()
-        router_llm.invoke.side_effect = [
-            Mock(
-                should_retrieve=True,
-                should_reuse_recent_context=False,
-                reason="首轮涉及企业制度",
-            ),
-            Mock(
-                should_retrieve=False,
-                should_reuse_recent_context=True,
-                reason="最近片段已经包含最长申请天数",
-            ),
-        ]
+        router_llm.invoke.return_value = Mock(
+            should_retrieve=False,
+            should_reuse_recent_context=True,
+            reason="最近片段已经包含最长申请天数",
+        )
         bound_model = Mock()
         bound_model.invoke.side_effect = [
             AIMessage(content="临时权限最长可以申请 30 天。"),

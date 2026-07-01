@@ -16,6 +16,17 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
 from app.agent.llm_client import SYSTEM_PROMPT, build_user_prompt, get_llm_model
+from app.agent.attachment_context import (
+    AttachmentContext,
+    build_attachment_contexts,
+    build_multimodal_user_content,
+    format_image_attachment_placeholders,
+    format_text_attachment_contexts,
+    image_attachment_contexts,
+    with_image_url,
+    text_like_attachment_contexts,
+)
+from app.agent.attachment_content_client import fetch_attachment_data_url
 from app.agent.context_window import build_llm_context_window, estimate_messages_chars
 from app.agent.response_builder import (
     build_citations,
@@ -482,14 +493,17 @@ def rewrite_retrieval_query_node(state: AgentState) -> dict:
                 ),
             },
         ])
-        rewritten_query = result.query.strip()
+        raw_query = getattr(result, "query", "")
+        if not isinstance(raw_query, str):
+            raise ValueError("query rewrite 返回 query 不是字符串")
+        rewritten_query = raw_query.strip()
         if not rewritten_query:
             raise ValueError("query rewrite 返回内容为空")
 
         logger.info(
             "LangGraph 检索问题改写完成，query=%s，reason=%s",
             rewritten_query,
-            result.reason,
+            getattr(result, "reason", ""),
         )
         return {
             "retrieval_query": rewritten_query,
@@ -558,7 +572,7 @@ def call_llm_node(state: AgentState) -> dict:
             state.get("messages", []),
             state.get("conversation_summary", ""),
         ),
-        state["request"],
+        state.get("request"),
     )
 
     # logger.info("call_llm_node 输入消息=%s", messages)
@@ -580,7 +594,6 @@ def call_llm_node(state: AgentState) -> dict:
         len(llm_messages) != len(messages),
         # llm_messages,
     )
-
     
     try:
         llm_with_tools = get_llm_model().bind_tools(list_tools())
@@ -597,13 +610,11 @@ def call_llm_node(state: AgentState) -> dict:
 
 
 def _apply_attachments_to_current_user_message(messages: list[AnyMessage], request) -> list[AnyMessage]:
-    """将本轮聊天附件临时拼到最后一条用户消息，仅影响本次 LLM 调用。"""
-    attachments = [
-        attachment
-        for attachment in getattr(request, "attachments", [])
-        if str(getattr(attachment, "contentText", "") or "").strip()
-    ]
-    if not messages or not attachments:
+    """将本轮聊天附件转换为统一上下文，并增强最后一条用户消息。"""
+    contexts = build_attachment_contexts(getattr(request, "attachments", []))
+    text_contexts = text_like_attachment_contexts(contexts)
+    image_contexts = _hydrate_image_attachment_contexts(image_attachment_contexts(contexts))
+    if not messages or (not text_contexts and not image_contexts):
         return messages
 
     target_index = _last_user_message_index(messages)
@@ -612,10 +623,38 @@ def _apply_attachments_to_current_user_message(messages: list[AnyMessage], reque
 
     current_message = messages[target_index]
     original_content = _get_message_text(current_message)
-    augmented_content = f"{original_content}\n\n{_format_chat_attachments(attachments)}"
+    attachment_sections = []
+    if text_contexts:
+        attachment_sections.append(format_text_attachment_contexts(text_contexts))
+    if image_contexts:
+        attachment_sections.append(format_image_attachment_placeholders(image_contexts))
+    joined_attachment_sections = "\n\n".join(attachment_sections)
+    augmented_text = f"{original_content}\n\n{joined_attachment_sections}"
+    augmented_content = build_multimodal_user_content(augmented_text, image_contexts)
     updated_messages = list(messages)
     updated_messages[target_index] = _copy_message_with_content(current_message, augmented_content)
     return updated_messages
+
+
+def _hydrate_image_attachment_contexts(contexts: list[AttachmentContext]) -> list[AttachmentContext]:
+    """下载图片附件并补充 data URL；失败时保留原上下文并降级为文本占位。"""
+    hydrated_contexts = []
+    for context in contexts:
+        if not context.object_key:
+            hydrated_contexts.append(context)
+            continue
+        try:
+            image_url = fetch_attachment_data_url(context.object_key, context.content_type)
+            hydrated_contexts.append(with_image_url(context, image_url))
+        except Exception as error:
+            logger.warning(
+                "图片附件 data URL 构建失败，fileName=%s，objectKey=%s，异常类型=%s",
+                context.file_name,
+                context.object_key,
+                type(error).__name__,
+            )
+            hydrated_contexts.append(context)
+    return hydrated_contexts
 
 
 def _last_user_message_index(messages: list[AnyMessage]) -> int | None:
@@ -628,25 +667,7 @@ def _last_user_message_index(messages: list[AnyMessage]) -> int | None:
     return None
 
 
-def _format_chat_attachments(attachments: list[Any]) -> str:
-    """格式化聊天附件文本，让 LLM 明确这些内容只属于当前轮问题。"""
-    sections = ["本轮用户上传的附件内容如下，仅用于回答当前问题，不要把附件内容当作长期记忆："]
-    for index, attachment in enumerate(attachments, start=1):
-        truncated = "是" if bool(getattr(attachment, "truncated", False)) else "否"
-        sections.append(
-            "\n".join([
-                f"[附件 {index}]",
-                f"文件名：{getattr(attachment, 'fileName', '')}",
-                f"类型：{getattr(attachment, 'contentType', 'UNKNOWN')}",
-                f"原始字符数：{getattr(attachment, 'charCount', 0)}，是否截断：{truncated}",
-                "内容：",
-                str(getattr(attachment, "contentText", "") or "").strip(),
-            ])
-        )
-    return "\n\n".join(sections)
-
-
-def _copy_message_with_content(message: AnyMessage, content: str) -> AnyMessage:
+def _copy_message_with_content(message: AnyMessage, content: Any) -> AnyMessage:
     """复制消息并替换 content，避免修改 checkpointer 中的原始消息对象。"""
     if isinstance(message, dict):
         copied = dict(message)

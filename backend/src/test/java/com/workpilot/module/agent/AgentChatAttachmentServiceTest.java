@@ -1,5 +1,6 @@
 package com.workpilot.module.agent;
 
+import com.workpilot.pojo.dto.AgentChatAttachment;
 import com.workpilot.service.impl.AgentChatAttachmentService;
 import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.parser.DocumentParserService;
@@ -10,7 +11,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -45,19 +48,42 @@ class AgentChatAttachmentServiceTest {
     }
 
     @Test
-    void parseAndStoreConvertsUnsupportedFormatReason() {
+    void parseAndStoreAcceptsImageAttachmentWithoutTextParsing() {
         MockMultipartFile file = new MockMultipartFile(
                 "files",
                 "photo.png",
                 "image/png",
                 "fake-image".getBytes()
         );
-        when(documentParserService.parse(eq("photo.png"), eq("image/png"), any()))
+
+        List<AgentChatAttachment> attachments = service.parseAndStore(List.of(file));
+
+        assertThat(attachments).hasSize(1);
+        AgentChatAttachment attachment = attachments.get(0);
+        assertThat(attachment.fileName()).isEqualTo("photo.png");
+        assertThat(attachment.contentType()).isEqualTo("image/png");
+        assertThat(attachment.modality()).isEqualTo("image");
+        assertThat(attachment.contentText()).isEmpty();
+        assertThat(attachment.charCount()).isZero();
+        assertThat(attachment.truncated()).isFalse();
+        verify(documentParserService, never()).parse(any(), any(), any());
+        verify(objectStorageService).upload(any(), aryEq("fake-image".getBytes()), eq("image/png"));
+    }
+
+    @Test
+    void parseAndStoreConvertsUnsupportedFormatReason() {
+        MockMultipartFile file = new MockMultipartFile(
+                "files",
+                "archive.zip",
+                "application/zip",
+                "fake-zip".getBytes()
+        );
+        when(documentParserService.parse(eq("archive.zip"), eq("application/zip"), any()))
                 .thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv 格式的文档"));
 
         assertThatThrownBy(() -> service.parseAndStore(List.of(file)))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("附件 photo.png 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv");
+                .hasMessageContaining("附件 archive.zip 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp");
 
         verify(objectStorageService, never()).upload(any(), any(), any());
     }

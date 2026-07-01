@@ -25,7 +25,7 @@ from app.agent.nodes import (
 from app.agent.state import add_conversation_turns
 from app.config import config
 from app.observability import get_llm_fallback_count
-from app.schemas import AgentChatRequest, KnowledgeContextItem
+from app.schemas import AgentChatAttachment, AgentChatRequest, KnowledgeContextItem
 
 
 class NodesTest(TestCase):
@@ -400,6 +400,77 @@ class NodesTest(TestCase):
         model.bind_tools.assert_called_once()
         bound_model.invoke.assert_called_once_with(messages)
         self.assertEqual([response], result["messages"])
+
+    @patch("app.agent.nodes.fetch_attachment_data_url", return_value="data:image/png;base64,aGk=")
+    @patch("app.agent.nodes.get_llm_model")
+    def test_call_llm_node_adds_image_attachment_as_multimodal_content(self, get_llm_model, fetch_attachment_data_url):
+        model = Mock()
+        bound_model = Mock()
+        response = AIMessage(content="回答")
+        model.bind_tools.return_value = bound_model
+        bound_model.invoke.return_value = response
+        get_llm_model.return_value = model
+        request = AgentChatRequest(
+            conversation_id="conv-image",
+            message="看看这张图",
+            attachments=[
+                AgentChatAttachment(
+                    fileName="screen.png",
+                    contentType="image/png",
+                    modality="image",
+                    objectKey="agent-attachments/screen.png",
+                )
+            ],
+        )
+
+        result = call_llm_node({
+            "request": request,
+            "messages": [{"role": "user", "content": "看看这张图"}],
+        })
+
+        llm_messages = bound_model.invoke.call_args.args[0]
+        content = llm_messages[0]["content"]
+        self.assertEqual([response], result["messages"])
+        self.assertIsInstance(content, list)
+        self.assertIn("已附加 image_url", content[0]["text"])
+        self.assertEqual("下面是图片 1：screen.png（image/png）。", content[1]["text"])
+        self.assertEqual({"url": "data:image/png;base64,aGk="}, content[2]["image_url"])
+        fetch_attachment_data_url.assert_called_once_with("agent-attachments/screen.png", "image/png")
+
+    @patch("app.agent.nodes.fetch_attachment_data_url", side_effect=RuntimeError("download failed"))
+    @patch("app.agent.nodes.get_llm_model")
+    def test_call_llm_node_keeps_text_placeholder_when_image_download_fails(self, get_llm_model, fetch_attachment_data_url):
+        model = Mock()
+        bound_model = Mock()
+        response = AIMessage(content="回答")
+        model.bind_tools.return_value = bound_model
+        bound_model.invoke.return_value = response
+        get_llm_model.return_value = model
+        request = AgentChatRequest(
+            conversation_id="conv-image",
+            message="看看这张图",
+            attachments=[
+                AgentChatAttachment(
+                    fileName="screen.png",
+                    contentType="image/png",
+                    modality="image",
+                    objectKey="agent-attachments/screen.png",
+                )
+            ],
+        )
+
+        result = call_llm_node({
+            "request": request,
+            "messages": [{"role": "user", "content": "看看这张图"}],
+        })
+
+        llm_messages = bound_model.invoke.call_args.args[0]
+        content = llm_messages[0]["content"]
+        self.assertEqual([response], result["messages"])
+        self.assertIsInstance(content, str)
+        self.assertIn("未获取到 image_url", content)
+        self.assertIn("agent-attachments/screen.png", content)
+        fetch_attachment_data_url.assert_called_once_with("agent-attachments/screen.png", "image/png")
 
     @patch.object(config, "AGENT_CONTEXT_MAX_CHARS", 1000)
     @patch.object(config, "AGENT_CONTEXT_RECENT_MESSAGES", 5)

@@ -53,6 +53,7 @@ class AgentChatAttachment(BaseModel):
 
     fileName: str = ""
     contentType: str = "UNKNOWN"
+    modality: str = "unknown"
     objectKey: str = ""
     contentText: str = ""
     fileSize: int = 0

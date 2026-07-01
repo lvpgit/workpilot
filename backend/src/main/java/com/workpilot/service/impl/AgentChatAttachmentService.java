@@ -11,13 +11,14 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 
 /**
- * Agent 聊天附件服务：负责解析本轮上传附件并生成临时 LLM 上下文。
+ * Agent 聊天附件服务：负责保存本轮上传附件，并生成可透传给 ai-service 的附件上下文。
  */
 @Service
 public class AgentChatAttachmentService {
@@ -58,9 +59,26 @@ public class AgentChatAttachmentService {
             String fileName = normalizeFileName(file.getOriginalFilename());
             validateUploadFile(file, fileName);
             byte[] content = readContent(file, fileName);
+            String contentType = normalizeMimeType(file.getContentType());
             String objectKey = buildObjectKey(fileName);
-            ParsedDocument parsedDocument = parseAttachment(fileName, file.getContentType(), content);
-            objectStorageService.upload(objectKey, content, normalizeMimeType(file.getContentType()));
+
+            if (isSupportedImageAttachment(fileName, contentType)) {
+                objectStorageService.upload(objectKey, content, contentType);
+                attachments.add(new AgentChatAttachment(
+                        fileName,
+                        contentType,
+                        "image",
+                        objectKey,
+                        "",
+                        file.getSize(),
+                        0,
+                        false
+                ));
+                continue;
+            }
+
+            ParsedDocument parsedDocument = parseAttachment(fileName, contentType, content);
+            objectStorageService.upload(objectKey, content, normalizeMimeType(parsedDocument.contentType()));
 
             String parsedText = parsedDocument.contentText();
             int originalCharCount = parsedText.length();
@@ -72,6 +90,7 @@ public class AgentChatAttachmentService {
             attachments.add(new AgentChatAttachment(
                     fileName,
                     parsedDocument.contentType(),
+                    classifyTextualModality(fileName, parsedDocument.contentType()),
                     objectKey,
                     contextText,
                     file.getSize(),
@@ -114,6 +133,30 @@ public class AgentChatAttachmentService {
         }
     }
 
+    /** 判断附件是否是当前聊天链路支持的图片类型。 */
+    private boolean isSupportedImageAttachment(String fileName, String mimeType) {
+        String normalizedMimeType = normalizeMimeType(mimeType).toLowerCase(Locale.ROOT);
+        String normalizedFileName = fileName.toLowerCase(Locale.ROOT);
+        return normalizedMimeType.equals("image/png")
+                || normalizedMimeType.equals("image/jpeg")
+                || normalizedMimeType.equals("image/jpg")
+                || normalizedMimeType.equals("image/webp")
+                || normalizedFileName.endsWith(".png")
+                || normalizedFileName.endsWith(".jpg")
+                || normalizedFileName.endsWith(".jpeg")
+                || normalizedFileName.endsWith(".webp");
+    }
+
+    /** 根据文本类附件的 MIME 和扩展名归类模态，供 ai-service 构建统一附件上下文。 */
+    private String classifyTextualModality(String fileName, String mimeType) {
+        String normalizedMimeType = normalizeMimeType(mimeType).toLowerCase(Locale.ROOT);
+        String normalizedFileName = fileName.toLowerCase(Locale.ROOT);
+        if (normalizedMimeType.startsWith("text/") || normalizedFileName.endsWith(".txt") || normalizedFileName.endsWith(".md") || normalizedFileName.endsWith(".csv")) {
+            return "text";
+        }
+        return "document";
+    }
+
     /** 调用文档解析器解析聊天附件，并把解析错误转换成面向附件上传的提示。 */
     private ParsedDocument parseAttachment(String fileName, String mimeType, byte[] content) {
         try {
@@ -137,10 +180,10 @@ public class AgentChatAttachmentService {
     private String buildAttachmentParseErrorMessage(String fileName, String reason) {
         String normalizedReason = reason == null ? "" : reason.trim();
         if (normalizedReason.contains("仅支持")) {
-            return "附件 %s 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv".formatted(fileName);
+            return "附件 %s 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp".formatted(fileName);
         }
         if (normalizedReason.contains("未解析出有效文本")) {
-            return "附件 %s 未解析出有效文本，暂不支持图片、扫描件或空文件".formatted(fileName);
+            return "附件 %s 未解析出有效文本，请确认文档内容不是空文件或纯扫描件".formatted(fileName);
         }
         if (normalizedReason.isBlank()) {
             return "附件 %s 解析失败，请确认文件未损坏且格式受支持".formatted(fileName);

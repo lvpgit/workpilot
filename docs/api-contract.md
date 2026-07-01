@@ -192,9 +192,9 @@ knowledge://document/1/chunk/10 score=0.9100
 
 `POST /api/agent/runs/with-attachments`
 
-创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。附件会由后端复用文档解析器提取文本，并随 run 请求透传给 ai-service；附件内容只参与本轮 LLM 上下文，不入知识库、不写 Qdrant、不作为长期记忆保存。
+创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。文本/文档附件会由后端复用文档解析器提取文本；图片附件会保存到 MinIO，并由 ai-service 通过内部附件下载接口转成 `data:image/...;base64` 后作为多模态 `image_url` 输入传给 LLM。附件内容只参与本轮 LLM 上下文，不入知识库、不写 Qdrant、不作为长期记忆保存。
 
-当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`。当前不支持图片、截图和扫描件；这类文件后续需要 OCR 或多模态模型能力。
+当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.png`、`.jpg`、`.jpeg`、`.webp`。扫描 PDF、音频、视频暂未接入。
 
 请求字段：
 
@@ -209,15 +209,27 @@ knowledge://document/1/chunk/10 score=0.9100
 ```json
 {
   "conversation_id": "conv-001",
-  "message": "请根据附件总结关键风险",
+  "message": "请根据附件总结关键风险，并说明截图里有什么问题",
   "attachments": [
     {
       "fileName": "risk-report.pdf",
-      "contentType": "PDF",
+      "contentType": "application/pdf",
+      "modality": "text",
       "objectKey": "agent-attachments/2026-07-01/...",
       "contentText": "解析后的附件文本片段...",
       "charCount": 12000,
-      "truncated": true
+      "truncated": true,
+      "fileSize": 204800
+    },
+    {
+      "fileName": "screen.png",
+      "contentType": "image/png",
+      "modality": "image",
+      "objectKey": "agent-attachments/2026-07-01/...",
+      "contentText": "",
+      "charCount": 0,
+      "truncated": false,
+      "fileSize": 102400
     }
   ]
 }
@@ -475,6 +487,22 @@ limit: 可选，默认 10，最大 50
 }
 ```
 
+`GET /api/internal/agent-tools/attachments/content`
+
+供 ai-service 下载聊天附件原始 bytes，用于本地多模态图片转 `data:image/...;base64`。该接口不直接提供给前端，使用内部共享 token 鉴权，并限制 `objectKey` 必须位于 `agent-attachments/` 前缀下。
+
+```http
+X-Internal-Agent-Token: dev-agent-tool-token
+```
+
+查询参数：
+
+```text
+objectKey: 必填，聊天附件对象存储 key，例如 agent-attachments/2026-07-01/xxx-screen.png
+contentType: 可选，用于返回响应 Content-Type，例如 image/png
+```
+
+响应：原始文件 bytes，`Cache-Control: no-store`。
 `POST /api/internal/agent-tools/tickets`
 
 供 ai-service 的 `create_ticket` 敏感写工具调用，不直接提供给前端。该接口同样使用内部共享 token 鉴权：

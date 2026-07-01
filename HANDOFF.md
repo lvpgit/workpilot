@@ -24,10 +24,10 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 知识库治理已完成第一版：主文档 + 多版本 + active version + 状态隔离 + 版本详情/差异/回滚/删除/清理。
 - RAG 增强已完成第一轮：标题/段落感知切片、dense/sparse 索引、Qdrant native hybrid search、本地 reranker 和离线评估。
 - 文档格式增强已完成第一版：支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`，解析结果保存为 `ParsedDocumentBlock`，chunker 优先按 block 切分。
-- 聊天附件第一版已完成并联调通过：前端可上传 `.txt/.md/.pdf/.docx/.xlsx/.csv`，后端复用解析器提取文本，ai-service 只把附件内容临时加入本轮 LLM 上下文。
+- 聊天附件多模态图片链路已完成并联调通过：文本/文档附件会解析为本轮上下文，图片附件会保存到 MinIO，ai-service 通过 backend 内部接口下载 bytes 并转为 `data:image/...;base64`，再以 `image_url` 传给支持视觉输入的 LLM。
 - chunk 已保存 `source_block_type` 和 `source_metadata_json`，可记录 PDF 页码、表格 sheet/行号等定位信息。
 
-下一步优先做：**聊天附件能力边界补全和图片/OCR 多模态入口规划**。当前聊天附件只支持可解析为文本的文件；图片、截图和扫描件尚未接入，后续需要 OCR 或多模态模型能力。
+下一步优先做：**多模态附件能力增强**。当前图片附件已能参与本轮问答，但不做 OCR/视觉摘要持久化，不进入知识库或 Qdrant；音频、视频和扫描 PDF 仍未接入。
 
 ## 历史阶段摘要
 
@@ -36,13 +36,13 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 2026-06 中旬：完成 `search_tickets`、`web_search`、`create_ticket`、`update_ticket_status` 等工具，并接入信息来源路由和人工确认。
 - 2026-06 中下旬：完成 RAG 第一轮增强，包括 native hybrid search、本地 reranker、离线评估和最近知识片段复用。
 - 2026-06 下旬：完成知识库文档版本治理、详情页、版本差异、回滚、删除、停用/启用、手动物理清理。
-- 2026-06 底至 2026-07-01：完成文档多格式解析、block-aware chunk 和聊天附件第一版，当前支持 `.txt/.md/.pdf/.docx/.xlsx/.csv` 文本化解析。
+- 2026-06 底至 2026-07-01：完成文档多格式解析、block-aware chunk、聊天附件文本化解析，以及图片附件多模态问答链路。
 
 ## 当前已完成能力
 
 - 前端：工作台、知识库、工单、审计日志、会话历史、SSE 流式回答、人工确认卡片、聊天附件上传。
 - 后端：登录/权限、Redis Session、Agent run、会话锁、工单、知识库治理、内部工具接口、审计日志。
-- ai-service：LangGraph 工作流、RAG 路由、工具调用、联网搜索、interrupt/resume、Redis checkpointer、上下文裁剪、摘要和本轮附件上下文拼接。
+- ai-service：LangGraph 工作流、RAG 路由、工具调用、联网搜索、interrupt/resume、Redis checkpointer、上下文裁剪、摘要、本轮附件上下文拼接和图片附件多模态 `image_url` 输入。
 - RAG：文档解析、结构化 block、chunk 元数据、dense/sparse hybrid search、本地 reranker、版本/状态过滤和评估脚本。
 - 存储：MySQL、Redis、Redis checkpoint、MinIO、Qdrant 均已接入本地开发链路。
 
@@ -130,13 +130,13 @@ npm.cmd run build
 
 ## 下一步建议继续做
 
-当前状态：知识库文档格式增强和聊天附件第一版都已跑通。知识库上传文件会进入 `block -> chunk -> embedding -> Qdrant -> 检索` 链路；聊天附件只在本轮问答中临时解析并提供给 LLM，不入知识库和向量库。
+当前状态：知识库文档格式增强、聊天附件文本解析和图片多模态问答都已跑通。知识库上传文件会进入 `block -> chunk -> embedding -> Qdrant -> 检索` 链路；聊天附件只在本轮问答中临时提供给 LLM，不入知识库和向量库。
 
 建议后续顺序：
 
 1. 聊天附件边界补全：必要时记录附件文件名、解析失败原因和更明确的前端提示。
-2. 图片/OCR 入口：支持图片、截图和扫描 PDF 的文本提取，或评估多模态模型直读图片。
-3. 真正多模态能力：截图报错分析、架构图理解、图片内容问答。
+2. 图片多模态增强：完善多图展示、图片失败降级提示，必要时补 OCR 或视觉摘要记录。
+3. 后续模态入口：扫描 PDF OCR、音频 ASR、视频抽帧和摘要。
 4. 引用定位展示暂不细化，当前保持文档名、chunk 和相似度级别即可。
 
 暂缓：单独 category filter、权限感知检索、query decomposition、context compression、线上反馈闭环和生产级 SSE/并发治理。
@@ -146,7 +146,7 @@ npm.cmd run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md 和 docs/roadmap.md，然后继续聊天附件边界补全或图片/OCR 多模态入口。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/rag.md 和 docs/roadmap.md，然后继续多模态附件增强、OCR/ASR 或图片内容持久化。
 ```
 
 如果继续人工确认主线，可以说：

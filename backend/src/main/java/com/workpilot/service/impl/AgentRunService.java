@@ -648,6 +648,7 @@ public class AgentRunService {
                 .map(attachment -> new AgentRunAttachmentResponse(
                         attachment.fileName(),
                         attachment.contentType(),
+                        attachment.modality(),
                         attachment.objectKey(),
                         attachment.fileSize(),
                         attachment.charCount(),

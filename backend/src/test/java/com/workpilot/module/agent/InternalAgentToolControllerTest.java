@@ -3,8 +3,10 @@ package com.workpilot.module.agent;
 import com.workpilot.controller.InternalAgentToolController;
 import com.workpilot.pojo.dto.CreateTicketRequest;
 import com.workpilot.pojo.vo.TicketResponse;
+import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.impl.TicketService;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -19,8 +21,10 @@ import static org.mockito.Mockito.when;
 /** InternalAgentToolController 单元测试：验证内部 token 鉴权和只读工单查询参数传递。 */
 class InternalAgentToolControllerTest {
     private final TicketService ticketService = mock(TicketService.class);
+    private final ObjectStorageService objectStorageService = mock(ObjectStorageService.class);
     private final InternalAgentToolController controller = new InternalAgentToolController(
             ticketService,
+            objectStorageService,
             "token-1"
     );
 
@@ -50,6 +54,29 @@ class InternalAgentToolControllerTest {
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().title()).isEqualTo("支付失败");
         verify(ticketService).search(1,"支付", "OPEN", "HIGH", 5);
+    }
+
+    @Test
+    void downloadAttachmentContentReturnsBytesForAgentAttachment() {
+        byte[] content = "image-bytes".getBytes();
+        when(objectStorageService.download("agent-attachments/2026-07-01/screen.png")).thenReturn(content);
+
+        ResponseEntity<byte[]> response = controller.downloadAttachmentContent(
+                "token-1",
+                "agent-attachments/2026-07-01/screen.png",
+                "image/png"
+        );
+
+        assertThat(response.getBody()).isEqualTo(content);
+        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/png");
+        verify(objectStorageService).download("agent-attachments/2026-07-01/screen.png");
+    }
+
+    @Test
+    void downloadAttachmentContentRejectsNonAgentAttachmentKey() {
+        assertThatThrownBy(() -> controller.downloadAttachmentContent("token-1", "knowledge-documents/a.pdf", "application/pdf"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("附件 objectKey 不合法");
     }
 
     @Test

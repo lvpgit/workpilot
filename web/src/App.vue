@@ -1512,7 +1512,7 @@ onUnmounted(() => {
                 ref="agentAttachmentInput"
                 type="file"
                 multiple
-                accept=".txt,.md,.pdf,.docx,.xlsx,.csv"
+                accept=".txt,.md,.pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
                 :disabled="loading || agentRunning || !canRunAgent()"
                 @change="onAgentAttachmentsChanged"
               />
