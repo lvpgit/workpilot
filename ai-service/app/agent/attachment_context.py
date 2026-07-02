@@ -19,6 +19,8 @@ class AttachmentContext:
     image_url: str | None = None
     transcript: str | None = None
     visual_summary: str | None = None
+    status: str = "unknown"
+    error_message: str = ""
 
 
 SUPPORTED_MODALITIES: set[str] = {"text", "document", "image", "audio", "video", "unknown"}
@@ -52,6 +54,8 @@ def build_attachment_context(attachment: Any) -> AttachmentContext:
         file_size=max(int(getattr(attachment, "fileSize", 0) or 0), 0),
         char_count=max(int(getattr(attachment, "charCount", 0) or 0), len(content_text)),
         truncated=bool(getattr(attachment, "truncated", False)),
+        status=str(getattr(attachment, "status", "unknown") or "unknown"),
+        error_message=str(getattr(attachment, "errorMessage", "") or ""),
     )
 
 
@@ -108,6 +112,7 @@ def format_text_attachment_contexts(contexts: list[AttachmentContext]) -> str:
                 f"类型：{context.content_type}",
                 f"模态：{context.modality}",
                 f"原始字符数：{context.char_count}，是否截断：{truncated}",
+                f"处理状态：{context.status}",
                 "内容：",
                 context.content_text.strip(),
             ])

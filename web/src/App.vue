@@ -36,6 +36,7 @@ import {
   ApiError,
   type AuditLog,
   type AgentConversation,
+  type AgentRunAttachment,
   type AgentChatResponse,
   type AgentHumanInterruptEvent,
   type AgentRunAnswerDeltaEvent,
@@ -1227,7 +1228,7 @@ function buildAgentTicketDescription(result: AgentChatResponse) {
   const steps = result.steps.length > 0 ? result.steps.map((step, index) => `${index + 1}. ${step}`).join('\n') : '无'
   const citations = result.citations.length > 0 ? result.citations.join('\n') : '无'
   const attachments = result.attachments.length > 0
-    ? result.attachments.map((attachment) => `${attachment.fileName}（${formatFileSize(attachment.fileSize)}）`).join('\n')
+    ? result.attachments.map(formatAttachmentDescription).join('\n')
     : '无'
 
   return [
@@ -1262,7 +1263,7 @@ function buildHistoryTicketDescription(run: AgentRunHistoryItem) {
   const steps = run.steps.length > 0 ? run.steps.map((step, index) => `${index + 1}. ${step}`).join('\n') : '无'
   const citations = run.citations.length > 0 ? run.citations.join('\n') : '无'
   const attachments = run.attachments.length > 0
-    ? run.attachments.map((attachment) => `${attachment.fileName}（${formatFileSize(attachment.fileSize)}）`).join('\n')
+    ? run.attachments.map(formatAttachmentDescription).join('\n')
     : '无'
 
   return [
@@ -1376,6 +1377,66 @@ function formatFileSize(value?: number | null) {
   if (value < 1024) return `${value} B`
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
   return `${(value / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** 判断本地待上传文件的模态，用于上传前附件列表展示。 */
+function selectedFileModalityLabel(file: File) {
+  const type = file.type.toLowerCase()
+  const name = file.name.toLowerCase()
+  if (type.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(name)) return '图片'
+  if (type.startsWith('text/') || /\.(txt|md|csv)$/.test(name)) return '文本'
+  return '文档'
+}
+
+/** 将后端附件模态转换为前端展示文案。 */
+function attachmentModalityLabel(attachment: AgentRunAttachment) {
+  const modality = (attachment.modality || '').toLowerCase()
+  const labels: Record<string, string> = {
+    image: '图片',
+    text: '文本',
+    document: '文档',
+    audio: '音频',
+    video: '视频'
+  }
+  return labels[modality] || '附件'
+}
+
+/** 将附件处理状态转换为前端展示文案。 */
+function attachmentStatusLabel(attachment: AgentRunAttachment) {
+  const status = (attachment.status || '').toLowerCase()
+  if (attachment.errorMessage) return `处理失败：${attachment.errorMessage}`
+  const labels: Record<string, string> = {
+    parsed: '已解析',
+    truncated: '已截断',
+    image_ready: '图片直传',
+    parse_failed: '解析失败',
+    unavailable: '不可用',
+    unknown: '已接收'
+  }
+  return labels[status] || labels.unknown
+}
+
+/** 返回附件状态样式类名，突出截断或失败状态。 */
+function attachmentStatusClass(attachment: AgentRunAttachment) {
+  const status = (attachment.status || '').toLowerCase()
+  if (attachment.errorMessage || status.includes('failed') || status === 'unavailable') return 'is-error'
+  if (status === 'truncated') return 'is-warning'
+  if (status === 'image_ready') return 'is-image'
+  return 'is-ok'
+}
+
+/** 构造附件元数据展示文本，供结果面板、历史记录和工单描述复用。 */
+function formatAttachmentDescription(attachment: AgentRunAttachment) {
+  const parts = [
+    attachment.fileName,
+    formatFileSize(attachment.fileSize),
+    attachmentModalityLabel(attachment),
+    attachmentStatusLabel(attachment)
+  ]
+  if (attachment.truncated && !parts.includes('已截断')) {
+    parts.push('已截断')
+  }
+  return parts.filter(Boolean).join(' · ')
 }
 
 function conversationLabel(conversation: AgentConversation) {
@@ -1527,8 +1588,9 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-if="agentAttachmentFiles.length > 0" class="attachment-list">
-              <span v-for="file in agentAttachmentFiles" :key="`${file.name}-${file.size}-${file.lastModified}`">
-                {{ file.name }} · {{ formatFileSize(file.size) }}
+              <span class="attachment-chip" v-for="file in agentAttachmentFiles" :key="`${file.name}-${file.size}-${file.lastModified}`">
+                <strong>{{ file.name }}</strong>
+                <small>{{ formatFileSize(file.size) }} · {{ selectedFileModalityLabel(file) }} · 待上传</small>
               </span>
             </div>
           </div>
@@ -1545,8 +1607,14 @@ onUnmounted(() => {
               {{ agentResult.answer || (agentRunning ? '正在等待 Agent 返回最终回答...' : '暂无回答') }}
             </p>
             <div v-if="agentResult.attachments.length > 0" class="attachment-list result-attachment-list">
-              <span v-for="attachment in agentResult.attachments" :key="`${agentResult.conversationId}-${attachment.objectKey || attachment.fileName}`">
-                {{ attachment.fileName }} · {{ formatFileSize(attachment.fileSize) }}
+              <span
+                class="attachment-chip"
+                :class="attachmentStatusClass(attachment)"
+                v-for="attachment in agentResult.attachments"
+                :key="`${agentResult.conversationId}-${attachment.objectKey || attachment.fileName}`"
+              >
+                <strong>{{ attachment.fileName }}</strong>
+                <small>{{ formatFileSize(attachment.fileSize) }} · {{ attachmentModalityLabel(attachment) }} · {{ attachmentStatusLabel(attachment) }}</small>
               </span>
             </div>
             <div class="meta-grid">
@@ -1698,8 +1766,14 @@ onUnmounted(() => {
                 <p>{{ run.userMessage }}</p>
               </div>
               <div v-if="run.attachments.length > 0" class="attachment-list history-attachment-list">
-                <span v-for="attachment in run.attachments" :key="`${run.runId}-${attachment.objectKey || attachment.fileName}`">
-                  {{ attachment.fileName }} · {{ formatFileSize(attachment.fileSize) }}
+                <span
+                  class="attachment-chip"
+                  :class="attachmentStatusClass(attachment)"
+                  v-for="attachment in run.attachments"
+                  :key="`${run.runId}-${attachment.objectKey || attachment.fileName}`"
+                >
+                  <strong>{{ attachment.fileName }}</strong>
+                  <small>{{ formatFileSize(attachment.fileSize) }} · {{ attachmentModalityLabel(attachment) }} · {{ attachmentStatusLabel(attachment) }}</small>
                 </span>
               </div>
               <div class="history-message assistant">

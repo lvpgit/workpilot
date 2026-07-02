@@ -567,13 +567,14 @@ def prepare_prompt_node(state: AgentState) -> dict:
 
 def call_llm_node(state: AgentState) -> dict:
     """调用 LLM 节点"""
-    messages = _apply_attachments_to_current_user_message(
+    messages, attachment_observations = _apply_attachments_to_current_user_message(
         _build_messages_with_summary(
             state.get("messages", []),
             state.get("conversation_summary", ""),
         ),
         state.get("request"),
     )
+    tool_observations = _append_unique_observations(state.get("tool_observations", []), attachment_observations)
 
     # logger.info("call_llm_node 输入消息=%s", messages)
     if not messages:
@@ -603,23 +604,24 @@ def call_llm_node(state: AgentState) -> dict:
         else:
             response = _stream_llm_response(llm_with_tools, llm_messages, stream_writer)
         # logger.info("call_llm_node 调用成功，消息=%s", response)
-        return {"messages": [response], "error": None}
+        return {"messages": [response], "error": None, "tool_observations": tool_observations}
     except Exception as error:
         logger.exception("LangGraph LLM 调用失败，异常类型=%s", type(error).__name__)
-        return {"error": type(error).__name__}
+        return {"error": type(error).__name__, "tool_observations": tool_observations}
 
 
-def _apply_attachments_to_current_user_message(messages: list[AnyMessage], request) -> list[AnyMessage]:
+def _apply_attachments_to_current_user_message(messages: list[AnyMessage], request) -> tuple[list[AnyMessage], list[str]]:
     """将本轮聊天附件转换为统一上下文，并增强最后一条用户消息。"""
     contexts = build_attachment_contexts(getattr(request, "attachments", []))
     text_contexts = text_like_attachment_contexts(contexts)
-    image_contexts = _hydrate_image_attachment_contexts(image_attachment_contexts(contexts))
+    image_contexts, image_observations = _hydrate_image_attachment_contexts(image_attachment_contexts(contexts))
+    attachment_observations = _build_attachment_observations(text_contexts, image_contexts, image_observations)
     if not messages or (not text_contexts and not image_contexts):
-        return messages
+        return messages, attachment_observations
 
     target_index = _last_user_message_index(messages)
     if target_index is None:
-        return messages
+        return messages, attachment_observations
 
     current_message = messages[target_index]
     original_content = _get_message_text(current_message)
@@ -633,15 +635,48 @@ def _apply_attachments_to_current_user_message(messages: list[AnyMessage], reque
     augmented_content = build_multimodal_user_content(augmented_text, image_contexts)
     updated_messages = list(messages)
     updated_messages[target_index] = _copy_message_with_content(current_message, augmented_content)
-    return updated_messages
+    return updated_messages, attachment_observations
 
 
-def _hydrate_image_attachment_contexts(contexts: list[AttachmentContext]) -> list[AttachmentContext]:
-    """下载图片附件并补充 data URL；失败时保留原上下文并降级为文本占位。"""
+def _append_unique_observations(existing: list[str], updates: list[str]) -> list[str]:
+    """合并执行观测信息，并保持顺序去重，避免多轮 LLM 调用重复展示附件状态。"""
+    merged: list[str] = []
+    seen: set[str] = set()
+    for item in [*existing, *updates]:
+        if not isinstance(item, str) or not item.strip() or item in seen:
+            continue
+        merged.append(item)
+        seen.add(item)
+    return merged
+
+def _build_attachment_observations(
+    text_contexts: list[AttachmentContext],
+    image_contexts: list[AttachmentContext],
+    image_observations: list[str],
+) -> list[str]:
+    """构建附件处理观测信息，供 SSE step 和最终 steps 展示附件边界状态。"""
+    observations: list[str] = []
+    attachment_count = len(text_contexts) + len(image_contexts)
+    if attachment_count > 0:
+        observations.append(f"attachment_count={attachment_count}")
+    for context in text_contexts:
+        if context.truncated:
+            observations.append(f"attachment_truncated={context.file_name}")
+    for context in image_contexts:
+        image_status = "image_url_ready" if context.image_url else "image_url_missing"
+        observations.append(f"attachment_image={context.file_name}; status={image_status}")
+    observations.extend(image_observations)
+    return observations
+
+
+def _hydrate_image_attachment_contexts(contexts: list[AttachmentContext]) -> tuple[list[AttachmentContext], list[str]]:
+    """下载图片附件并补充 data URL；失败时保留原上下文并生成可展示降级说明。"""
     hydrated_contexts = []
+    observations: list[str] = []
     for context in contexts:
         if not context.object_key:
             hydrated_contexts.append(context)
+            observations.append(f"attachment_image_unavailable={context.file_name}; reason=missing_object_key")
             continue
         try:
             image_url = fetch_attachment_data_url(context.object_key, context.content_type)
@@ -653,8 +688,9 @@ def _hydrate_image_attachment_contexts(contexts: list[AttachmentContext]) -> lis
                 context.object_key,
                 type(error).__name__,
             )
+            observations.append(f"attachment_image_unavailable={context.file_name}; reason={type(error).__name__}")
             hydrated_contexts.append(context)
-    return hydrated_contexts
+    return hydrated_contexts, observations
 
 
 def _last_user_message_index(messages: list[AnyMessage]) -> int | None:
@@ -986,7 +1022,10 @@ def execute_tools_node(state: AgentState) -> dict:
             "messages": tool_results["messages"],
             "tool_rounds": tool_rounds + 1,
             "error": None,
-            "tool_observations": tool_results["tool_observations"],
+            "tool_observations": _append_unique_observations(
+                state.get("tool_observations", []),
+                tool_results["tool_observations"],
+            ),
         }
     except GraphInterrupt:
         logger.info("LangGraph 工具调用触发 interrupt，交由 LangGraph runtime 暂停 graph")

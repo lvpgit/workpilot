@@ -652,7 +652,9 @@ public class AgentRunService {
                         attachment.objectKey(),
                         attachment.fileSize(),
                         attachment.charCount(),
-                        attachment.truncated()
+                        attachment.truncated(),
+                        attachment.status(),
+                        attachment.errorMessage()
                 ))
                 .toList();
     }

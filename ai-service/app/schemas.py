@@ -59,6 +59,8 @@ class AgentChatAttachment(BaseModel):
     fileSize: int = 0
     charCount: int = 0
     truncated: bool = False
+    status: str = "unknown"
+    errorMessage: str = ""
 
 class AgentChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)

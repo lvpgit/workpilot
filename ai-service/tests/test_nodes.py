@@ -435,6 +435,8 @@ class NodesTest(TestCase):
         self.assertIn("已附加 image_url", content[0]["text"])
         self.assertEqual("下面是图片 1：screen.png（image/png）。", content[1]["text"])
         self.assertEqual({"url": "data:image/png;base64,aGk="}, content[2]["image_url"])
+        self.assertIn("attachment_count=1", result["tool_observations"])
+        self.assertIn("attachment_image=screen.png; status=image_url_ready", result["tool_observations"])
         fetch_attachment_data_url.assert_called_once_with("agent-attachments/screen.png", "image/png")
 
     @patch("app.agent.nodes.fetch_attachment_data_url", side_effect=RuntimeError("download failed"))
@@ -470,6 +472,9 @@ class NodesTest(TestCase):
         self.assertIsInstance(content, str)
         self.assertIn("未获取到 image_url", content)
         self.assertIn("agent-attachments/screen.png", content)
+        self.assertIn("attachment_count=1", result["tool_observations"])
+        self.assertIn("attachment_image=screen.png; status=image_url_missing", result["tool_observations"])
+        self.assertIn("attachment_image_unavailable=screen.png; reason=RuntimeError", result["tool_observations"])
         fetch_attachment_data_url.assert_called_once_with("agent-attachments/screen.png", "image/png")
 
     @patch.object(config, "AGENT_CONTEXT_MAX_CHARS", 1000)

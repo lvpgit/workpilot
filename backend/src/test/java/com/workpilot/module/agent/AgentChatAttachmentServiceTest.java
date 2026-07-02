@@ -4,6 +4,7 @@ import com.workpilot.pojo.dto.AgentChatAttachment;
 import com.workpilot.service.impl.AgentChatAttachmentService;
 import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.parser.DocumentParserService;
+import com.workpilot.service.parser.ParsedDocument;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
@@ -66,8 +67,33 @@ class AgentChatAttachmentServiceTest {
         assertThat(attachment.contentText()).isEmpty();
         assertThat(attachment.charCount()).isZero();
         assertThat(attachment.truncated()).isFalse();
+        assertThat(attachment.status()).isEqualTo("image_ready");
+        assertThat(attachment.errorMessage()).isEmpty();
         verify(documentParserService, never()).parse(any(), any(), any());
         verify(objectStorageService).upload(any(), aryEq("fake-image".getBytes()), eq("image/png"));
+    }
+
+    @Test
+    void parseAndStoreUploadsTextAttachmentWithOriginalMimeType() {
+        MockMultipartFile file = new MockMultipartFile(
+                "files",
+                "note.txt",
+                "text/plain",
+                "hello".getBytes()
+        );
+        when(documentParserService.parse(eq("note.txt"), eq("text/plain"), any()))
+                .thenReturn(new ParsedDocument("TEXT", "hello"));
+
+        List<AgentChatAttachment> attachments = service.parseAndStore(List.of(file));
+
+        assertThat(attachments).hasSize(1);
+        AgentChatAttachment attachment = attachments.get(0);
+        assertThat(attachment.fileName()).isEqualTo("note.txt");
+        assertThat(attachment.contentType()).isEqualTo("TEXT");
+        assertThat(attachment.modality()).isEqualTo("text");
+        assertThat(attachment.status()).isEqualTo("parsed");
+        assertThat(attachment.contentText()).isEqualTo("hello");
+        verify(objectStorageService).upload(any(), aryEq("hello".getBytes()), eq("text/plain"));
     }
 
     @Test

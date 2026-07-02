@@ -8,6 +8,8 @@ export interface AgentRunAttachment {
   fileSize: number
   charCount: number
   truncated: boolean
+  status: string
+  errorMessage: string
 }
 
 export interface AgentChatResponse {

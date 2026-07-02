@@ -72,13 +72,15 @@ public class AgentChatAttachmentService {
                         "",
                         file.getSize(),
                         0,
-                        false
+                        false,
+                        "image_ready",
+                        ""
                 ));
                 continue;
             }
 
             ParsedDocument parsedDocument = parseAttachment(fileName, contentType, content);
-            objectStorageService.upload(objectKey, content, normalizeMimeType(parsedDocument.contentType()));
+            objectStorageService.upload(objectKey, content, contentType);
 
             String parsedText = parsedDocument.contentText();
             int originalCharCount = parsedText.length();
@@ -95,7 +97,9 @@ public class AgentChatAttachmentService {
                     contextText,
                     file.getSize(),
                     originalCharCount,
-                    truncated
+                    truncated,
+                    truncated ? "truncated" : "parsed",
+                    ""
             ));
         }
         return List.copyOf(attachments);
