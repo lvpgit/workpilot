@@ -194,7 +194,7 @@ knowledge://document/1/chunk/10 score=0.9100
 
 创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。文本/文档附件会由后端复用文档解析器提取文本；图片附件会保存到 MinIO，并由 ai-service 通过内部附件下载接口转成 `data:image/...;base64` 后作为多模态 `image_url` 输入传给 LLM；如果 OCR 启用且识别出高置信度文本，backend 会把 OCR 文本写入本轮附件 `contentText`，ai-service 会同步拼入当前用户消息。附件内容只参与本轮 LLM 上下文，不入知识库、不写 Qdrant、不作为长期记忆保存。
 
-当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.png`、`.jpg`、`.jpeg`、`.webp`。图片支持 Vision 输入和可选 OCR 补充文本；扫描 PDF、音频、视频暂未接入。
+当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.mp3`、`.wav`、`.m4a`。图片支持 Vision 输入和可选 OCR 补充文本；音频支持可选 ASR 转写并把 transcript 拼入本轮上下文；扫描 PDF、视频暂未接入。
 
 请求字段：
 
@@ -232,6 +232,18 @@ knowledge://document/1/chunk/10 score=0.9100
       "status": "image_ocr_ready",
       "errorMessage": "",
       "fileSize": 102400
+    },
+    {
+      "fileName": "meeting.mp3",
+      "contentType": "audio/mpeg",
+      "modality": "audio",
+      "objectKey": "agent-attachments/2026-07-05/...",
+      "contentText": "ASR 转写出的会议内容，可为空",
+      "charCount": 20,
+      "truncated": false,
+      "status": "audio_transcribed",
+      "errorMessage": "",
+      "fileSize": 512000
     }
   ]
 }

@@ -1,6 +1,7 @@
 package com.workpilot.service.impl;
 
 import com.workpilot.pojo.dto.AgentChatAttachment;
+import com.workpilot.service.AsrService;
 import com.workpilot.service.OcrService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
@@ -31,15 +32,18 @@ public class AgentChatAttachmentService {
     private final ObjectStorageService objectStorageService;
     private final DocumentParserService documentParserService;
     private final OcrService ocrService;
+    private final AsrService asrService;
 
     public AgentChatAttachmentService(
             ObjectStorageService objectStorageService,
             DocumentParserService documentParserService,
-            OcrService ocrService
+            OcrService ocrService,
+            AsrService asrService
     ) {
         this.objectStorageService = objectStorageService;
         this.documentParserService = documentParserService;
         this.ocrService = ocrService;
+        this.asrService = asrService;
     }
 
     /**
@@ -80,6 +84,24 @@ public class AgentChatAttachmentService {
                         false,
                         ocrResult.status(),
                         ocrResult.errorMessage()
+                ));
+                continue;
+            }
+
+            if (isSupportedAudioAttachment(fileName, contentType)) {
+                objectStorageService.upload(objectKey, content, contentType);
+                AsrService.AsrResult asrResult = asrService.transcribe(fileName, contentType, content);
+                attachments.add(new AgentChatAttachment(
+                        fileName,
+                        contentType,
+                        "audio",
+                        objectKey,
+                        asrResult.text(),
+                        file.getSize(),
+                        asrResult.text().length(),
+                        false,
+                        asrResult.status(),
+                        asrResult.errorMessage()
                 ));
                 continue;
             }
@@ -156,6 +178,23 @@ public class AgentChatAttachmentService {
                 || normalizedFileName.endsWith(".webp");
     }
 
+    /** 判断附件是否是当前聊天链路支持的音频类型。 */
+    private boolean isSupportedAudioAttachment(String fileName, String mimeType) {
+        String normalizedMimeType = normalizeMimeType(mimeType).toLowerCase(Locale.ROOT);
+        String normalizedFileName = fileName.toLowerCase(Locale.ROOT);
+        return normalizedMimeType.equals("audio/mpeg")
+                || normalizedMimeType.equals("audio/mp3")
+                || normalizedMimeType.equals("audio/wav")
+                || normalizedMimeType.equals("audio/wave")
+                || normalizedMimeType.equals("audio/x-wav")
+                || normalizedMimeType.equals("audio/mp4")
+                || normalizedMimeType.equals("audio/m4a")
+                || normalizedMimeType.equals("audio/x-m4a")
+                || normalizedFileName.endsWith(".mp3")
+                || normalizedFileName.endsWith(".wav")
+                || normalizedFileName.endsWith(".m4a");
+    }
+
     /** 根据文本类附件的 MIME 和扩展名归类模态，供 ai-service 构建统一附件上下文。 */
     private String classifyTextualModality(String fileName, String mimeType) {
         String normalizedMimeType = normalizeMimeType(mimeType).toLowerCase(Locale.ROOT);
@@ -189,7 +228,7 @@ public class AgentChatAttachmentService {
     private String buildAttachmentParseErrorMessage(String fileName, String reason) {
         String normalizedReason = reason == null ? "" : reason.trim();
         if (normalizedReason.contains("仅支持")) {
-            return "附件 %s 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp".formatted(fileName);
+            return "附件 %s 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp、.mp3、.wav、.m4a".formatted(fileName);
         }
         if (normalizedReason.contains("未解析出有效文本")) {
             return "附件 %s 未解析出有效文本，请确认文档内容不是空文件或纯扫描件".formatted(fileName);

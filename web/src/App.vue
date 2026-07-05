@@ -1384,6 +1384,7 @@ function selectedFileModalityLabel(file: File) {
   const type = file.type.toLowerCase()
   const name = file.name.toLowerCase()
   if (type.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(name)) return '图片'
+  if (type.startsWith('audio/') || /\.(mp3|wav|m4a)$/.test(name)) return '音频'
   if (type.startsWith('text/') || /\.(txt|md|csv)$/.test(name)) return '文本'
   return '文档'
 }
@@ -1412,6 +1413,10 @@ function attachmentStatusLabel(attachment: AgentRunAttachment) {
     image_ocr_ready: '图片文字已识别',
     image_ocr_empty: '未识别出文字',
     image_ocr_failed: 'OCR 失败',
+    audio_ready: '音频已接收',
+    audio_transcribed: '音频已转写',
+    audio_transcript_empty: '未识别到语音',
+    audio_transcript_failed: 'ASR 失败',
     parse_failed: '解析失败',
     unavailable: '不可用',
     unknown: '已接收'
@@ -1423,8 +1428,9 @@ function attachmentStatusLabel(attachment: AgentRunAttachment) {
 function attachmentStatusClass(attachment: AgentRunAttachment) {
   const status = (attachment.status || '').toLowerCase()
   if (attachment.errorMessage || status.includes('failed') || status === 'unavailable') return 'is-error'
-  if (status === 'truncated' || status === 'image_ocr_empty') return 'is-warning'
+  if (status === 'truncated' || status === 'image_ocr_empty' || status === 'audio_transcript_empty') return 'is-warning'
   if (status === 'image_ready' || status === 'image_ocr_ready') return 'is-image'
+  if (status === 'audio_ready' || status === 'audio_transcribed') return 'is-ok'
   return 'is-ok'
 }
 
@@ -1576,7 +1582,7 @@ onUnmounted(() => {
                 ref="agentAttachmentInput"
                 type="file"
                 multiple
-                accept=".txt,.md,.pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                accept=".txt,.md,.pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,audio/mp4"
                 :disabled="loading || agentRunning || !canRunAgent()"
                 @change="onAgentAttachmentsChanged"
               />

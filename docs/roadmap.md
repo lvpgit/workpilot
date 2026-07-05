@@ -169,8 +169,9 @@
 - 已完成聊天附件第一版：前端可上传 `.txt/.md/.pdf/.docx/.xlsx/.csv`，后端解析文本，ai-service 将附件内容临时加入本轮 LLM 上下文。
 - 已完成图片附件第一版：前端可上传 `.png/.jpg/.jpeg/.webp`，后端保存到 MinIO，ai-service 通过内部接口下载 bytes 并转成 `data:image/...;base64`，再作为多模态 `image_url` 输入传给 LLM。
 - 已完成图片 OCR 第一版：backend 调用本机 Tesseract，使用 TSV 置信度过滤保留较可信文本，并把 OCR 文本作为本轮附件上下文传给 ai-service；OCR 失败、空结果或低置信度不阻塞原图 Vision 输入。
-- 当前边界：聊天附件不入知识库、不写 Qdrant、不作为长期记忆；OCR 正文不持久化到历史 run，只在本轮 Agent 执行时使用；扫描 PDF、音频、视频暂未接入。
-- 下一步：音频附件 ASR 第一版，其后规划视频抽帧/转写和扫描 PDF 增强；引用定位展示暂不细化。
+- 已完成音频附件 ASR 第一版并联调通过：前端允许上传 `.mp3/.wav/.m4a`，backend 保存音频到 MinIO，调用 OpenAI-compatible `/audio/transcriptions` 转写，并把 transcript 作为本轮 `contentText` 传给 ai-service；ASR 未启用、空结果或失败时不阻塞 Agent。
+- 当前边界：聊天附件不入知识库、不写 Qdrant、不作为长期记忆；OCR/ASR 正文不持久化到历史 run，只在本轮 Agent 执行时使用；扫描 PDF、视频暂未接入。
+- 下一步：规划视频附件第一版，优先考虑抽音频做 ASR、抽关键帧做 Vision，再合并为本轮上下文；引用定位展示暂不细化。
 
 ## 后续：RAG 深化方向
 

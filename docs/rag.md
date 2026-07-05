@@ -511,7 +511,7 @@ model rerank 的优点：
 - 只参与当前这一轮问答。
 - 不写入 `knowledge_documents`、`knowledge_chunks` 或 Qdrant。
 - 不作为长期记忆保存，也不会进入后续会话召回。
-- 图片附件已支持 Vision 输入和 OCR 补充文本；扫描 PDF、音频和视频暂未接入。
+- 图片附件已支持 Vision 输入和 OCR 补充文本；音频附件已支持 ASR 转写并临时拼入本轮上下文；扫描 PDF 和视频暂未接入。
 
 ## 10. 后续扩展方向
 

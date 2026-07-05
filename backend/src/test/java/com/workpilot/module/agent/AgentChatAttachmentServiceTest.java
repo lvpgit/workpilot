@@ -3,6 +3,7 @@ package com.workpilot.module.agent;
 import com.workpilot.pojo.dto.AgentChatAttachment;
 import com.workpilot.service.impl.AgentChatAttachmentService;
 import com.workpilot.service.impl.ObjectStorageService;
+import com.workpilot.service.AsrService;
 import com.workpilot.service.OcrService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
@@ -28,10 +29,12 @@ class AgentChatAttachmentServiceTest {
     private final ObjectStorageService objectStorageService = mock(ObjectStorageService.class);
     private final DocumentParserService documentParserService = mock(DocumentParserService.class);
     private final OcrService ocrService = mock(OcrService.class);
+    private final AsrService asrService = mock(AsrService.class);
     private final AgentChatAttachmentService service = new AgentChatAttachmentService(
             objectStorageService,
             documentParserService,
-            ocrService
+            ocrService,
+            asrService
     );
 
     @Test
@@ -49,6 +52,7 @@ class AgentChatAttachmentServiceTest {
 
         verify(documentParserService, never()).parse(any(), any(), any());
         verify(ocrService, never()).extractText(any(), any(), any());
+        verify(asrService, never()).transcribe(any(), any(), any());
         verify(objectStorageService, never()).upload(any(), any(), any());
     }
 
@@ -77,6 +81,7 @@ class AgentChatAttachmentServiceTest {
         assertThat(attachment.errorMessage()).isEmpty();
         verify(documentParserService, never()).parse(any(), any(), any());
         verify(ocrService).extractText(eq("photo.png"), eq("image/png"), aryEq("fake-image".getBytes()));
+        verify(asrService, never()).transcribe(any(), any(), any());
         verify(objectStorageService).upload(any(), aryEq("fake-image".getBytes()), eq("image/png"));
     }
 
@@ -160,6 +165,72 @@ class AgentChatAttachmentServiceTest {
         assertThat(attachment.contentText()).isEqualTo("hello");
         verify(objectStorageService).upload(any(), aryEq("hello".getBytes()), eq("text/plain"));
         verify(ocrService, never()).extractText(any(), any(), any());
+        verify(asrService, never()).transcribe(any(), any(), any());
+    }
+
+    @Test
+    void parseAndStoreKeepsAsrTranscriptForAudioAttachment() {
+        MockMultipartFile file = new MockMultipartFile(
+                "files",
+                "meeting.mp3",
+                "audio/mpeg",
+                "fake-audio".getBytes()
+        );
+        when(asrService.transcribe(eq("meeting.mp3"), eq("audio/mpeg"), any()))
+                .thenReturn(AsrService.AsrResult.transcribed("会议讨论了系统升级风险"));
+
+        List<AgentChatAttachment> attachments = service.parseAndStore(List.of(file));
+
+        AgentChatAttachment attachment = attachments.get(0);
+        assertThat(attachment.fileName()).isEqualTo("meeting.mp3");
+        assertThat(attachment.contentType()).isEqualTo("audio/mpeg");
+        assertThat(attachment.modality()).isEqualTo("audio");
+        assertThat(attachment.contentText()).isEqualTo("会议讨论了系统升级风险");
+        assertThat(attachment.charCount()).isEqualTo("会议讨论了系统升级风险".length());
+        assertThat(attachment.status()).isEqualTo("audio_transcribed");
+        assertThat(attachment.errorMessage()).isEmpty();
+        verify(documentParserService, never()).parse(any(), any(), any());
+        verify(ocrService, never()).extractText(any(), any(), any());
+        verify(asrService).transcribe(eq("meeting.mp3"), eq("audio/mpeg"), aryEq("fake-audio".getBytes()));
+        verify(objectStorageService).upload(any(), aryEq("fake-audio".getBytes()), eq("audio/mpeg"));
+    }
+
+    @Test
+    void parseAndStoreAllowsAudioAttachmentWhenAsrReturnsEmpty() {
+        MockMultipartFile file = new MockMultipartFile(
+                "files",
+                "silent.wav",
+                "audio/wav",
+                "fake-audio".getBytes()
+        );
+        when(asrService.transcribe(eq("silent.wav"), eq("audio/wav"), any()))
+                .thenReturn(AsrService.AsrResult.empty());
+
+        List<AgentChatAttachment> attachments = service.parseAndStore(List.of(file));
+
+        AgentChatAttachment attachment = attachments.get(0);
+        assertThat(attachment.contentText()).isEmpty();
+        assertThat(attachment.status()).isEqualTo("audio_transcript_empty");
+        assertThat(attachment.errorMessage()).isEmpty();
+    }
+
+    @Test
+    void parseAndStoreAllowsAudioAttachmentWhenAsrFails() {
+        MockMultipartFile file = new MockMultipartFile(
+                "files",
+                "broken.m4a",
+                "audio/mp4",
+                "fake-audio".getBytes()
+        );
+        when(asrService.transcribe(eq("broken.m4a"), eq("audio/mp4"), any()))
+                .thenReturn(AsrService.AsrResult.failed("ASR 转写失败，仍将按音频附件处理"));
+
+        List<AgentChatAttachment> attachments = service.parseAndStore(List.of(file));
+
+        AgentChatAttachment attachment = attachments.get(0);
+        assertThat(attachment.contentText()).isEmpty();
+        assertThat(attachment.status()).isEqualTo("audio_transcript_failed");
+        assertThat(attachment.errorMessage()).contains("ASR 转写失败");
     }
 
     @Test
@@ -175,7 +246,7 @@ class AgentChatAttachmentServiceTest {
 
         assertThatThrownBy(() -> service.parseAndStore(List.of(file)))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("附件 archive.zip 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp");
+                .hasMessageContaining("附件 archive.zip 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp、.mp3、.wav、.m4a");
 
         verify(objectStorageService, never()).upload(any(), any(), any());
     }

@@ -330,12 +330,12 @@ infra/mysql/init/001_schema.sql
 - 知识库文档治理已完成第一版：多版本、active version、状态隔离、详情、差异、回滚、软删除和手动物理清理。
 - RAG 主链路已完成第一轮增强：结构化 chunk、dense/sparse hybrid search、本地 reranker、离线评估。
 - 文档格式增强已完成第一版：`.txt/.md/.pdf/.docx/.xlsx/.csv` 统一解析为 `ParsedDocumentBlock`，再进入同一套 chunk 和索引流程。
-- 聊天附件已完成文本/文档和图片两类本轮问答链路：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入，并可通过 Tesseract OCR 补充图片文字。附件只临时参与本轮问答，不进入长期知识库。
+- 聊天附件已完成文本/文档、图片和音频三类本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，且已完成端到端联调。附件只临时参与本轮问答，不进入长期知识库。
 
 ### 2. 下一步
 
-1. 音频附件 ASR 第一版：支持上传常见音频格式，保存对象存储，转写为 transcript，并拼入本轮 Agent 上下文。
-2. 视频附件第一版规划：抽音频做 ASR，抽关键帧做 Vision，再合并为本轮上下文。
+1. 视频附件第一版规划：抽音频做 ASR，抽关键帧做 Vision，再合并为本轮上下文。
+2. 视频附件第一版实现：先支持短视频上传、MinIO 保存、音轨转写和少量关键帧理解。
 3. 扫描 PDF 增强：文本型 PDF 继续走解析器，扫描页后续走 OCR 或图片页 Vision。
 4. OCR 效果优化暂缓，后续按需求评估 PaddleOCR、云 OCR 或更强视觉模型。
 
