@@ -18,7 +18,8 @@ import java.net.http.HttpClient;
         AiServiceProperties.class,
         MinioProperties.class,
         QdrantProperties.class,
-        EmbeddingModelProperties.class
+        EmbeddingModelProperties.class,
+        OcrProperties.class
 })  // 启用属性配置，确保属性配置可用，并将属性注入到相应的类中
 public class ThirdPartyClientConfig {
 

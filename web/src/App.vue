@@ -1409,6 +1409,9 @@ function attachmentStatusLabel(attachment: AgentRunAttachment) {
     parsed: '已解析',
     truncated: '已截断',
     image_ready: '图片直传',
+    image_ocr_ready: '图片文字已识别',
+    image_ocr_empty: '未识别出文字',
+    image_ocr_failed: 'OCR 失败',
     parse_failed: '解析失败',
     unavailable: '不可用',
     unknown: '已接收'
@@ -1420,8 +1423,8 @@ function attachmentStatusLabel(attachment: AgentRunAttachment) {
 function attachmentStatusClass(attachment: AgentRunAttachment) {
   const status = (attachment.status || '').toLowerCase()
   if (attachment.errorMessage || status.includes('failed') || status === 'unavailable') return 'is-error'
-  if (status === 'truncated') return 'is-warning'
-  if (status === 'image_ready') return 'is-image'
+  if (status === 'truncated' || status === 'image_ocr_empty') return 'is-warning'
+  if (status === 'image_ready' || status === 'image_ocr_ready') return 'is-image'
   return 'is-ok'
 }
 

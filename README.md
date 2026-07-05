@@ -107,7 +107,7 @@ npm run build
 - 工单创建与状态流转
 - 前端工作台、知识库文档与版本管理、工单和审计日志页面
 
-当前进度：Agent、工单、会话、SSE 流式输出、人工确认写操作和知识库治理已形成可用闭环。RAG 已完成 hybrid search、本地 reranker、结构化 block-aware chunk 和多格式文档解析，当前知识库支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。聊天附件已支持文本/文档解析和图片多模态输入，附件只临时参与本轮问答，不入知识库；扫描 PDF、音频、视频暂未接入。
+当前进度：Agent、工单、会话、SSE 流式输出、人工确认写操作和知识库治理已形成可用闭环。RAG 已完成 hybrid search、本地 reranker、结构化 block-aware chunk 和多格式文档解析，当前知识库支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。聊天附件已支持文本/文档解析、图片多模态输入和 Tesseract OCR 补充文本；OCR 结果会作为本轮附件上下文参与 Agent 回答，识别失败或低置信度时降级为图片 Vision 输入。附件只临时参与本轮问答，不入知识库；扫描 PDF、音频、视频暂未接入。
 
 ## 关键文档
 
@@ -120,6 +120,7 @@ npm run build
 - [LangChain / LangGraph Streaming](docs/langchain-langgraph-streaming.md)
 - [模型微调学习笔记](docs/fine-tuning-learning.md)
 - [Reranker 微调实验计划](docs/reranker-finetuning-plan.md)
+- [多模态学习笔记](docs/multimodal-learning.md)
 - [开发路线图](docs/roadmap.md)
 
 ## 后续演进

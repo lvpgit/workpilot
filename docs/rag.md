@@ -499,10 +499,10 @@ model rerank 的优点：
 
 ## 9. 聊天附件与知识库上传的区别
 
-聊天附件第一版已经跑通，当前支持 `.txt/.md/.pdf/.docx/.xlsx/.csv`。它复用后端文档解析器提取文本，但不会进入知识库入库链路：
+聊天附件第一版已经跑通，当前支持 `.txt/.md/.pdf/.docx/.xlsx/.csv/.png/.jpg/.jpeg/.webp`。文本/文档附件复用后端文档解析器提取文本；图片附件保存到 MinIO 后会作为多模态图片输入，也可以通过 OCR 补充图片文字。但聊天附件不会进入知识库入库链路：
 
 ```text
-聊天附件 -> 解析文本 -> 本轮 LLM 上下文 -> 回答
+聊天附件 -> 解析文本 / OCR 文本 / 图片 Vision 输入 -> 本轮 LLM 上下文 -> 回答
 知识库上传 -> 解析 block -> chunk -> embedding -> Qdrant -> 后续 RAG 检索
 ```
 
@@ -511,16 +511,16 @@ model rerank 的优点：
 - 只参与当前这一轮问答。
 - 不写入 `knowledge_documents`、`knowledge_chunks` 或 Qdrant。
 - 不作为长期记忆保存，也不会进入后续会话召回。
-- 当前不支持图片、截图和扫描件；后续需要 OCR 或多模态模型能力。
+- 图片附件已支持 Vision 输入和 OCR 补充文本；扫描 PDF、音频和视频暂未接入。
 
 ## 10. 后续扩展方向
 
-当前 RAG 主链路已经完成第一轮增强：结构化解析、block-aware chunk、hybrid search、model rerank、文档版本隔离、多格式文档输入和聊天附件临时文本解析都已跑通。
+当前 RAG 主链路已经完成第一轮增强：结构化解析、block-aware chunk、hybrid search、model rerank、文档版本隔离、多格式文档输入、聊天附件临时文本解析和图片附件本轮多模态输入都已跑通。
 
 下一步优先级：
 
-1. 聊天附件边界补全：附件名展示、解析失败提示和必要的元数据记录。
-2. 多模态入口：OCR、图片理解、扫描 PDF 和截图报错分析。
-3. 引用定位展示暂不细化，当前保持文档名、chunk 和相似度级别。
+1. 音频附件 ASR：转写 transcript 并临时拼入本轮 Agent 上下文。
+2. 视频附件入口：抽音频转写、抽关键帧做 Vision，再生成压缩上下文。
+3. 扫描 PDF：在文本解析失败或文本很少时评估按页 OCR / Vision。
 
 暂缓：query decomposition、context compression、权限感知检索、线上反馈闭环和生产化治理。

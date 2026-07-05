@@ -1,6 +1,7 @@
 package com.workpilot.service.impl;
 
 import com.workpilot.pojo.dto.AgentChatAttachment;
+import com.workpilot.service.OcrService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
 import org.springframework.stereotype.Service;
@@ -29,13 +30,16 @@ public class AgentChatAttachmentService {
 
     private final ObjectStorageService objectStorageService;
     private final DocumentParserService documentParserService;
+    private final OcrService ocrService;
 
     public AgentChatAttachmentService(
             ObjectStorageService objectStorageService,
-            DocumentParserService documentParserService
+            DocumentParserService documentParserService,
+            OcrService ocrService
     ) {
         this.objectStorageService = objectStorageService;
         this.documentParserService = documentParserService;
+        this.ocrService = ocrService;
     }
 
     /**
@@ -64,17 +68,18 @@ public class AgentChatAttachmentService {
 
             if (isSupportedImageAttachment(fileName, contentType)) {
                 objectStorageService.upload(objectKey, content, contentType);
+                OcrService.OcrResult ocrResult = ocrService.extractText(fileName, contentType, content);
                 attachments.add(new AgentChatAttachment(
                         fileName,
                         contentType,
                         "image",
                         objectKey,
-                        "",
+                        ocrResult.text(),
                         file.getSize(),
-                        0,
+                        ocrResult.text().length(),
                         false,
-                        "image_ready",
-                        ""
+                        ocrResult.status(),
+                        ocrResult.errorMessage()
                 ));
                 continue;
             }
