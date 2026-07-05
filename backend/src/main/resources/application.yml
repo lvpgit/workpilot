@@ -13,8 +13,8 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 6MB
+      max-file-size: 50MB
+      max-request-size: 55MB
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -41,6 +41,17 @@ workpilot:
     max-chars: ${OCR_MAX_CHARS:6000}
     page-seg-mode: ${OCR_PAGE_SEG_MODE:11}
     min-confidence: ${OCR_MIN_CONFIDENCE:50}
+  video-processing:
+    enabled: ${VIDEO_PROCESSING_ENABLED:true}
+    ffmpeg-command: ${VIDEO_FFMPEG_COMMAND:ffmpeg}
+    timeout-seconds: ${VIDEO_PROCESSING_TIMEOUT_SECONDS:30}
+    keep-extracted-audio: ${VIDEO_KEEP_EXTRACTED_AUDIO:true}
+    extracted-audio-dir: ${VIDEO_EXTRACTED_AUDIO_DIR:uploads/video-audio-debug}
+    extract-frames: ${VIDEO_EXTRACT_FRAMES:true}
+    frame-interval-seconds: ${VIDEO_FRAME_INTERVAL_SECONDS:5}
+    max-frames: ${VIDEO_MAX_FRAMES:6}
+    keep-extracted-frames: ${VIDEO_KEEP_EXTRACTED_FRAMES:true}
+    extracted-frame-dir: ${VIDEO_EXTRACTED_FRAME_DIR:uploads/video-frame-debug}
   asr:
     enabled: ${ASR_ENABLED:true}
     provider: ${ASR_PROVIDER:openai-compatible}

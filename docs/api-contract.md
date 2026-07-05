@@ -192,9 +192,9 @@ knowledge://document/1/chunk/10 score=0.9100
 
 `POST /api/agent/runs/with-attachments`
 
-创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。文本/文档附件会由后端复用文档解析器提取文本；图片附件会保存到 MinIO，并由 ai-service 通过内部附件下载接口转成 `data:image/...;base64` 后作为多模态 `image_url` 输入传给 LLM；如果 OCR 启用且识别出高置信度文本，backend 会把 OCR 文本写入本轮附件 `contentText`，ai-service 会同步拼入当前用户消息。附件内容只参与本轮 LLM 上下文，不入知识库、不写 Qdrant、不作为长期记忆保存。
+创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。文本/文档附件会由后端复用文档解析器提取文本；图片附件会保存到 MinIO，并由 ai-service 通过内部附件下载接口转成 `data:image/...;base64` 后作为多模态 `image_url` 输入传给 LLM；如果 OCR 启用且识别出高置信度文本，backend 会把 OCR 文本写入本轮附件 `contentText`，ai-service 会同步拼入当前用户消息。音频附件会通过 ASR 转写为 transcript。视频附件会保存原视频，使用 ffmpeg 抽音频转写，并抽取关键帧作为派生图片附件传给 ai-service。附件内容只参与本轮 LLM 上下文，不入知识库、不写 Qdrant、不作为长期记忆保存。
 
-当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.mp3`、`.wav`、`.m4a`。图片支持 Vision 输入和可选 OCR 补充文本；音频支持可选 ASR 转写并把 transcript 拼入本轮上下文；扫描 PDF、视频暂未接入。
+当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.mp3`、`.wav`、`.m4a`、`.mp4`、`.webm`、`.mov`、`.avi`。图片支持 Vision 输入和可选 OCR 补充文本；音频支持可选 ASR 转写并把 transcript 拼入本轮上下文；视频支持抽音频 ASR 和抽关键帧 Vision 输入；扫描 PDF 增强暂未接入。
 
 请求字段：
 
@@ -202,7 +202,7 @@ knowledge://document/1/chunk/10 score=0.9100
 | --- | --- | --- | --- |
 | `conversationId` | string | 是 | 已创建且归属于当前用户的 Agent 会话 ID |
 | `message` | string | 是 | 用户本轮问题 |
-| `files` | file[] | 否 | 本轮临时附件，当前最多 3 个，单个最大 5 MB |
+| `files` | file[] | 否 | 本轮临时附件，当前最多 3 个；普通附件单个最大 5 MB，视频附件单个最大 30 MB |
 
 返回结构与 `POST /api/agent/runs` 相同。后端转发给 ai-service 的请求会在普通字段之外增加 `attachments`：
 
@@ -244,6 +244,29 @@ knowledge://document/1/chunk/10 score=0.9100
       "status": "audio_transcribed",
       "errorMessage": "",
       "fileSize": 512000
+    },
+    {
+      "fileName": "demo.mp4",
+      "contentType": "video/mp4",
+      "modality": "video",
+      "objectKey": "agent-attachments/2026-07-05/...",
+      "contentText": "视频音频转写和关键帧说明，可为空",
+      "charCount": 80,
+      "truncated": false,
+      "status": "video_audio_transcribed",
+      "errorMessage": "",
+      "fileSize": 4096000,
+      "derivedAttachments": [
+        {
+          "fileName": "demo.mp4.frame-001.jpg",
+          "contentType": "image/jpeg",
+          "modality": "image",
+          "objectKey": "agent-attachments/2026-07-05/...",
+          "source": "video_frame",
+          "index": 1,
+          "timestampSeconds": 0.0
+        }
+      ]
     }
   ]
 }

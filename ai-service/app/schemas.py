@@ -48,6 +48,18 @@ class KnowledgeEmbeddingResponse(BaseModel):
 
 
 
+class AgentDerivedAttachment(BaseModel):
+    """附件派生资源，例如视频关键帧图片。"""
+
+    fileName: str = ""
+    contentType: str = "UNKNOWN"
+    modality: str = "unknown"
+    objectKey: str = ""
+    source: str = ""
+    index: int = 0
+    timestampSeconds: float = 0.0
+
+
 class AgentChatAttachment(BaseModel):
     """单轮聊天附件上下文，由后端解析文件后透传给 Agent 使用。"""
 
@@ -61,6 +73,7 @@ class AgentChatAttachment(BaseModel):
     truncated: bool = False
     status: str = "unknown"
     errorMessage: str = ""
+    derivedAttachments: list[AgentDerivedAttachment] = Field(default_factory=list)
 
 class AgentChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)

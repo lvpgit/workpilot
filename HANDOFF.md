@@ -28,8 +28,9 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - chunk 已保存 `source_block_type` 和 `source_metadata_json`，可记录 PDF 页码、表格 sheet/行号等定位信息。
 - 图片附件 OCR 第一版已接入：backend 调用本机 Tesseract 识别图片文字，结果写入本轮 `AgentChatAttachment.contentText` 并随 attachments 传给 ai-service；ai-service 会把 OCR 文本拼入当前用户消息，同时仍把原图作为 Vision 输入。OCR 失败、空结果或低置信度时不阻塞 Agent。
 - 音频附件 ASR 第一版已完成并联调通过：前端可上传 `.mp3/.wav/.m4a`，backend 保存音频到 MinIO，调用 OpenAI-compatible ASR 转写，transcript 写入本轮 `contentText` 并参与 Agent 回答。
+- 视频附件第一版已完成并联调通过：前端可上传 `.mp4/.webm/.mov/.avi`，backend 保存原视频到 MinIO，使用 ffmpeg 抽取音频交给 ASR，并按固定间隔抽取关键帧；关键帧会作为派生图片附件上传到 MinIO，ai-service 下载后转成 `data:image/...;base64`，以多图 Vision 输入参与本轮回答。
 
-下一步优先做：**视频附件第一版规划与接入**。当前文本/文档、图片 Vision、图片 OCR 和音频 ASR 都已能参与本轮问答；OCR/ASR 结果只参与本轮 Agent 上下文，不持久化正文，不进入知识库或 Qdrant。视频和扫描 PDF 增强仍未接入。
+下一步优先做：**视频多模态质量增强与扫描 PDF 规划**。当前文本/文档、图片 Vision、图片 OCR、音频 ASR 和视频抽音频/抽关键帧都已能参与本轮问答；OCR/ASR/视频派生内容只参与本轮 Agent 上下文，不进入知识库或 Qdrant。扫描 PDF 增强仍未接入。
 
 ## 历史阶段摘要
 
@@ -41,12 +42,13 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 2026-06 底至 2026-07-01：完成文档多格式解析、block-aware chunk、聊天附件文本化解析，以及图片附件多模态问答链路。
 - 2026-07-02：完成图片附件 OCR 第一版、Tesseract 命令路径接入、stderr/stdout 分离、TSV 置信度过滤和 OCR 失败非阻塞降级。
 - 2026-07-05：完成音频附件 ASR 第一版代码接入和真实联调，音频 transcript 可进入 Agent 本轮回答。
+- 2026-07-05：完成视频附件第一版闭环，视频可抽音频转写、保留调试音频、抽关键帧并作为 Vision 图片输入参与 Agent 回答。
 
 ## 当前已完成能力
 
 - 前端：工作台、知识库、工单、审计日志、会话历史、SSE 流式回答、人工确认卡片、聊天附件上传。
 - 后端：登录/权限、Redis Session、Agent run、会话锁、工单、知识库治理、内部工具接口、审计日志。
-- ai-service：LangGraph 工作流、RAG 路由、工具调用、联网搜索、interrupt/resume、Redis checkpointer、上下文裁剪、摘要、本轮附件上下文拼接、OCR/ASR 文本拼接和图片附件多模态 `image_url` 输入。
+- ai-service：LangGraph 工作流、RAG 路由、工具调用、联网搜索、interrupt/resume、Redis checkpointer、上下文裁剪、摘要、本轮附件上下文拼接、OCR/ASR 文本拼接、图片附件多模态 `image_url` 输入，以及视频关键帧派生图片输入。
 - RAG：文档解析、结构化 block、chunk 元数据、dense/sparse hybrid search、本地 reranker、版本/状态过滤和评估脚本。
 - 存储：MySQL、Redis、Redis checkpoint、MinIO、Qdrant 均已接入本地开发链路。
 
@@ -134,14 +136,13 @@ npm.cmd run build
 
 ## 下一步建议继续做
 
-当前状态：知识库文档格式增强、聊天附件文本解析、图片多模态问答、图片 OCR 补充文本和音频 ASR 都已跑通。知识库上传文件会进入 `block -> chunk -> embedding -> Qdrant -> 检索` 链路；聊天附件只在本轮问答中临时提供给 LLM，不入知识库和向量库。
+当前状态：知识库文档格式增强、聊天附件文本解析、图片多模态问答、图片 OCR 补充文本、音频 ASR 和视频第一版理解都已跑通。知识库上传文件会进入 `block -> chunk -> embedding -> Qdrant -> 检索` 链路；聊天附件只在本轮问答中临时提供给 LLM，不入知识库和向量库。
 
 建议后续顺序：
 
-1. 视频附件第一版规划：抽音频做 ASR，抽关键帧做 Vision，再合并为本轮上下文。
-2. 视频附件第一版实现：先支持短视频上传、MinIO 保存、音轨转写和少量关键帧理解。
-3. 扫描 PDF 增强：文本型 PDF 继续走解析器，扫描页后续再走 OCR 或图片页 Vision。
-4. OCR 效果优化暂不死磕 Tesseract，后续如有强需求再评估 PaddleOCR、云 OCR 或专用视觉模型。
+1. 视频附件质量增强：优化抽帧策略、控制关键帧数量、补充失败降级和大视频处理边界。
+2. 扫描 PDF 增强：文本型 PDF 继续走解析器，扫描页后续再走 OCR 或图片页 Vision。
+3. OCR/ASR 效果优化暂不死磕本地工具，后续如有强需求再评估 PaddleOCR、云 OCR、Whisper 类模型或专用视觉/语音模型。
 
 暂缓：单独 category filter、权限感知检索、query decomposition、context compression、线上反馈闭环和生产级 SSE/并发治理。
 
@@ -150,7 +151,7 @@ npm.cmd run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md、docs/api-contract.md 和 docs/multimodal-learning.md，然后继续视频附件第一版规划。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md、docs/api-contract.md 和 docs/multimodal-learning.md，然后继续视频附件质量增强或扫描 PDF 增强规划。
 ```
 
 如果继续人工确认主线，可以说：

@@ -162,7 +162,7 @@
 - 已完成索引失败重试：管理员可对 `INDEX_FAILED` 版本执行重试索引，成功后刷新版本状态并激活该版本。
 - 已完成手动物理清理：管理员可清理已软删除主文档或 `DELETED` 版本，删除 MySQL 记录、chunk、Qdrant point 和 MinIO 原文件。
 
-## 进行中：Phase 13 文档格式增强与多模态入口
+## 已完成：Phase 13 文档格式增强与多模态入口
 
 - 已完成第一版多格式解析：`.txt/.md/.pdf/.docx/.xlsx/.csv` -> `ParsedDocumentBlock` -> block-aware chunk -> embedding -> Qdrant。
 - 已保存来源定位 metadata：PDF 页码、表格 sheet/行号、block 类型等信息已进入 chunk/Qdrant payload。
@@ -170,12 +170,13 @@
 - 已完成图片附件第一版：前端可上传 `.png/.jpg/.jpeg/.webp`，后端保存到 MinIO，ai-service 通过内部接口下载 bytes 并转成 `data:image/...;base64`，再作为多模态 `image_url` 输入传给 LLM。
 - 已完成图片 OCR 第一版：backend 调用本机 Tesseract，使用 TSV 置信度过滤保留较可信文本，并把 OCR 文本作为本轮附件上下文传给 ai-service；OCR 失败、空结果或低置信度不阻塞原图 Vision 输入。
 - 已完成音频附件 ASR 第一版并联调通过：前端允许上传 `.mp3/.wav/.m4a`，backend 保存音频到 MinIO，调用 OpenAI-compatible `/audio/transcriptions` 转写，并把 transcript 作为本轮 `contentText` 传给 ai-service；ASR 未启用、空结果或失败时不阻塞 Agent。
-- 当前边界：聊天附件不入知识库、不写 Qdrant、不作为长期记忆；OCR/ASR 正文不持久化到历史 run，只在本轮 Agent 执行时使用；扫描 PDF、视频暂未接入。
-- 下一步：规划视频附件第一版，优先考虑抽音频做 ASR、抽关键帧做 Vision，再合并为本轮上下文；引用定位展示暂不细化。
+- 已完成视频附件第一版并联调通过：前端允许上传 `.mp4/.webm/.mov/.avi`，backend 保存原视频到 MinIO，使用 ffmpeg 抽取音频交给 ASR，并按固定间隔抽取关键帧；关键帧作为派生图片附件进入 ai-service，多图 Vision 输入和音频 transcript 会共同参与本轮回答。
+- 当前边界：聊天附件不入知识库、不写 Qdrant、不作为长期记忆；OCR/ASR 正文和视频派生内容不持久化为知识库正文，只在本轮 Agent 执行时使用；扫描 PDF 增强暂未接入。
+- 下一步：优化视频抽帧策略、关键帧数量、失败降级和长视频边界；扫描 PDF 后续再按页 OCR / Vision。
 
 ## 后续：RAG 深化方向
 
-- Query decomposition、候选去重、context compression 和线上反馈闭环放在多模态入口之后。
+- Query decomposition、候选去重、context compression 和线上反馈闭环继续暂缓，放在多模态附件第一版稳定之后。
 - Metadata filter、权限感知检索暂缓，等业务权限模型更稳定后再推进。
 
 ## 后续：人工确认体验与写工具扩展

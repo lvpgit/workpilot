@@ -5,6 +5,7 @@ import com.workpilot.service.impl.AgentChatAttachmentService;
 import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.AsrService;
 import com.workpilot.service.OcrService;
+import com.workpilot.service.VideoProcessingService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
 import org.junit.jupiter.api.Test;
@@ -30,11 +31,13 @@ class AgentChatAttachmentServiceTest {
     private final DocumentParserService documentParserService = mock(DocumentParserService.class);
     private final OcrService ocrService = mock(OcrService.class);
     private final AsrService asrService = mock(AsrService.class);
+    private final VideoProcessingService videoProcessingService = mock(VideoProcessingService.class);
     private final AgentChatAttachmentService service = new AgentChatAttachmentService(
             objectStorageService,
             documentParserService,
             ocrService,
-            asrService
+            asrService,
+            videoProcessingService
     );
 
     @Test
@@ -234,6 +237,36 @@ class AgentChatAttachmentServiceTest {
     }
 
     @Test
+    void parseAndStoreAcceptsVideoAttachmentWithProcessingResult() {
+        MockMultipartFile file = new MockMultipartFile(
+                "files",
+                "demo.mp4",
+                "video/mp4",
+                "fake-video".getBytes()
+        );
+        when(videoProcessingService.process(eq("demo.mp4"), eq("video/mp4"), any()))
+                .thenReturn(VideoProcessingService.VideoResult.transcribed("视频音频转写：欢迎使用 WorkPilot"));
+
+        List<AgentChatAttachment> attachments = service.parseAndStore(List.of(file));
+
+        assertThat(attachments).hasSize(1);
+        AgentChatAttachment attachment = attachments.get(0);
+        assertThat(attachment.fileName()).isEqualTo("demo.mp4");
+        assertThat(attachment.contentType()).isEqualTo("video/mp4");
+        assertThat(attachment.modality()).isEqualTo("video");
+        assertThat(attachment.contentText()).contains("欢迎使用 WorkPilot");
+        assertThat(attachment.charCount()).isEqualTo(attachment.contentText().length());
+        assertThat(attachment.truncated()).isFalse();
+        assertThat(attachment.status()).isEqualTo("video_audio_transcribed");
+        assertThat(attachment.errorMessage()).isEmpty();
+        verify(documentParserService, never()).parse(any(), any(), any());
+        verify(ocrService, never()).extractText(any(), any(), any());
+        verify(asrService, never()).transcribe(any(), any(), any());
+        verify(videoProcessingService).process(eq("demo.mp4"), eq("video/mp4"), aryEq("fake-video".getBytes()));
+        verify(objectStorageService).upload(any(), aryEq("fake-video".getBytes()), eq("video/mp4"));
+    }
+
+    @Test
     void parseAndStoreConvertsUnsupportedFormatReason() {
         MockMultipartFile file = new MockMultipartFile(
                 "files",
@@ -246,7 +279,7 @@ class AgentChatAttachmentServiceTest {
 
         assertThatThrownBy(() -> service.parseAndStore(List.of(file)))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("附件 archive.zip 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp、.mp3、.wav、.m4a");
+                .hasMessageContaining("附件 archive.zip 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp、.mp3、.wav、.m4a、.mp4、.webm、.mov、.avi");
 
         verify(objectStorageService, never()).upload(any(), any(), any());
     }

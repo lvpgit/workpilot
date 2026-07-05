@@ -11,6 +11,7 @@ import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunAttachmentResponse;
+import com.workpilot.pojo.vo.AgentRunDerivedAttachmentResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.service.impl.AgentConversationService.AgentRunLock;
 import com.workpilot.service.impl.AgentClient.AgentStreamCompletedEvent;
@@ -654,11 +655,29 @@ public class AgentRunService {
                         attachment.charCount(),
                         attachment.truncated(),
                         attachment.status(),
-                        attachment.errorMessage()
+                        attachment.errorMessage(),
+                        toDerivedAttachmentResponses(attachment.derivedAttachments())
                 ))
                 .toList();
     }
 
+    /** 将派生附件转换为仅包含元数据的响应对象，避免持久化派生资源正文。 */
+    private List<AgentRunDerivedAttachmentResponse> toDerivedAttachmentResponses(List<com.workpilot.pojo.dto.AgentDerivedAttachment> derivedAttachments) {
+        if (derivedAttachments == null || derivedAttachments.isEmpty()) {
+            return List.of();
+        }
+        return derivedAttachments.stream()
+                .map(derived -> new AgentRunDerivedAttachmentResponse(
+                        derived.fileName(),
+                        derived.contentType(),
+                        derived.modality(),
+                        derived.objectKey(),
+                        derived.source(),
+                        derived.index(),
+                        derived.timestampSeconds()
+                ))
+                .toList();
+    }
     /** 将聊天附件元数据序列化为 JSON，供 agent_runs.attachments_json 持久化。 */
     private String toAttachmentsJson(List<AgentChatAttachment> attachments) {
         try {

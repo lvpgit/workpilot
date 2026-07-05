@@ -1385,6 +1385,7 @@ function selectedFileModalityLabel(file: File) {
   const name = file.name.toLowerCase()
   if (type.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(name)) return '图片'
   if (type.startsWith('audio/') || /\.(mp3|wav|m4a)$/.test(name)) return '音频'
+  if (type.startsWith('video/') || /\.(mp4|webm|mov|avi)$/.test(name)) return '视频'
   if (type.startsWith('text/') || /\.(txt|md|csv)$/.test(name)) return '文本'
   return '文档'
 }
@@ -1417,6 +1418,10 @@ function attachmentStatusLabel(attachment: AgentRunAttachment) {
     audio_transcribed: '音频已转写',
     audio_transcript_empty: '未识别到语音',
     audio_transcript_failed: 'ASR 失败',
+    video_ready: '视频已接收',
+    video_audio_transcribed: '视频音频已转写',
+    video_audio_empty: '视频未识别到语音',
+    video_audio_failed: '视频音频处理失败',
     parse_failed: '解析失败',
     unavailable: '不可用',
     unknown: '已接收'
@@ -1428,9 +1433,9 @@ function attachmentStatusLabel(attachment: AgentRunAttachment) {
 function attachmentStatusClass(attachment: AgentRunAttachment) {
   const status = (attachment.status || '').toLowerCase()
   if (attachment.errorMessage || status.includes('failed') || status === 'unavailable') return 'is-error'
-  if (status === 'truncated' || status === 'image_ocr_empty' || status === 'audio_transcript_empty') return 'is-warning'
+  if (status === 'truncated' || status === 'image_ocr_empty' || status === 'audio_transcript_empty' || status === 'video_audio_empty') return 'is-warning'
   if (status === 'image_ready' || status === 'image_ocr_ready') return 'is-image'
-  if (status === 'audio_ready' || status === 'audio_transcribed') return 'is-ok'
+  if (status === 'audio_ready' || status === 'audio_transcribed' || status === 'video_ready' || status === 'video_audio_transcribed') return 'is-ok'
   return 'is-ok'
 }
 
@@ -1582,7 +1587,7 @@ onUnmounted(() => {
                 ref="agentAttachmentInput"
                 type="file"
                 multiple
-                accept=".txt,.md,.pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,audio/mp4"
+                accept=".txt,.md,.pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.mp4,.webm,.mov,.avi,image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,audio/mp4,video/mp4,video/webm,video/quicktime,video/x-msvideo"
                 :disabled="loading || agentRunning || !canRunAgent()"
                 @change="onAgentAttachmentsChanged"
               />

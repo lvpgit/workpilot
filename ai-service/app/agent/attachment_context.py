@@ -32,8 +32,39 @@ def build_attachment_contexts(attachments: list[Any] | None) -> list[AttachmentC
     """将请求附件 DTO 转换为 Agent 内部统一 AttachmentContext 列表。"""
     if not attachments:
         return []
-    return [build_attachment_context(attachment) for attachment in attachments]
+    contexts: list[AttachmentContext] = []
+    for attachment in attachments:
+        contexts.append(build_attachment_context(attachment))
+        contexts.extend(build_derived_attachment_contexts(attachment))
+    return contexts
 
+
+def build_derived_attachment_contexts(attachment: Any) -> list[AttachmentContext]:
+    """将附件派生资源转换为独立上下文；视频关键帧会作为 image 输入进入 Vision 模型。"""
+    derived_items = getattr(attachment, "derivedAttachments", None) or []
+    contexts: list[AttachmentContext] = []
+    for derived in derived_items:
+        file_name = str(getattr(derived, "fileName", "") or "")
+        content_type = str(getattr(derived, "contentType", "UNKNOWN") or "UNKNOWN")
+        source = str(getattr(derived, "source", "") or "")
+        index = int(getattr(derived, "index", 0) or 0)
+        timestamp_seconds = float(getattr(derived, "timestampSeconds", 0.0) or 0.0)
+        display_name = file_name
+        if source:
+            display_name = f"{file_name}（来源：{source}，序号：{index}，约 {timestamp_seconds:g} 秒）"
+        modality = normalize_modality(
+            getattr(derived, "modality", None),
+            file_name=file_name,
+            content_type=content_type,
+        )
+        contexts.append(AttachmentContext(
+            file_name=display_name,
+            content_type=content_type,
+            modality=modality,
+            object_key=str(getattr(derived, "objectKey", "") or ""),
+            status="derived",
+        ))
+    return contexts
 
 def build_attachment_context(attachment: Any) -> AttachmentContext:
     """将单个请求附件 DTO 转换为 AttachmentContext，并根据 MIME/扩展名兜底识别模态。"""
@@ -124,7 +155,7 @@ def format_image_attachment_placeholders(contexts: list[AttachmentContext]) -> s
     """格式化图片附件说明；带 image_url 的图片会同时作为多模态输入发送给模型。"""
     if not contexts:
         return ""
-    lines = ["本轮用户上传了图片附件；如果消息中包含对应 image_url，请基于图片内容回答，不要仅凭文件名推断图片内容："]
+    lines = ["本轮用户上传了图片/视频关键帧附件；如果消息中包含对应 image_url，请基于图片内容回答，不要仅凭文件名推断图片内容："]
     for index, context in enumerate(contexts, start=1):
         input_status = "已附加 image_url" if context.image_url else "未获取到 image_url"
         lines.append(

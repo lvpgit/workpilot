@@ -1,8 +1,10 @@
 package com.workpilot.service.impl;
 
 import com.workpilot.pojo.dto.AgentChatAttachment;
+import com.workpilot.pojo.dto.AgentDerivedAttachment;
 import com.workpilot.service.AsrService;
 import com.workpilot.service.OcrService;
+import com.workpilot.service.VideoProcessingService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 public class AgentChatAttachmentService {
     private static final int MAX_ATTACHMENT_COUNT = 3;
     private static final long MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+    private static final long MAX_VIDEO_ATTACHMENT_BYTES = 50 * 1024 * 1024;
     private static final int MAX_CHARS_PER_ATTACHMENT = 6_000;
     private static final int MAX_TOTAL_ATTACHMENT_CHARS = 12_000;
 
@@ -33,17 +36,20 @@ public class AgentChatAttachmentService {
     private final DocumentParserService documentParserService;
     private final OcrService ocrService;
     private final AsrService asrService;
+    private final VideoProcessingService videoProcessingService;
 
     public AgentChatAttachmentService(
             ObjectStorageService objectStorageService,
             DocumentParserService documentParserService,
             OcrService ocrService,
-            AsrService asrService
+            AsrService asrService,
+            VideoProcessingService videoProcessingService
     ) {
         this.objectStorageService = objectStorageService;
         this.documentParserService = documentParserService;
         this.ocrService = ocrService;
         this.asrService = asrService;
+        this.videoProcessingService = videoProcessingService;
     }
 
     /**
@@ -65,9 +71,9 @@ public class AgentChatAttachmentService {
         int remainingChars = MAX_TOTAL_ATTACHMENT_CHARS;
         for (MultipartFile file : normalizedFiles) {
             String fileName = normalizeFileName(file.getOriginalFilename());
-            validateUploadFile(file, fileName);
-            byte[] content = readContent(file, fileName);
             String contentType = normalizeMimeType(file.getContentType());
+            validateUploadFile(file, fileName, contentType);
+            byte[] content = readContent(file, fileName);
             String objectKey = buildObjectKey(fileName);
 
             if (isSupportedImageAttachment(fileName, contentType)) {
@@ -102,6 +108,26 @@ public class AgentChatAttachmentService {
                         false,
                         asrResult.status(),
                         asrResult.errorMessage()
+                ));
+                continue;
+            }
+
+            if (isSupportedVideoAttachment(fileName, contentType)) {
+                objectStorageService.upload(objectKey, content, contentType);
+                VideoProcessingService.VideoResult videoResult = videoProcessingService.process(fileName, contentType, content);
+                List<AgentDerivedAttachment> derivedAttachments = storeDerivedAttachments(videoResult.derivedResources());
+                attachments.add(new AgentChatAttachment(
+                        fileName,
+                        contentType,
+                        "video",
+                        objectKey,
+                        videoResult.text(),
+                        file.getSize(),
+                        videoResult.text().length(),
+                        false,
+                        videoResult.status(),
+                        videoResult.errorMessage(),
+                        derivedAttachments
                 ));
                 continue;
             }
@@ -142,15 +168,16 @@ public class AgentChatAttachmentService {
                 .toList();
     }
 
-    /** 校验聊天附件是否存在且大小合规。 */
-    private void validateUploadFile(MultipartFile file, String fileName) {
+    /** 校验聊天附件是否存在且大小合规，视频附件使用独立上限，便于后续接入抽帧/抽音频。 */
+    private void validateUploadFile(MultipartFile file, String fileName, String contentType) {
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(BAD_REQUEST, "附件 %s 为空，请重新选择文件".formatted(fileName));
         }
-        if (file.getSize() > MAX_ATTACHMENT_BYTES) {
+        long maxBytes = isSupportedVideoAttachment(fileName, contentType) ? MAX_VIDEO_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES;
+        if (file.getSize() > maxBytes) {
             throw new ResponseStatusException(
                     BAD_REQUEST,
-                    "附件 %s 超过大小限制，单个附件最大 %d MB".formatted(fileName, MAX_ATTACHMENT_BYTES / (1024 * 1024))
+                    "附件 %s 超过大小限制，单个附件最大 %d MB".formatted(fileName, maxBytes / (1024 * 1024))
             );
         }
     }
@@ -195,6 +222,46 @@ public class AgentChatAttachmentService {
                 || normalizedFileName.endsWith(".m4a");
     }
 
+    /** 判断附件是否是当前聊天链路第一版支持接收的视频类型。 */
+    private boolean isSupportedVideoAttachment(String fileName, String mimeType) {
+        String normalizedMimeType = normalizeMimeType(mimeType).toLowerCase(Locale.ROOT);
+        String normalizedFileName = fileName.toLowerCase(Locale.ROOT);
+        return normalizedMimeType.equals("video/mp4")
+                || normalizedMimeType.equals("video/webm")
+                || normalizedMimeType.equals("video/quicktime")
+                || normalizedMimeType.equals("video/x-msvideo")
+                || normalizedFileName.endsWith(".mp4")
+                || normalizedFileName.endsWith(".webm")
+                || normalizedFileName.endsWith(".mov")
+                || normalizedFileName.endsWith(".avi");
+    }
+
+
+    /** 上传视频关键帧等派生资源，并转换成可透传给 ai-service 的附件元数据。 */
+    private List<AgentDerivedAttachment> storeDerivedAttachments(List<VideoProcessingService.DerivedResource> resources) {
+        if (resources == null || resources.isEmpty()) {
+            return List.of();
+        }
+        List<AgentDerivedAttachment> derivedAttachments = new ArrayList<>();
+        for (VideoProcessingService.DerivedResource resource : resources) {
+            if (resource == null || resource.content().length == 0) {
+                continue;
+            }
+            String objectKey = buildObjectKey(resource.fileName());
+            objectStorageService.upload(objectKey, resource.content(), resource.contentType());
+            derivedAttachments.add(new AgentDerivedAttachment(
+                    resource.fileName(),
+                    resource.contentType(),
+                    resource.modality(),
+                    objectKey,
+                    resource.source(),
+                    resource.index(),
+                    resource.timestampSeconds()
+            ));
+        }
+        return List.copyOf(derivedAttachments);
+    }
+
     /** 根据文本类附件的 MIME 和扩展名归类模态，供 ai-service 构建统一附件上下文。 */
     private String classifyTextualModality(String fileName, String mimeType) {
         String normalizedMimeType = normalizeMimeType(mimeType).toLowerCase(Locale.ROOT);
@@ -228,7 +295,7 @@ public class AgentChatAttachmentService {
     private String buildAttachmentParseErrorMessage(String fileName, String reason) {
         String normalizedReason = reason == null ? "" : reason.trim();
         if (normalizedReason.contains("仅支持")) {
-            return "附件 %s 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp、.mp3、.wav、.m4a".formatted(fileName);
+            return "附件 %s 格式暂不支持，当前仅支持 .txt、.md、.pdf、.docx、.xlsx、.csv、.png、.jpg、.jpeg、.webp、.mp3、.wav、.m4a、.mp4、.webm、.mov、.avi".formatted(fileName);
         }
         if (normalizedReason.contains("未解析出有效文本")) {
             return "附件 %s 未解析出有效文本，请确认文档内容不是空文件或纯扫描件".formatted(fileName);
