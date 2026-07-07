@@ -45,6 +45,8 @@ from app.tools.request_create_ticket import create_ticket
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 1
+LLM_MESSAGE_LOG_TEXT_LIMIT = 2000
+LLM_MESSAGE_LOG_IMAGE_URL_LIMIT = 160
 
 
 def _default_approval_payload_normalizer(payload: dict[str, Any]) -> dict[str, Any]:
@@ -593,9 +595,12 @@ def call_llm_node(state: AgentState) -> dict:
         estimate_messages_chars(messages),
         estimate_messages_chars(llm_messages),
         len(llm_messages) != len(messages),
-        # llm_messages,
     )
-    
+    logger.info(
+        "LangGraph LLM 本次实际发送消息：\n%s",
+        _format_llm_messages_for_log(llm_messages),
+    )
+
     try:
         llm_with_tools = get_llm_model().bind_tools(list_tools())
         stream_writer = _get_stream_writer_or_none() if state.get("stream_answer_enabled") else None
@@ -714,6 +719,75 @@ def _copy_message_with_content(message: AnyMessage, content: Any) -> AnyMessage:
     if hasattr(message, "copy"):
         return message.copy(update={"content": content})
     raise TypeError(f"不支持复制消息类型：{type(message).__name__}")
+
+
+def _format_llm_messages_for_log(messages: list[Any]) -> str:
+    """格式化本次实际发送给 LLM 的消息列表，便于调试最终 prompt。"""
+    payload = [
+        _serialize_message_for_log(index, message)
+        for index, message in enumerate(messages, start=1)
+    ]
+    return json.dumps(payload, ensure_ascii=False, indent=2, default=str)
+
+
+def _serialize_message_for_log(index: int, message: Any) -> dict[str, Any]:
+    """将 dict 或 LangChain message 转成可 JSON 打印的精简结构。"""
+    if isinstance(message, dict):
+        content = message.get("content", "")
+        serialized = {
+            "index": index,
+            "role": message.get("role"),
+            "type": message.get("type"),
+            "content": _serialize_content_for_log(content),
+        }
+        if message.get("tool_calls"):
+            serialized["tool_calls"] = message.get("tool_calls")
+        return serialized
+
+    serialized = {
+        "index": index,
+        "type": getattr(message, "type", type(message).__name__),
+        "name": getattr(message, "name", None),
+        "id": getattr(message, "id", None),
+        "content": _serialize_content_for_log(getattr(message, "content", "")),
+    }
+    tool_calls = getattr(message, "tool_calls", None)
+    if tool_calls:
+        serialized["tool_calls"] = tool_calls
+    additional_kwargs = getattr(message, "additional_kwargs", None)
+    if additional_kwargs:
+        serialized["additional_kwargs"] = _serialize_content_for_log(additional_kwargs)
+    return serialized
+
+
+def _serialize_content_for_log(content: Any) -> Any:
+    """序列化消息 content，并截断长文本和图片 data URL，避免日志过大。"""
+    if isinstance(content, str):
+        return _truncate_text_for_log(content)
+    if isinstance(content, list):
+        return [_serialize_content_for_log(item) for item in content]
+    if isinstance(content, dict):
+        serialized: dict[str, Any] = {}
+        for key, value in content.items():
+            if key == "image_url" and isinstance(value, dict):
+                url = str(value.get("url", ""))
+                serialized[key] = {
+                    **{k: v for k, v in value.items() if k != "url"},
+                    "url": _truncate_text_for_log(url, LLM_MESSAGE_LOG_IMAGE_URL_LIMIT),
+                    "url_length": len(url),
+                }
+            else:
+                serialized[key] = _serialize_content_for_log(value)
+        return serialized
+    return content
+
+
+def _truncate_text_for_log(text: str, limit: int = LLM_MESSAGE_LOG_TEXT_LIMIT) -> str:
+    """按指定长度截断日志文本，并保留原始长度信息。"""
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}...<truncated, chars={len(text)}>"
+
 
 def human_approval_node(state: AgentState) -> dict:
     """对敏感工具调用发起人工审核，暂停 Graph 并在 resume 后记录人工决策。"""

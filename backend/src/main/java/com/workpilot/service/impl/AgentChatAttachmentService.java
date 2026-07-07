@@ -4,6 +4,7 @@ import com.workpilot.pojo.dto.AgentChatAttachment;
 import com.workpilot.pojo.dto.AgentDerivedAttachment;
 import com.workpilot.service.AsrService;
 import com.workpilot.service.OcrService;
+import com.workpilot.service.PdfVisionAttachmentService;
 import com.workpilot.service.VideoProcessingService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
@@ -37,19 +38,22 @@ public class AgentChatAttachmentService {
     private final OcrService ocrService;
     private final AsrService asrService;
     private final VideoProcessingService videoProcessingService;
+    private final PdfVisionAttachmentService pdfVisionAttachmentService;
 
     public AgentChatAttachmentService(
             ObjectStorageService objectStorageService,
             DocumentParserService documentParserService,
             OcrService ocrService,
             AsrService asrService,
-            VideoProcessingService videoProcessingService
+            VideoProcessingService videoProcessingService,
+            PdfVisionAttachmentService pdfVisionAttachmentService
     ) {
         this.objectStorageService = objectStorageService;
         this.documentParserService = documentParserService;
         this.ocrService = ocrService;
         this.asrService = asrService;
         this.videoProcessingService = videoProcessingService;
+        this.pdfVisionAttachmentService = pdfVisionAttachmentService;
     }
 
     /**
@@ -133,6 +137,9 @@ public class AgentChatAttachmentService {
             }
 
             ParsedDocument parsedDocument = parseAttachment(fileName, contentType, content);
+            List<AgentDerivedAttachment> derivedAttachments = storeDerivedAttachments(
+                    pdfVisionAttachmentService.extractVisionPages(fileName, contentType, content)
+            );
             objectStorageService.upload(objectKey, content, contentType);
 
             String parsedText = parsedDocument.contentText();
@@ -152,7 +159,8 @@ public class AgentChatAttachmentService {
                     originalCharCount,
                     truncated,
                     truncated ? "truncated" : "parsed",
-                    ""
+                    "",
+                    derivedAttachments
             ));
         }
         return List.copyOf(attachments);
@@ -236,8 +244,7 @@ public class AgentChatAttachmentService {
                 || normalizedFileName.endsWith(".avi");
     }
 
-
-    /** 上传视频关键帧等派生资源，并转换成可透传给 ai-service 的附件元数据。 */
+    /** 上传视频关键帧、PDF 页图片等派生资源，并转换成可透传给 ai-service 的附件元数据。 */
     private List<AgentDerivedAttachment> storeDerivedAttachments(List<VideoProcessingService.DerivedResource> resources) {
         if (resources == null || resources.isEmpty()) {
             return List.of();

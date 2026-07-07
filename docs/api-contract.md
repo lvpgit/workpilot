@@ -194,7 +194,7 @@ knowledge://document/1/chunk/10 score=0.9100
 
 创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。文本/文档附件会由后端复用文档解析器提取文本；图片附件会保存到 MinIO，并由 ai-service 通过内部附件下载接口转成 `data:image/...;base64` 后作为多模态 `image_url` 输入传给 LLM；如果 OCR 启用且识别出高置信度文本，backend 会把 OCR 文本写入本轮附件 `contentText`，ai-service 会同步拼入当前用户消息。音频附件会通过 ASR 转写为 transcript。视频附件会保存原视频，使用 ffmpeg 抽音频转写，并抽取关键帧作为派生图片附件传给 ai-service。附件内容只参与本轮 LLM 上下文，不入知识库、不写 Qdrant、不作为长期记忆保存。
 
-当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.mp3`、`.wav`、`.m4a`、`.mp4`、`.webm`、`.mov`、`.avi`。图片支持 Vision 输入和可选 OCR 补充文本；音频支持可选 ASR 转写并把 transcript 拼入本轮上下文；视频支持抽音频 ASR 和抽关键帧 Vision 输入；扫描 PDF 增强暂未接入。
+当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.mp3`、`.wav`、`.m4a`、`.mp4`、`.webm`、`.mov`、`.avi`。图片支持 Vision 输入和可选 OCR 补充文本；音频支持可选 ASR 转写并把 transcript 拼入本轮上下文；视频支持抽音频 ASR 和抽关键帧 Vision 输入；PDF 支持按页混合判断，低文本页会渲染成图片后走 OCR，低文本页和显著图片页会作为派生图片输入 Vision。
 
 请求字段：
 

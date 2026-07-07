@@ -330,12 +330,12 @@ infra/mysql/init/001_schema.sql
 - 知识库文档治理已完成第一版：多版本、active version、状态隔离、详情、差异、回滚、软删除和手动物理清理。
 - RAG 主链路已完成第一轮增强：结构化 chunk、dense/sparse hybrid search、本地 reranker、离线评估。
 - 文档格式增强已完成第一版：`.txt/.md/.pdf/.docx/.xlsx/.csv` 统一解析为 `ParsedDocumentBlock`，再进入同一套 chunk 和索引流程。
-- 聊天附件已完成文本/文档、图片、音频和视频本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，`.mp4/.webm/.mov/.avi` 会抽音频做 ASR 并抽关键帧作为 Vision 图片输入，且均已完成端到端联调。附件只临时参与本轮问答，不进入长期知识库。
+- 聊天附件已完成文本/文档、图片、音频、视频和图文混合 PDF 的本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，其中 PDF 已支持按页混合判断，文本不足页会走 OCR，低文本页和显著图片页还会渲染成派生图片输入 Vision；`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，`.mp4/.webm/.mov/.avi` 会抽音频做 ASR 并抽关键帧作为 Vision 图片输入，且均已完成端到端联调。附件只临时参与本轮问答，不进入长期知识库。
 
 ### 2. 下一步
 
-1. 视频附件质量增强：优化抽帧策略、关键帧数量、失败降级和大视频处理边界。
-2. 扫描 PDF 增强：文本型 PDF 继续走解析器，扫描页后续走 OCR 或图片页 Vision。
+1. 多模态附件回归验证：用文本型 PDF、扫描型 PDF、图文混合 PDF、图片、音频和短视频各做一次联调，确认文本拼接、派生图片和 Vision 输入符合预期。
+2. 视频附件质量增强：优化抽帧策略、关键帧数量、失败降级和大视频处理边界。
 3. OCR/ASR 效果优化暂缓，后续按需求评估 PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 ### 3. 暂缓

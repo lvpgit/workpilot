@@ -155,7 +155,7 @@ def format_image_attachment_placeholders(contexts: list[AttachmentContext]) -> s
     """格式化图片附件说明；带 image_url 的图片会同时作为多模态输入发送给模型。"""
     if not contexts:
         return ""
-    lines = ["本轮用户上传了图片/视频关键帧附件；如果消息中包含对应 image_url，请基于图片内容回答，不要仅凭文件名推断图片内容："]
+    lines = ["本轮用户上传了图片、视频关键帧或 PDF 页面图片附件；如果消息中包含对应 image_url，请基于图片内容回答，不要仅凭文件名推断图片内容："]
     for index, context in enumerate(contexts, start=1):
         input_status = "已附加 image_url" if context.image_url else "未获取到 image_url"
         lines.append(

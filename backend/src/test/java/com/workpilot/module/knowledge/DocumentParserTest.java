@@ -1,10 +1,15 @@
 package com.workpilot.module.knowledge;
 
+import com.workpilot.config.OcrProperties;
+import com.workpilot.service.OcrService;
 import com.workpilot.service.parser.CsvDocumentParser;
 import com.workpilot.service.parser.ParsedDocument;
 import com.workpilot.service.parser.ParsedDocumentBlock;
 import com.workpilot.service.parser.ParsedDocumentBlockType;
+import com.workpilot.service.parser.PdfDocumentParser;
 import com.workpilot.service.parser.XlsxDocumentParser;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -13,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -58,6 +64,35 @@ class DocumentParserTest {
         assertThat(firstDataRow.text()).contains("标题: 登录失败", "状态: OPEN", "优先级: HIGH");
     }
 
+    @Test
+    void pdfParserRunsOcrForLowTextPages() throws Exception {
+        AtomicInteger ocrCalls = new AtomicInteger();
+        OcrService ocrService = (fileName, contentType, content) -> {
+            ocrCalls.incrementAndGet();
+            return OcrService.OcrResult.ready("扫描页 OCR 文本");
+        };
+        PdfDocumentParser parser = new PdfDocumentParser(ocrService, testOcrProperties());
+
+        ParsedDocument document = parser.parse("scan.pdf", "application/pdf", buildBlankPdfBytes());
+
+        assertThat(ocrCalls).hasValue(1);
+        assertThat(document.contentType()).isEqualTo("PDF");
+        assertThat(document.contentText()).contains("第 1 页", "扫描页 OCR 文本");
+        ParsedDocumentBlock pageBlock = document.blocks().stream()
+                .filter(block -> block.type() == ParsedDocumentBlockType.PAGE)
+                .findFirst()
+                .orElseThrow();
+        assertThat(pageBlock.pageNumber()).isEqualTo(1);
+        assertThat(pageBlock.metadata()).containsEntry("source", "pdf_ocr");
+    }
+
+    /**
+     * 构建测试 OCR 配置，使用较低 DPI 降低 PDF 渲染测试成本。
+     */
+    private OcrProperties testOcrProperties() {
+        return new OcrProperties(true, "tesseract", "chi_sim+eng", 10, 6000, 11, 50, 50, 5, 100, 5, 0.10D);
+    }
+
     /**
      * 构建一个最小 XLSX 文件字节数组，用于验证解析器不依赖磁盘文件。
      *
@@ -78,6 +113,20 @@ class DocumentParserTest {
             row.createCell(2).setCellValue("HIGH");
 
             workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    /**
+     * 构建一个空白 PDF 文件字节数组，用于验证低文本页会进入 OCR 分支。
+     *
+     * @return 空白 PDF 文件字节数组
+     * @throws Exception PDF 写入失败时抛出
+     */
+    private byte[] buildBlankPdfBytes() throws Exception {
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            document.addPage(new PDPage());
+            document.save(outputStream);
             return outputStream.toByteArray();
         }
     }

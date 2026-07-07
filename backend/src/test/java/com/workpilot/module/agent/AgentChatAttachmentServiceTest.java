@@ -5,6 +5,7 @@ import com.workpilot.service.impl.AgentChatAttachmentService;
 import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.AsrService;
 import com.workpilot.service.OcrService;
+import com.workpilot.service.PdfVisionAttachmentService;
 import com.workpilot.service.VideoProcessingService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
@@ -32,12 +33,14 @@ class AgentChatAttachmentServiceTest {
     private final OcrService ocrService = mock(OcrService.class);
     private final AsrService asrService = mock(AsrService.class);
     private final VideoProcessingService videoProcessingService = mock(VideoProcessingService.class);
+    private final PdfVisionAttachmentService pdfVisionAttachmentService = mock(PdfVisionAttachmentService.class);
     private final AgentChatAttachmentService service = new AgentChatAttachmentService(
             objectStorageService,
             documentParserService,
             ocrService,
             asrService,
-            videoProcessingService
+            videoProcessingService,
+            pdfVisionAttachmentService
     );
 
     @Test
@@ -264,6 +267,36 @@ class AgentChatAttachmentServiceTest {
         verify(asrService, never()).transcribe(any(), any(), any());
         verify(videoProcessingService).process(eq("demo.mp4"), eq("video/mp4"), aryEq("fake-video".getBytes()));
         verify(objectStorageService).upload(any(), aryEq("fake-video".getBytes()), eq("video/mp4"));
+    }
+    @Test
+    void parseAndStoreAddsPdfDerivedVisionPages() {
+        MockMultipartFile file = new MockMultipartFile(
+                "files",
+                "manual.pdf",
+                "application/pdf",
+                "fake-pdf".getBytes()
+        );
+        when(documentParserService.parse(eq("manual.pdf"), eq("application/pdf"), any()))
+                .thenReturn(new ParsedDocument("PDF", "第 1 页\n文字说明"));
+        when(pdfVisionAttachmentService.extractVisionPages(eq("manual.pdf"), eq("application/pdf"), any()))
+                .thenReturn(List.of(new VideoProcessingService.DerivedResource(
+                        "manual.pdf.page-001.png",
+                        "image/png",
+                        "image",
+                        "pdf_page_vision",
+                        1,
+                        0D,
+                        "fake-page-image".getBytes()
+                )));
+
+        List<AgentChatAttachment> attachments = service.parseAndStore(List.of(file));
+
+        AgentChatAttachment attachment = attachments.get(0);
+        assertThat(attachment.modality()).isEqualTo("document");
+        assertThat(attachment.derivedAttachments()).hasSize(1);
+        assertThat(attachment.derivedAttachments().get(0).source()).isEqualTo("pdf_page_vision");
+        verify(pdfVisionAttachmentService).extractVisionPages(eq("manual.pdf"), eq("application/pdf"), aryEq("fake-pdf".getBytes()));
+        verify(objectStorageService).upload(any(), aryEq("fake-page-image".getBytes()), eq("image/png"));
     }
 
     @Test

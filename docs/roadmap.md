@@ -171,8 +171,9 @@
 - 已完成图片 OCR 第一版：backend 调用本机 Tesseract，使用 TSV 置信度过滤保留较可信文本，并把 OCR 文本作为本轮附件上下文传给 ai-service；OCR 失败、空结果或低置信度不阻塞原图 Vision 输入。
 - 已完成音频附件 ASR 第一版并联调通过：前端允许上传 `.mp3/.wav/.m4a`，backend 保存音频到 MinIO，调用 OpenAI-compatible `/audio/transcriptions` 转写，并把 transcript 作为本轮 `contentText` 传给 ai-service；ASR 未启用、空结果或失败时不阻塞 Agent。
 - 已完成视频附件第一版并联调通过：前端允许上传 `.mp4/.webm/.mov/.avi`，backend 保存原视频到 MinIO，使用 ffmpeg 抽取音频交给 ASR，并按固定间隔抽取关键帧；关键帧作为派生图片附件进入 ai-service，多图 Vision 输入和音频 transcript 会共同参与本轮回答。
-- 当前边界：聊天附件不入知识库、不写 Qdrant、不作为长期记忆；OCR/ASR 正文和视频派生内容不持久化为知识库正文，只在本轮 Agent 执行时使用；扫描 PDF 增强暂未接入。
-- 下一步：优化视频抽帧策略、关键帧数量、失败降级和长视频边界；扫描 PDF 后续再按页 OCR / Vision。
+- 已完成扫描/混合型 PDF：PDF parser 按页先提取文本，文本足够页保留原始文本，文本不足页会渲染成图片并复用 OCR，OCR 文本作为该页 `PAGE` block；聊天附件还会将低文本页和包含显著图片的页渲染成派生图片，通过 `pdf_page_vision` 传给 Vision LLM。
+- 当前边界：聊天附件不入知识库、不写 Qdrant、不作为长期记忆；OCR/ASR 正文和视频/PDF 派生内容不持久化为知识库正文，只在本轮 Agent 执行时使用。
+- 下一步：先做多模态附件回归验证，覆盖文本型 PDF、扫描型 PDF、图文混合 PDF、图片、音频和短视频；随后优化视频抽帧策略、关键帧数量、失败降级和长视频边界。
 
 ## 后续：RAG 深化方向
 

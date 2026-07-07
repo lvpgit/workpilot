@@ -41,6 +41,11 @@ workpilot:
     max-chars: ${OCR_MAX_CHARS:6000}
     page-seg-mode: ${OCR_PAGE_SEG_MODE:11}
     min-confidence: ${OCR_MIN_CONFIDENCE:50}
+    pdf-page-min-text-chars: ${OCR_PDF_PAGE_MIN_TEXT_CHARS:50}
+    pdf-max-ocr-pages: ${OCR_PDF_MAX_OCR_PAGES:5}
+    pdf-render-dpi: ${OCR_PDF_RENDER_DPI:200}
+    pdf-max-vision-pages: ${OCR_PDF_MAX_VISION_PAGES:5}
+    pdf-significant-image-area-ratio: ${OCR_PDF_SIGNIFICANT_IMAGE_AREA_RATIO:0.10}
   video-processing:
     enabled: ${VIDEO_PROCESSING_ENABLED:true}
     ffmpeg-command: ${VIDEO_FFMPEG_COMMAND:ffmpeg}
