@@ -18,7 +18,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 用户提问 -> Agent 分析 -> 工具/RAG/联网搜索 -> 敏感写操作人工确认 -> resume 继续执行 -> 运行记录落库 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
 
-## 当前进度摘要（2026-07-07）
+## 当前进度摘要（2026-07-08）
 
 - Agent 主链路已形成闭环：多轮对话、RAG、工具调用、联网搜索、SSE 流式输出、历史会话和人工确认写操作均已跑通。
 - 知识库治理已完成第一版：主文档 + 多版本 + active version + 状态隔离 + 版本详情/差异/回滚/删除/清理。
@@ -28,10 +28,10 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - chunk 已保存 `source_block_type` 和 `source_metadata_json`，可记录 PDF 页码、表格 sheet/行号等定位信息。
 - 图片附件 OCR 第一版已接入：backend 调用本机 Tesseract 识别图片文字，结果写入本轮 `AgentChatAttachment.contentText` 并随 attachments 传给 ai-service；ai-service 会把 OCR 文本拼入当前用户消息，同时仍把原图作为 Vision 输入。OCR 失败、空结果或低置信度时不阻塞 Agent。
 - 音频附件 ASR 第一版已完成并联调通过：前端可上传 `.mp3/.wav/.m4a`，backend 保存音频到 MinIO，调用 OpenAI-compatible ASR 转写，transcript 写入本轮 `contentText` 并参与 Agent 回答。
-- 视频附件第一版已完成并联调通过：前端可上传 `.mp4/.webm/.mov/.avi`，backend 保存原视频到 MinIO，使用 ffmpeg 抽取音频交给 ASR，并按固定间隔抽取关键帧；关键帧会作为派生图片附件上传到 MinIO，ai-service 下载后转成 `data:image/...;base64`，以多图 Vision 输入参与本轮回答。
+- 视频附件增强版已完成并联调通过：前端可上传 `.mp4/.webm/.mov/.avi`，backend 保存原视频到 MinIO，使用 ffprobe 获取视频时长，按全时长均匀抽取动态数量关键帧，并使用 ffmpeg 抽取音频交给 ASR；关键帧会作为派生图片附件上传到 MinIO，ai-service 下载后转成 `data:image/...;base64`，以多图 Vision 输入参与本轮回答。抽帧失败不阻断音频 ASR，单帧失败会继续抽后续帧。
 - 扫描/混合型 PDF 已接入：PDF parser 按页先提取文本，文本足够的页保留原始文本，文本不足的页会渲染成图片并复用 OCR，OCR 文本作为该页 `PAGE` block；聊天附件还会将低文本页和包含显著图片的页渲染成派生图片，通过 `pdf_page_vision` 传给 Vision LLM。对于图文混合 PDF，文本会进入本轮用户消息文本，页面图片会作为多模态 `image_url` 同轮输入。
 
-下一步优先做：**多模态附件质量验证与增强**。当前文本/文档、图片 Vision、图片 OCR、音频 ASR、视频抽音频/抽关键帧、PDF 低文本页 OCR 和 PDF 页面派生图片 Vision 都已能参与本轮问答；OCR/ASR/视频/PDF 派生内容只参与本轮 Agent 上下文，不进入知识库或 Qdrant。
+当前多模态附件阶段已收口：文本/文档、图片 Vision、图片 OCR、音频 ASR、视频 transcript + 全时长均匀关键帧、PDF 低文本页 OCR 和 PDF 页面派生图片 Vision 都已能参与本轮问答；OCR/ASR/视频/PDF 派生内容只参与本轮 Agent 上下文，不进入知识库或 Qdrant。
 
 ## 历史阶段摘要
 
@@ -44,6 +44,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 2026-07-02：完成图片附件 OCR 第一版、Tesseract 命令路径接入、stderr/stdout 分离、TSV 置信度过滤和 OCR 失败非阻塞降级。
 - 2026-07-05：完成音频附件 ASR 第一版代码接入和真实联调，音频 transcript 可进入 Agent 本轮回答。
 - 2026-07-05：完成视频附件第一版闭环，视频可抽音频转写、保留调试音频、抽关键帧并作为 Vision 图片输入参与 Agent 回答。
+- 2026-07-08：完成视频抽帧增强，改为 ffprobe 获取时长后全时长均匀抽帧，实际帧数由目标间隔和最大帧数动态决定，并补充抽帧/ASR/派生附件日志。
 - 2026-07-07：完成 PDF 按页混合判断第一版，文本页直接提取，低文本扫描页渲染成图片后走 OCR；聊天附件会把低文本页和显著图片页渲染成派生图片并传给 Vision LLM。
 
 ## 当前已完成能力
@@ -138,12 +139,12 @@ npm.cmd run build
 
 ## 下一步建议继续做
 
-当前状态：知识库文档格式增强、聊天附件文本解析、图片多模态问答、图片 OCR 补充文本、音频 ASR、视频第一版理解和 PDF 图文混合附件处理都已跑通。知识库上传文件会进入 `block -> chunk -> embedding -> Qdrant -> 检索` 链路；聊天附件只在本轮问答中临时提供给 LLM，不入知识库和向量库。
+当前状态：知识库文档格式增强、聊天附件文本解析、图片多模态问答、图片 OCR 补充文本、音频 ASR、视频全时长均匀抽帧理解和 PDF 图文混合附件处理都已跑通。知识库上传文件会进入 `block -> chunk -> embedding -> Qdrant -> 检索` 链路；聊天附件只在本轮问答中临时提供给 LLM，不入知识库和向量库。
 
 建议后续顺序：
 
-1. 多模态附件回归验证：用文本型 PDF、扫描型 PDF、图文混合 PDF、图片、音频和短视频各做一次联调，确认文本拼接、派生图片和 Vision 输入符合预期。
-2. 视频附件质量增强：优化抽帧策略、控制关键帧数量、补充失败降级和大视频处理边界。
+1. 如继续沿多模态方向推进，下一阶段可规划“附件内容持久化 / 多模态知识库”：把 OCR、ASR、视频关键帧摘要或图片描述沉淀为可检索资料。
+2. 如果继续优化视频附件，可基于真实样例调参 `VIDEO_FRAME_INTERVAL_SECONDS` 和 `VIDEO_MAX_FRAMES`，并评估长视频处理耗时、成本和模型图片输入上限。
 3. OCR/ASR 效果优化暂不死磕本地工具，后续如有强需求再评估 PaddleOCR、云 OCR、Whisper 类模型或专用视觉/语音模型。
 
 暂缓：单独 category filter、权限感知检索、query decomposition、context compression、线上反馈闭环和生产级 SSE/并发治理。
@@ -153,7 +154,7 @@ npm.cmd run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md 和 docs/api-contract.md，然后继续多模态附件回归验证或视频附件质量增强。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md 和 docs/api-contract.md，然后继续规划附件内容持久化 / 多模态知识库，或基于真实视频样例微调抽帧参数。
 ```
 
 如果继续人工确认主线，可以说：

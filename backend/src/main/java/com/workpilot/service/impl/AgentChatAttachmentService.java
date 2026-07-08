@@ -8,6 +8,8 @@ import com.workpilot.service.PdfVisionAttachmentService;
 import com.workpilot.service.VideoProcessingService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -27,6 +29,7 @@ import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
  */
 @Service
 public class AgentChatAttachmentService {
+    private static final Logger log = LoggerFactory.getLogger(AgentChatAttachmentService.class);
     private static final int MAX_ATTACHMENT_COUNT = 3;
     private static final long MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
     private static final long MAX_VIDEO_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -256,6 +259,16 @@ public class AgentChatAttachmentService {
             }
             String objectKey = buildObjectKey(resource.fileName());
             objectStorageService.upload(objectKey, resource.content(), resource.contentType());
+            log.info(
+                    "派生附件已上传，fileName={}，source={}，index={}，timestampSeconds={}，contentType={}，bytes={}，objectKey={}",
+                    resource.fileName(),
+                    resource.source(),
+                    resource.index(),
+                    resource.timestampSeconds(),
+                    resource.contentType(),
+                    resource.content().length,
+                    objectKey
+            );
             derivedAttachments.add(new AgentDerivedAttachment(
                     resource.fileName(),
                     resource.contentType(),

@@ -140,8 +140,8 @@ web -> backend /api/agent/runs -> backend SSE events -> ai-service /agent/chat/s
 1. 用户在前端 Agent 工作台输入问题。
 2. 前端调用后端 `POST /api/agent/runs` 创建异步 run；如果本轮带附件，则调用 `POST /api/agent/runs/with-attachments`。后端校验会话归属并抢占同一会话运行锁。
 3. 前端拿到 `runId` 和短期 `sseToken` 后，用 `EventSource` 订阅 `GET /api/agent/runs/{runId}/events?token=...`。
-4. 后端后台线程通过 `AgentClient.streamChat(...)` 调用 ai-service `/agent/chat/stream`；带文本/文档附件时复用后端文档解析器提取文本；带图片附件时后端保存 MinIO objectKey，并可调用本机 Tesseract OCR 识别图片文字；带音频附件时调用 ASR 转写；带视频附件时保存原视频，使用 ffmpeg 抽音频转写并抽取关键帧作为派生图片附件。
-5. AI 服务通过 LangGraph / LangChain streaming 产出执行事件和 `answer_delta`。文本/文档附件、OCR 文本、ASR transcript 和视频音频转写会拼入本轮 user text；图片附件和视频关键帧派生图片以多模态 message content 的 `image_url` 传入；附件内容均不写入知识库、Qdrant 或长期记忆。
+4. 后端后台线程通过 `AgentClient.streamChat(...)` 调用 ai-service `/agent/chat/stream`；带文本/文档附件时复用后端文档解析器提取文本；带图片附件时后端保存 MinIO objectKey，并可调用本机 Tesseract OCR 识别图片文字；带音频附件时调用 ASR 转写；带视频附件时保存原视频，使用 ffprobe 获取视频时长，按全时长均匀抽取动态数量关键帧，并使用 ffmpeg 抽音频转写。
+5. AI 服务通过 LangGraph / LangChain streaming 产出执行事件和 `answer_delta`。文本/文档附件、OCR 文本、ASR transcript 和视频音频转写会拼入本轮 user text；图片附件和视频均匀关键帧派生图片以多模态 message content 的 `image_url` 传入；附件内容均不写入知识库、Qdrant 或长期记忆。
 6. 后端通过 `AgentRunEventHub` 转发 `run_status`、`step`、`answer_delta`、`completed`、`failed` 等 SSE 事件。
 7. 前端实时展示执行轨迹，并用缓冲渲染层平滑显示最终回答增量。
 8. Agent 结束后，后端将完整回答、步骤、引用和工单建议写入 `agent_runs`，前端以 `completed` 完整结果修正最终状态。
@@ -330,12 +330,12 @@ infra/mysql/init/001_schema.sql
 - 知识库文档治理已完成第一版：多版本、active version、状态隔离、详情、差异、回滚、软删除和手动物理清理。
 - RAG 主链路已完成第一轮增强：结构化 chunk、dense/sparse hybrid search、本地 reranker、离线评估。
 - 文档格式增强已完成第一版：`.txt/.md/.pdf/.docx/.xlsx/.csv` 统一解析为 `ParsedDocumentBlock`，再进入同一套 chunk 和索引流程。
-- 聊天附件已完成文本/文档、图片、音频、视频和图文混合 PDF 的本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，其中 PDF 已支持按页混合判断，文本不足页会走 OCR，低文本页和显著图片页还会渲染成派生图片输入 Vision；`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，`.mp4/.webm/.mov/.avi` 会抽音频做 ASR 并抽关键帧作为 Vision 图片输入，且均已完成端到端联调。附件只临时参与本轮问答，不进入长期知识库。
+- 聊天附件已完成文本/文档、图片、音频、视频和图文混合 PDF 的本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，其中 PDF 已支持按页混合判断，文本不足页会走 OCR，低文本页和显著图片页还会渲染成派生图片输入 Vision；`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，`.mp4/.webm/.mov/.avi` 会抽音频做 ASR，并按视频全时长均匀抽取动态数量关键帧作为 Vision 图片输入，且均已完成端到端联调。附件只临时参与本轮问答，不进入长期知识库。
 
 ### 2. 下一步
 
-1. 多模态附件回归验证：用文本型 PDF、扫描型 PDF、图文混合 PDF、图片、音频和短视频各做一次联调，确认文本拼接、派生图片和 Vision 输入符合预期。
-2. 视频附件质量增强：优化抽帧策略、关键帧数量、失败降级和大视频处理边界。
+1. 多模态附件当前阶段已完成并通过联调，下一阶段可规划“附件内容持久化 / 多模态知识库”，让 OCR、ASR、图片描述、视频摘要等内容进入可检索链路。
+2. 视频附件后续只做参数调优：基于真实视频样例调整 `VIDEO_FRAME_INTERVAL_SECONDS`、`VIDEO_MAX_FRAMES`、耗时和成本边界。
 3. OCR/ASR 效果优化暂缓，后续按需求评估 PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 ### 3. 暂缓
