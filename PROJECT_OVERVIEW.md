@@ -20,7 +20,7 @@ Agent 是系统里的 AI 助手。
 
 它负责接收用户问题，分析问题意图，检索企业知识库，判断是否需要调用工具或转交人工处理，并返回可解释的执行结果。
 
-当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史回答转工单、聊天附件、图片多模态输入、图片 OCR 补充文本、音频 ASR、视频抽音频/抽关键帧、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
+当前 Agent 已接入真实 LLM、LangGraph、信息来源路由、RAG、工具调用、Qdrant native hybrid 召回、本地 model rerank、Redis 持久化短期记忆、长对话输入窗口裁剪、较早消息摘要、异步 run、SSE 执行事件、最终回答流式输出、会话历史展示、历史附件预览、历史回答转工单、聊天附件、图片多模态输入、图片 OCR 补充文本、音频 ASR、视频抽音频/抽关键帧、只读工单查询工具 `search_tickets`、联网搜索工具 `web_search`，以及基于 LangGraph `interrupt/resume` 的人工确认写操作链路。
 当前写工具包括节点级人工确认样例 `create_ticket` 和工具内部 `interrupt` 样例 `update_ticket_status`。RAG 第一轮增强闭环已完成，知识库文档管理已完成版本治理和文档状态治理：新版本上传后会自动归档旧版本、激活新版本；前端支持文档详情、版本历史、版本 chunk 查看、版本差异对比、索引失败重试、历史版本回滚、版本软删除、主文档停用/启用/软删除和手动物理清理；问答检索只召回当前激活且文档状态为 `ACTIVE` 的版本。
 
 ### 知识库
@@ -143,8 +143,8 @@ web -> backend /api/agent/runs -> backend SSE events -> ai-service /agent/chat/s
 4. 后端后台线程通过 `AgentClient.streamChat(...)` 调用 ai-service `/agent/chat/stream`；带文本/文档附件时复用后端文档解析器提取文本；带图片附件时后端保存 MinIO objectKey，并可调用本机 Tesseract OCR 识别图片文字；带音频附件时调用 ASR 转写；带视频附件时保存原视频，使用 ffprobe 获取视频时长，按全时长均匀抽取动态数量关键帧，并使用 ffmpeg 抽音频转写。
 5. AI 服务通过 LangGraph / LangChain streaming 产出执行事件和 `answer_delta`。文本/文档附件、OCR 文本、ASR transcript 和视频音频转写会拼入本轮 user text；图片附件和视频均匀关键帧派生图片以多模态 message content 的 `image_url` 传入；附件内容均不写入知识库、Qdrant 或长期记忆。
 6. 后端通过 `AgentRunEventHub` 转发 `run_status`、`step`、`answer_delta`、`completed`、`failed` 等 SSE 事件。
-7. 前端实时展示执行轨迹，并用缓冲渲染层平滑显示最终回答增量。
-8. Agent 结束后，后端将完整回答、步骤、引用和工单建议写入 `agent_runs`，前端以 `completed` 完整结果修正最终状态。
+7. 前端实时展示执行轨迹，并用缓冲渲染层平滑显示最终回答增量。聊天页面采用左侧会话栏、右侧聊天线程和底部固定输入框；切换新对话时先进入空白聊天窗口，首次发送消息时才创建后端会话。
+8. Agent 结束后，后端将完整回答、步骤、引用、附件元数据和工单建议写入 `agent_runs`，前端以 `completed` 完整结果修正最终状态，并在历史聊天中展示图片附件、PDF 浏览器预览入口、DOCX 文本预览入口和其他附件下载兜底。
 9. 如果 Agent 建议人工介入，前端可以一键创建真实工单。
 
 ### 工单链路
@@ -330,13 +330,13 @@ infra/mysql/init/001_schema.sql
 - 知识库文档治理已完成第一版：多版本、active version、状态隔离、详情、差异、回滚、软删除和手动物理清理。
 - RAG 主链路已完成第一轮增强：结构化 chunk、dense/sparse hybrid search、本地 reranker、离线评估。
 - 文档格式增强已完成第一版：`.txt/.md/.pdf/.docx/.xlsx/.csv` 统一解析为 `ParsedDocumentBlock`，再进入同一套 chunk 和索引流程。
-- 聊天附件已完成文本/文档、图片、音频、视频和图文混合 PDF 的本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，其中 PDF 已支持按页混合判断，文本不足页会走 OCR，低文本页和显著图片页还会渲染成派生图片输入 Vision；`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，`.mp4/.webm/.mov/.avi` 会抽音频做 ASR，并按视频全时长均匀抽取动态数量关键帧作为 Vision 图片输入，且均已完成端到端联调。附件只临时参与本轮问答，不进入长期知识库。
+- 聊天附件已完成文本/文档、图片、音频、视频和图文混合 PDF 的本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，其中 PDF 已支持按页混合判断，文本不足页会走 OCR，低文本页和显著图片页还会渲染成派生图片输入 Vision；`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，`.mp4/.webm/.mov/.avi` 会抽音频做 ASR，并按视频全时长均匀抽取动态数量关键帧作为 Vision 图片输入，且均已完成端到端联调。附件只临时参与本轮问答，不进入长期知识库。历史聊天中已支持图片附件内嵌展示、点击附件打开、PDF 浏览器预览和 DOCX 文本预览。
 
 ### 2. 下一步
 
-1. 多模态附件当前阶段已完成并通过联调，下一阶段可规划“附件内容持久化 / 多模态知识库”，让 OCR、ASR、图片描述、视频摘要等内容进入可检索链路。
-2. 视频附件后续只做参数调优：基于真实视频样例调整 `VIDEO_FRAME_INTERVAL_SECONDS`、`VIDEO_MAX_FRAMES`、耗时和成本边界。
-3. OCR/ASR 效果优化暂缓，后续按需求评估 PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
+1. 下一阶段可规划“附件内容持久化 / 多模态知识库”，让 OCR、ASR、图片描述、视频摘要等内容进入可检索链路。
+2. 如果继续打磨聊天体验，可补充 DOCX 格式化预览、XLSX 表格预览、音频/视频播放器和大图查看器。
+3. 视频、OCR、ASR 效果优化暂缓，后续按真实样例评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 ### 3. 暂缓
 

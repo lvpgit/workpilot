@@ -1,5 +1,15 @@
 const API_BASE = '/api'
 
+export interface AgentRunDerivedAttachment {
+  fileName: string
+  contentType: string
+  modality: string
+  objectKey: string
+  source: string
+  index: number
+  timestampSeconds: number
+}
+
 export interface AgentRunAttachment {
   fileName: string
   contentType: string
@@ -10,6 +20,7 @@ export interface AgentRunAttachment {
   truncated: boolean
   status: string
   errorMessage: string
+  derivedAttachments: AgentRunDerivedAttachment[]
 }
 
 export interface AgentChatResponse {
@@ -296,6 +307,38 @@ export function getAgentRunStatus(runId: number): Promise<AgentRunStatusResponse
   return request(`/agent/runs/${runId}`)
 }
 
+/** 下载指定 Agent run 下已通过后端权限校验的附件内容。 */
+export async function downloadAgentRunAttachment(runId: number, objectKey: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/agent/runs/${runId}/attachments/content?objectKey=${encodeURIComponent(objectKey)}`, {
+    headers: authHeaders
+  })
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('workpilot:unauthorized'))
+    }
+    throw new ApiError(`附件下载失败：${response.status}`, response.status)
+  }
+
+  return response.blob()
+}
+
+
+/** 解析并预览指定 Agent run 下的文档附件文本。 */
+export async function previewAgentRunAttachmentText(runId: number, objectKey: string): Promise<string> {
+  const response = await fetch(`${API_BASE}/agent/runs/${runId}/attachments/preview-text?objectKey=${encodeURIComponent(objectKey)}`, {
+    headers: authHeaders
+  })
+
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('workpilot:unauthorized'))
+    }
+    throw new ApiError(`附件预览失败：${response.status}`, response.status)
+  }
+
+  return response.text()
+}
 export function resumeAgentRun(
   runId: number,
   resume: { type: string; payload?: Record<string, unknown>; reason?: string }

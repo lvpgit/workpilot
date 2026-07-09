@@ -69,7 +69,7 @@ X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 `GET /api/agent/conversations/{conversationId}/runs?limit=50`
 
 查询当前登录用户在指定 Agent 会话下的历史 run 记录。后端会先校验会话归属，只返回当前用户自己的
-`agent_runs`。`limit` 可选，默认 50，服务端会限制最大值。返回结果按创建时间正序排列，前端可以直接渲染为历史对话。
+`agent_runs`。`limit` 可选，默认 50，服务端会限制最大值。返回结果按创建时间正序排列，前端可以直接渲染为历史对话。历史 run 会携带 `attachments` 元数据，前端据此展示图片附件、PDF/DOCX 预览入口或下载兜底。
 
 返回：
 
@@ -83,6 +83,20 @@ X-Session-Id: 7c0f3c0e-xxxx-xxxx-xxxx-xxxxxxxxxxxx
     "answer": "支付失败率升高可能与网关超时、风控拦截或下游渠道异常有关...",
     "steps": ["识别用户意图", "检索知识库", "生成回答"],
     "citations": ["knowledge://document/1/chunk/10?score=0.9100"],
+    "attachments": [
+      {
+        "fileName": "screen.png",
+        "contentType": "image/png",
+        "modality": "image",
+        "objectKey": "agent-attachments/2026-07-09/...",
+        "fileSize": 102400,
+        "charCount": 18,
+        "truncated": false,
+        "status": "image_ocr_ready",
+        "errorMessage": "",
+        "derivedAttachments": []
+      }
+    ],
     "ticketSuggested": true,
     "errorMessage": null,
     "createdAt": "2026-06-06T15:00:00",
@@ -101,8 +115,7 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 如果该会话正在运行 Agent 请求且运行锁未过期，接口会返回 `409 CONFLICT`，避免运行中的请求继续写入已删除
 会话的 checkpoint。
 
-当前联调结论：前端只使用后端创建和返回的 `conversationId`；创建/选择会话后调用 `POST /api/agent/chat`
-可以通过归属校验；删除当前会话后，前端会刷新列表并切换到剩余会话，或在没有剩余会话时自动创建新会话。
+当前联调结论：前端只使用后端创建和返回的 `conversationId`；创建/选择会话后调用 Agent run 接口可以通过归属校验；删除当前会话后，前端会刷新列表并切换到剩余会话，或在没有剩余会话时保持空白聊天窗口，等待用户首次发送消息时再创建新会话。
 
 返回：
 
@@ -111,6 +124,18 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
   "deleted": true
 }
 ```
+
+`GET /api/agent/runs/{runId}/attachments/content?objectKey=...`
+
+下载或预览当前登录用户拥有的指定 run 附件内容。后端会先校验 run 归属，再确认 `objectKey` 属于该 run 的原始附件或派生附件。该接口给前端历史附件展示使用，不使用内部 token，而是使用当前登录态 `X-Session-Id`。
+
+响应：原始文件 bytes，`Cache-Control: no-store`。后端返回 `Content-Disposition: inline`，浏览器可直接预览的类型会尽量打开预览；前端仍会对 PDF blob 补齐 `application/pdf` 类型，避免对象存储或浏览器 MIME 推断不准导致直接下载。
+
+`GET /api/agent/runs/{runId}/attachments/preview-text?objectKey=...`
+
+解析当前登录用户拥有的指定 run 文档附件，并返回纯文本预览。当前前端主要用于 DOCX：浏览器不能稳定原生渲染 Word 文件，因此先由后端复用文档解析器提取文本，再在前端弹层展示。
+
+响应：`text/plain; charset=UTF-8`。该接口是预览能力，不改变附件内容，也不会把附件写入知识库。
 
 `POST /api/agent/chat`
 

@@ -11,6 +11,8 @@ import {
   deactivateDocument,
   deleteDocument,
   deleteDocumentVersion,
+  downloadAgentRunAttachment,
+  previewAgentRunAttachmentText,
   getAgentRunStatus,
   getDocumentDetail,
   listAuditLogs,
@@ -37,6 +39,7 @@ import {
   type AuditLog,
   type AgentConversation,
   type AgentRunAttachment,
+  type AgentRunDerivedAttachment,
   type AgentChatResponse,
   type AgentHumanInterruptEvent,
   type AgentRunAnswerDeltaEvent,
@@ -68,7 +71,10 @@ const agentAttachmentInput = ref<HTMLInputElement | null>(null)
 const agentResult = ref<AgentChatResponse | null>(null)
 const agentRunHistory = ref<AgentRunHistoryItem[]>([])
 const activeRunId = ref<number | null>(null)
+const activeRunUserMessage = ref('')
 const agentRunStatus = ref('')
+const attachmentPreviewUrls = ref<Record<string, string>>({})
+const attachmentTextPreview = ref<{ title: string; content: string } | null>(null)
 const pendingHumanApproval = ref<PendingHumanApproval | null>(null)
 const createdAgentTicketId = ref<number | null>(null)
 const createdHistoryTicketIds = ref<Record<number, number>>({})
@@ -114,6 +120,10 @@ const visibleVersionDiffItems = computed(() => {
 const displayedAgentRunHistory = computed(() => {
   if (!activeRunId.value) return agentRunHistory.value
   return agentRunHistory.value.filter((run) => run.runId !== activeRunId.value)
+})
+
+const activeConversation = computed(() => {
+  return conversations.value.find((conversation) => conversation.conversationId === conversationId.value) || null
 })
 
 type ParsedCitation = {
@@ -188,20 +198,33 @@ function resetConversationState() {
   agentResult.value = null
   agentRunHistory.value = []
   activeRunId.value = null
+  activeRunUserMessage.value = ''
   agentRunStatus.value = ''
+  clearAttachmentPreviewUrls()
   pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
 }
 
+/** 切换到空白聊天窗口；真正的后端会话会在发送第一条消息时创建。 */
 function startNewConversation() {
   if (!canRunAgent() || agentRunning.value) return
-  safeRun(async () => {
-    const created = await createAgentConversation()
-    conversations.value = [created, ...conversations.value.filter((item) => item.conversationId !== created.conversationId)]
-    await setActiveConversation(created.conversationId)
-    auditLogs.value = await listAuditLogs()
-  })
+  closeAgentRunEvents()
+  resetAgentAnswerStream()
+  conversationId.value = ''
+  persistConversationId('')
+  message.value = ''
+  agentResult.value = null
+  agentRunHistory.value = []
+  activeRunId.value = null
+  activeRunUserMessage.value = ''
+  agentRunStatus.value = ''
+  clearAttachmentPreviewUrls()
+  attachmentTextPreview.value = null
+  pendingHumanApproval.value = null
+  createdAgentTicketId.value = null
+  createdHistoryTicketIds.value = {}
+  clearAgentAttachments()
 }
 
 async function setActiveConversation(id: string) {
@@ -212,7 +235,9 @@ async function setActiveConversation(id: string) {
   agentResult.value = null
   agentRunHistory.value = []
   activeRunId.value = null
+  activeRunUserMessage.value = ''
   agentRunStatus.value = ''
+  clearAttachmentPreviewUrls()
   pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
@@ -226,6 +251,14 @@ function onConversationChanged() {
   })
 }
 
+/** 从左侧会话栏切换当前会话，并加载对应历史消息。 */
+function selectConversation(conversationIdToSelect: string) {
+  if (agentRunning.value || conversationIdToSelect === conversationId.value) return
+  safeRun(async () => {
+    await setActiveConversation(conversationIdToSelect)
+  })
+}
+
 async function selectFallbackConversation() {
   if (!canRunAgent()) {
     resetConversationState()
@@ -233,15 +266,48 @@ async function selectFallbackConversation() {
   }
 
   const loadedConversations = await listAgentConversations()
+  conversations.value = loadedConversations
   if (loadedConversations.length > 0) {
-    conversations.value = loadedConversations
     await setActiveConversation(loadedConversations[0].conversationId)
     return
   }
 
-  const created = await createAgentConversation()
-  conversations.value = [created]
-  await setActiveConversation(created.conversationId)
+  resetConversationState()
+}
+
+/** 加载已有会话列表；没有有效历史会话时保持空白聊天窗口，不主动创建新会话。 */
+async function loadAvailableConversations() {
+  if (!canRunAgent()) {
+    resetConversationState()
+    return
+  }
+
+  const loadedConversations = await listAgentConversations()
+  conversations.value = loadedConversations
+
+  const storedConversationId = localStorage.getItem(CONVERSATION_ID_STORAGE_KEY) || ''
+  const selected = loadedConversations.find((item) => item.conversationId === conversationId.value)
+    || loadedConversations.find((item) => item.conversationId === storedConversationId)
+
+  if (selected) {
+    await setActiveConversation(selected.conversationId)
+    return
+  }
+
+  closeAgentRunEvents()
+  resetAgentAnswerStream()
+  conversationId.value = ''
+  persistConversationId('')
+  agentResult.value = null
+  agentRunHistory.value = []
+  activeRunId.value = null
+  activeRunUserMessage.value = ''
+  agentRunStatus.value = ''
+  clearAttachmentPreviewUrls()
+  attachmentTextPreview.value = null
+  pendingHumanApproval.value = null
+  createdAgentTicketId.value = null
+  createdHistoryTicketIds.value = {}
 }
 
 function deleteCurrentConversation() {
@@ -303,7 +369,7 @@ async function loadInitialData() {
     listDocuments(),
     listDeletedDocuments(),
     listAuditLogs(),
-    ensureActiveConversation()
+    loadAvailableConversations()
   ])
   if (ticketData.status === 'fulfilled') tickets.value = ticketData.value
   if (documentData.status === 'fulfilled') documents.value = documentData.value
@@ -394,6 +460,7 @@ function runAgent() {
       createdAgentTicketId.value = null
       pendingHumanApproval.value = null
       activeRunId.value = null
+      activeRunUserMessage.value = message.value.trim()
       agentRunStatus.value = ''
       resetAgentAnswerStream()
       agentResult.value = createPendingAgentResult(conversationId.value)
@@ -405,6 +472,7 @@ function runAgent() {
       if (currentAttachments.length > 0) {
         clearAgentAttachments()
       }
+      message.value = ''
       activeRunId.value = submitted.runId
       agentRunStatus.value = submitted.status
       agentResult.value = createPendingAgentResult(submitted.conversationId)
@@ -435,6 +503,7 @@ async function loadAgentRunHistory(targetConversationId = conversationId.value) 
     return
   }
   agentRunHistory.value = await listAgentConversationRuns(targetConversationId)
+  void preloadHistoryAttachmentPreviews(agentRunHistory.value)
 }
 
 /** 初始化运行中的 Agent 结果对象，右侧结果面板可以立即展示状态和步骤。 */
@@ -778,6 +847,7 @@ function applyAgentRunStatus(status: AgentRunStatusResponse) {
     attachments: status.attachments || [],
     ticketSuggested: status.ticketSuggested
   }
+  void preloadAttachmentPreviews(status.runId, status.attachments || [])
 }
 
 /** 等待指定毫秒，用于 SSE 断线后的轮询兜底。 */
@@ -1447,10 +1517,167 @@ function formatAttachmentDescription(attachment: AgentRunAttachment) {
     attachmentModalityLabel(attachment),
     attachmentStatusLabel(attachment)
   ]
+  const derivedCount = attachment.derivedAttachments?.length || 0
+  if (derivedCount > 0) {
+    parts.push(`派生资源 ${derivedCount}`)
+  }
   if (attachment.truncated && !parts.includes('已截断')) {
     parts.push('已截断')
   }
   return parts.filter(Boolean).join(' · ')
+}
+
+type DownloadableAttachment = Pick<AgentRunAttachment, 'fileName' | 'contentType' | 'modality' | 'objectKey'> | Pick<AgentRunDerivedAttachment, 'fileName' | 'contentType' | 'modality' | 'objectKey'>
+
+/** 判断附件是否有可下载的对象存储 key。 */
+function canDownloadAttachment(attachment: DownloadableAttachment) {
+  return Boolean(attachment.objectKey)
+}
+
+/** 读取附件文件名的小写扩展名，用于补齐不可靠 MIME 类型。 */
+function attachmentExtension(attachment: DownloadableAttachment) {
+  const fileName = (attachment.fileName || '').toLowerCase()
+  const dotIndex = fileName.lastIndexOf('.')
+  return dotIndex >= 0 ? fileName.slice(dotIndex) : ''
+}
+
+/** 判断附件是否是 PDF，兼容 MIME 和文件名后缀。 */
+function isPdfAttachment(attachment: DownloadableAttachment) {
+  const contentType = (attachment.contentType || '').toLowerCase()
+  return contentType === 'application/pdf' || attachmentExtension(attachment) === '.pdf'
+}
+
+/** 判断附件是否是浏览器不能原生渲染、但后端可解析成文本的 Office 文档。 */
+function canTextPreviewAttachment(attachment: DownloadableAttachment) {
+  const contentType = (attachment.contentType || '').toLowerCase()
+  const extension = attachmentExtension(attachment)
+  return extension === '.docx'
+    || contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+}
+
+/** 判断附件是否适合直接交给浏览器预览；不适合时仍可下载。 */
+function canPreviewAttachment(attachment: DownloadableAttachment) {
+  const contentType = (attachment.contentType || '').toLowerCase()
+  const extension = attachmentExtension(attachment)
+  return contentType.startsWith('image/')
+    || contentType.startsWith('audio/')
+    || contentType.startsWith('video/')
+    || contentType.startsWith('text/')
+    || ['.txt', '.md', '.csv'].includes(extension)
+    || isPdfAttachment(attachment)
+}
+
+/** 判断附件是否是图片资源，兼容 MIME、模态和文件名后缀三种来源。 */
+function isImageAttachment(attachment: DownloadableAttachment) {
+  const contentType = (attachment.contentType || '').toLowerCase()
+  const modality = (attachment.modality || '').toLowerCase()
+  const fileName = (attachment.fileName || '').toLowerCase()
+  return contentType.startsWith('image/')
+    || modality === 'image'
+    || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(fileName)
+}
+
+/** 判断附件是否适合在消息气泡里直接内嵌展示。 */
+function canInlinePreviewAttachment(attachment: DownloadableAttachment) {
+  return Boolean(attachment.objectKey) && isImageAttachment(attachment)
+}
+
+/** 生成附件预览缓存 key，避免不同 run 的同名附件互相覆盖。 */
+function attachmentPreviewKey(runId: number | null, attachment: DownloadableAttachment) {
+  return runId && attachment.objectKey ? `${runId}:${attachment.objectKey}` : ''
+}
+
+/** 读取已经加载到浏览器内存中的附件预览地址。 */
+function attachmentPreviewUrl(runId: number | null, attachment: DownloadableAttachment) {
+  const key = attachmentPreviewKey(runId, attachment)
+  return key ? attachmentPreviewUrls.value[key] || '' : ''
+}
+
+/** 预加载单个图片附件，供聊天历史直接展示原图。 */
+async function preloadAttachmentPreview(runId: number | null, attachment: DownloadableAttachment) {
+  const key = attachmentPreviewKey(runId, attachment)
+  if (!key || attachmentPreviewUrls.value[key] || !canInlinePreviewAttachment(attachment)) return
+  try {
+    const blob = await downloadAgentRunAttachment(runId!, attachment.objectKey)
+    attachmentPreviewUrls.value = {
+      ...attachmentPreviewUrls.value,
+      [key]: URL.createObjectURL(blob)
+    }
+  } catch {
+    // 图片预览失败不影响附件下载和聊天历史展示。
+  }
+}
+
+/** 预加载一个 run 下适合内嵌展示的原始附件和派生图片。 */
+async function preloadAttachmentPreviews(runId: number | null, attachments: AgentRunAttachment[]) {
+  await Promise.all(attachments.flatMap((attachment) => [
+    preloadAttachmentPreview(runId, attachment),
+    ...(attachment.derivedAttachments || []).map((derived) => preloadAttachmentPreview(runId, derived))
+  ]))
+}
+
+/** 预加载历史消息中的图片附件预览。 */
+async function preloadHistoryAttachmentPreviews(runs: AgentRunHistoryItem[]) {
+  await Promise.all(runs.map((run) => preloadAttachmentPreviews(run.runId, run.attachments || [])))
+}
+
+/** 释放浏览器内存中的附件预览 URL。 */
+function clearAttachmentPreviewUrls() {
+  Object.values(attachmentPreviewUrls.value).forEach((url) => URL.revokeObjectURL(url))
+  attachmentPreviewUrls.value = {}
+}
+/** 根据附件类型修正 Blob MIME，避免 PDF 等文件因 UNKNOWN 类型被浏览器下载。 */
+function normalizePreviewBlob(blob: Blob, attachment: DownloadableAttachment) {
+  if (isPdfAttachment(attachment) && blob.type !== 'application/pdf') {
+    return new Blob([blob], { type: 'application/pdf' })
+  }
+  return blob
+}
+
+/** 关闭文档文本预览弹层。 */
+function closeAttachmentTextPreview() {
+  attachmentTextPreview.value = null
+}
+
+/** 打开或下载历史 run 附件，使用 fetch 保留 X-Session-Id 鉴权头。 */
+async function openRunAttachment(runId: number | null, attachment: DownloadableAttachment, forceDownload = false) {
+  if (!runId || !attachment.objectKey) return
+  try {
+    if (!forceDownload && canTextPreviewAttachment(attachment)) {
+      const content = await previewAgentRunAttachmentText(runId, attachment.objectKey)
+      attachmentTextPreview.value = {
+        title: attachment.fileName || '文档预览',
+        content: content || '文档未解析出可预览文本。'
+      }
+      return
+    }
+
+    const blob = normalizePreviewBlob(await downloadAgentRunAttachment(runId, attachment.objectKey), attachment)
+    const blobUrl = URL.createObjectURL(blob)
+    const shouldDownload = forceDownload || !canPreviewAttachment(attachment)
+    if (shouldDownload) {
+      const link = document.createElement('a')
+      link.href = blobUrl
+      link.download = attachment.fileName || 'attachment'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
+      return
+    }
+    window.open(blobUrl, '_blank', 'noopener,noreferrer')
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+  } catch (downloadError) {
+    error.value = downloadError instanceof Error ? downloadError.message : '附件预览失败'
+  }
+}
+
+/** 派生附件来源展示文案。 */
+function derivedAttachmentSourceLabel(attachment: AgentRunDerivedAttachment) {
+  const source = (attachment.source || '').toLowerCase()
+  if (source === 'video_frame') return `视频帧 ${attachment.index} · ${attachment.timestampSeconds.toFixed(1)}s`
+  if (source === 'pdf_page_vision') return `PDF 页面 ${attachment.index}`
+  return source || '派生资源'
 }
 
 function conversationLabel(conversation: AgentConversation) {
@@ -1475,6 +1702,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('workpilot:unauthorized', handleUnauthorized)
+  clearAttachmentPreviewUrls()
 })
 </script>
 
@@ -1526,9 +1754,30 @@ onUnmounted(() => {
         <button :class="{ active: activeView === 'tickets' }" @click="switchView('tickets')">工单</button>
         <button v-if="canViewAudit()" :class="{ active: activeView === 'audit' }" @click="switchView('audit')">审计日志</button>
       </nav>
+      <div v-if="activeView === 'workspace'" class="conversation-rail">
+        <div class="conversation-rail-header">
+          <span>最近</span>
+          <button class="new-chat-button" :disabled="loading || agentRunning || !canRunAgent()" type="button" @click="startNewConversation">新对话</button>
+        </div>
+        <div v-if="conversations.length > 0" class="conversation-rail-list">
+          <button
+            v-for="conversation in conversations"
+            :key="conversation.conversationId"
+            class="conversation-rail-item"
+            :class="{ active: conversation.conversationId === conversationId }"
+            :disabled="agentRunning"
+            type="button"
+            @click="selectConversation(conversation.conversationId)"
+          >
+            <span>{{ conversationLabel(conversation) }}</span>
+            <small>{{ formatDateTime(conversation.lastActiveAt || conversation.updatedAt || conversation.createdAt) }}</small>
+          </button>
+        </div>
+        <p v-else class="sidebar-empty">暂无历史会话</p>
+      </div>
     </aside>
 
-    <section class="content">
+    <section class="content" :class="{ 'chat-content': activeView === 'workspace' }">
       <header class="topbar">
         <div>
           <h1>{{ pageTitle() }}</h1>
@@ -1546,313 +1795,320 @@ onUnmounted(() => {
 
       <p v-if="error" class="error">{{ error }}</p>
 
-      <section v-if="activeView === 'workspace'" class="workspace-grid">
-        <div class="panel agent-panel">
-          <div class="section-title">
-            <div>
-              <label for="agent-message">用户问题</label>
-              <div class="conversation-controls">
-                <select
-                  v-if="conversations.length > 0"
-                  v-model="conversationId"
-                  :disabled="loading || agentRunning"
-                  aria-label="选择会话"
-                  @change="onConversationChanged"
-                >
-                  <option v-for="conversation in conversations" :key="conversation.conversationId" :value="conversation.conversationId">
-                    {{ conversationLabel(conversation) }}
-                  </option>
-                </select>
-                <small class="conversation-id">会话 ID：{{ conversationId || '未创建' }}</small>
-              </div>
-            </div>
-            <div class="conversation-actions">
-              <button class="secondary" :disabled="loading || agentRunning || !canRunAgent()" type="button" @click="startNewConversation">新建会话</button>
-              <button
-                class="text-button danger"
-                :disabled="loading || agentRunning || !canRunAgent() || !conversationId"
-                type="button"
-                @click="deleteCurrentConversation"
-              >
-                删除会话
-              </button>
-            </div>
+      <section v-if="activeView === 'workspace'" class="chat-workspace">
+        <header class="chat-header">
+          <div>
+            <h2>{{ activeConversation ? conversationLabel(activeConversation) : '新对话' }}</h2>
+            <span>{{ conversationId || '会话将在首次提问时创建' }}</span>
           </div>
-          <textarea id="agent-message" v-model="message" rows="7" />
-          <div class="agent-attachments">
-            <div class="agent-attachment-actions">
-              <label class="attachment-picker" for="agent-attachments">添加附件</label>
-              <input
-                id="agent-attachments"
-                ref="agentAttachmentInput"
-                type="file"
-                multiple
-                accept=".txt,.md,.pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.mp4,.webm,.mov,.avi,image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,audio/mp4,video/mp4,video/webm,video/quicktime,video/x-msvideo"
-                :disabled="loading || agentRunning || !canRunAgent()"
-                @change="onAgentAttachmentsChanged"
-              />
-              <button
-                v-if="agentAttachmentFiles.length > 0"
-                class="text-button"
-                type="button"
-                :disabled="loading || agentRunning"
-                @click="clearAgentAttachments"
-              >
-                清空附件
-              </button>
-            </div>
-            <div v-if="agentAttachmentFiles.length > 0" class="attachment-list">
-              <span class="attachment-chip" v-for="file in agentAttachmentFiles" :key="`${file.name}-${file.size}-${file.lastModified}`">
-                <strong>{{ file.name }}</strong>
-                <small>{{ formatFileSize(file.size) }} · {{ selectedFileModalityLabel(file) }} · 待上传</small>
-              </span>
-            </div>
-          </div>
-          <button class="primary" :disabled="loading || agentRunning || !canRunAgent()" @click="runAgent">
-            {{ agentRunning ? 'Agent 运行中' : '运行 Agent' }}
+          <button
+            class="text-button danger"
+            :disabled="loading || agentRunning || !canRunAgent() || !conversationId"
+            type="button"
+            @click="deleteCurrentConversation"
+          >
+            删除会话
           </button>
-          <p v-if="!canRunAgent()" class="permission-note">当前角色只能查看数据，不能运行 Agent。</p>
-        </div>
+        </header>
 
-        <div class="panel">
-          <h2>执行结果</h2>
-          <template v-if="agentResult">
-            <p class="answer" :class="{ 'streaming-answer': agentRunning && agentResult.answer }">
-              {{ agentResult.answer || (agentRunning ? '正在等待 Agent 返回最终回答...' : '暂无回答') }}
-            </p>
-            <div v-if="agentResult.attachments.length > 0" class="attachment-list result-attachment-list">
-              <span
-                class="attachment-chip"
-                :class="attachmentStatusClass(attachment)"
-                v-for="attachment in agentResult.attachments"
-                :key="`${agentResult.conversationId}-${attachment.objectKey || attachment.fileName}`"
-              >
-                <strong>{{ attachment.fileName }}</strong>
-                <small>{{ formatFileSize(attachment.fileSize) }} · {{ attachmentModalityLabel(attachment) }} · {{ attachmentStatusLabel(attachment) }}</small>
-              </span>
-            </div>
-            <div class="meta-grid">
-              <div>
-                <span>运行状态</span>
-                <strong>{{ agentRunStatusLabel(agentRunStatus) }}</strong>
-              </div>
-              <div>
-                <span>Run ID</span>
-                <strong>{{ activeRunId || '-' }}</strong>
-              </div>
-              <div>
-                <span>建议创建工单</span>
-                <strong>{{ agentResult.ticketSuggested ? '是' : '否' }}</strong>
-              </div>
-              <div>
-                <span>会话 ID</span>
-                <strong>{{ agentResult.conversationId }}</strong>
-              </div>
-            </div>
-            <section
-              v-if="pendingHumanApproval && pendingHumanApproval.conversationId === agentResult.conversationId"
-              class="human-approval-card"
-            >
-              <div class="human-approval-header">
-                <div>
-                  <span class="status-badge human-approval-badge">人工确认</span>
-                  <h3>{{ pendingHumanApproval.message }}</h3>
-                </div>
-                <span class="human-approval-action">{{ pendingHumanApproval.actionType }}</span>
-              </div>
-              <div class="human-approval-meta">
-                <span>Run #{{ pendingHumanApproval.runId || '-' }}</span>
-                <span v-if="pendingHumanApproval.toolCallId">Tool Call：{{ pendingHumanApproval.toolCallId }}</span>
-                <span v-if="pendingHumanApproval.interruptId">Interrupt：{{ pendingHumanApproval.interruptId }}</span>
-              </div>
-              <textarea
-                v-if="pendingHumanApproval.status === 'editing'"
-                v-model="pendingHumanApproval.editedPayloadText"
-                class="human-approval-editor"
-                rows="8"
-              />
-              <pre v-else class="human-approval-payload">{{ formatHumanApprovalPayload(pendingHumanApproval.payload) }}</pre>
-              <p v-if="pendingHumanApproval.error" class="human-approval-error">{{ pendingHumanApproval.error }}</p>
-              <div v-if="pendingHumanApproval.status === 'selected'" class="human-approval-selected">
-                <strong>{{ humanApprovalDecisionLabel(pendingHumanApproval.selectedDecision) }}</strong>
-                <span>{{ agentRunning ? '正在恢复执行...' : '已提交人工确认。' }}</span>
-              </div>
-              <div v-else-if="pendingHumanApproval.status === 'editing'" class="human-approval-actions">
-                <button
-                  class="primary"
-                  :disabled="agentRunning || !canUseHumanApprovalDecision('edit')"
-                  type="button"
-                  @click="chooseHumanApprovalDecision('edit')"
-                >
-                  编辑后确认
-                </button>
-                <button class="text-button" :disabled="agentRunning" type="button" @click="cancelHumanApprovalEdit">取消编辑</button>
-              </div>
-              <div v-else class="human-approval-actions">
-                <button
-                  v-if="canUseHumanApprovalDecision('approve')"
-                  class="primary"
-                  :disabled="agentRunning"
-                  type="button"
-                  @click="chooseHumanApprovalDecision('approve')"
-                >
-                  确认
-                </button>
-                <button
-                  v-if="canUseHumanApprovalDecision('edit')"
-                  class="secondary"
-                  :disabled="agentRunning"
-                  type="button"
-                  @click="startHumanApprovalEdit"
-                >
-                  编辑
-                </button>
-                <button
-                  v-if="canUseHumanApprovalDecision('reject')"
-                  class="text-button danger"
-                  :disabled="agentRunning"
-                  type="button"
-                  @click="chooseHumanApprovalDecision('reject')"
-                >
-                  拒绝
-                </button>
-              </div>
-            </section>
-            <div v-if="agentResult.ticketSuggested && agentRunStatus === 'COMPLETED'" class="agent-action">
-              <button
-                class="primary"
-                :disabled="loading || agentRunning || createdAgentTicketId !== null || !canCreateTicket()"
-                @click="createTicketFromAgent"
-              >
-                {{ createdAgentTicketId ? `已创建工单 #${createdAgentTicketId}` : '创建工单' }}
-              </button>
-            </div>
-            <h3>执行轨迹</h3>
-            <ol v-if="agentResult.steps.length > 0" class="steps">
-              <li v-for="step in agentResult.steps" :key="step">{{ step }}</li>
-            </ol>
-            <p v-else class="empty">{{ agentRunning ? '等待执行事件...' : '暂无执行轨迹。' }}</p>
-            <h3>引用来源</h3>
-            <div v-if="agentResult.citations.length > 0" class="citation-list">
-              <article v-for="citation in agentResult.citations" :key="citation" class="citation-card">
-                <template v-if="parseCitation(citation).kind === 'knowledge'">
-                  <div class="citation-main">
-                    <span class="citation-icon">K</span>
-                    <div>
-                      <strong>{{ parseCitation(citation).documentTitle || '知识库引用' }}</strong>
-                      <span>
-                        {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
-                        / 片段 #{{ parseCitation(citation).chunkId }}
-                      </span>
-                      <span v-if="citationSectionLabel(parseCitation(citation))" class="citation-section">
-                        章节路径：{{ citationSectionLabel(parseCitation(citation)) }}
-                      </span>
-                      <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
-                    </div>
-                  </div>
-                  <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>
-                </template>
-                <template v-else>
-                  <div class="citation-main">
-                    <span class="citation-icon">S</span>
-                    <div>
-                      <strong>外部引用</strong>
-                      <span>{{ citation }}</span>
-                    </div>
-                  </div>
-                </template>
-              </article>
-            </div>
-            <p v-else class="empty">暂无引用来源。</p>
-          </template>
-          <p v-else class="empty">等待第一次 Agent 运行。</p>
+        <div class="chat-thread">
+          <div v-if="displayedAgentRunHistory.length === 0 && !agentResult" class="chat-empty-state">
+            <h2>准备好了，随时开始</h2>
+            <p>发送问题、上传附件，Agent 会把回答、引用和执行过程沉淀在当前会话里。</p>
+          </div>
 
-          <h3>历史对话</h3>
-          <div v-if="displayedAgentRunHistory.length > 0" class="history-list">
-            <article v-for="run in displayedAgentRunHistory" :key="run.runId" class="history-card">
-              <div class="history-meta">
-                <span class="status-badge">{{ agentRunStatusLabel(run.status) }}</span>
-                <span>#{{ run.runId }}</span>
-                <span>{{ formatDateTime(run.createdAt) }}</span>
-              </div>
-              <div class="history-message user">
-                <strong>用户</strong>
-                <p>{{ run.userMessage }}</p>
-              </div>
-              <div v-if="run.attachments.length > 0" class="attachment-list history-attachment-list">
-                <span
-                  class="attachment-chip"
-                  :class="attachmentStatusClass(attachment)"
-                  v-for="attachment in run.attachments"
-                  :key="`${run.runId}-${attachment.objectKey || attachment.fileName}`"
-                >
-                  <strong>{{ attachment.fileName }}</strong>
-                  <small>{{ formatFileSize(attachment.fileSize) }} · {{ attachmentModalityLabel(attachment) }} · {{ attachmentStatusLabel(attachment) }}</small>
-                </span>
-              </div>
-              <div class="history-message assistant">
-                <strong>Agent</strong>
-                <p>{{ run.answer || run.errorMessage || '暂无回答' }}</p>
-              </div>
-              <div class="history-flags">
-                <span v-if="run.ticketSuggested">建议建单</span>
-                <span v-if="run.errorMessage">有错误信息</span>
-              </div>
-              <div v-if="run.ticketSuggested && run.status === 'COMPLETED'" class="history-actions">
-                <button
-                  class="secondary"
-                  :disabled="loading || agentRunning || !canCreateTicket() || Boolean(createdHistoryTicketIds[run.runId])"
-                  type="button"
-                  @click="createTicketFromHistory(run)"
-                >
-                  {{ createdHistoryTicketIds[run.runId] ? `已创建工单 #${createdHistoryTicketIds[run.runId]}` : '创建工单' }}
-                </button>
-              </div>
-              <details v-if="run.steps.length > 0" class="history-details">
-                <summary>执行步骤 {{ run.steps.length }}</summary>
-                <ol class="steps history-steps">
-                  <li v-for="step in run.steps" :key="`${run.runId}-${step}`">{{ step }}</li>
-                </ol>
-              </details>
-              <details v-if="run.citations.length > 0" class="history-details">
-                <summary>引用来源 {{ run.citations.length }}</summary>
-                <div class="citation-list history-citation-list">
-                  <article v-for="citation in run.citations" :key="`${run.runId}-${citation}`" class="citation-card history-citation-card">
-                    <template v-if="parseCitation(citation).kind === 'knowledge'">
-                      <div class="citation-main">
-                        <span class="citation-icon">K</span>
-                        <div>
-                          <strong>{{ parseCitation(citation).documentTitle || '知识库引用' }}</strong>
-                          <span>
-                            {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
-                            / 片段 #{{ parseCitation(citation).chunkId }}
-                          </span>
-                          <span v-if="citationSectionLabel(parseCitation(citation))" class="citation-section">
-                            章节路径：{{ citationSectionLabel(parseCitation(citation)) }}
-                          </span>
-                          <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
-                        </div>
+          <article v-for="run in displayedAgentRunHistory" :key="run.runId" class="chat-turn">
+            <div class="chat-message-row user">
+              <div class="chat-message-bubble user">
+                <div v-if="run.attachments.length > 0" class="message-attachment-list">
+                  <article
+                    v-for="attachment in run.attachments"
+                    :key="`${run.runId}-${attachment.objectKey || attachment.fileName}`"
+                    class="message-attachment-card"
+                    :class="{ 'is-clickable': canDownloadAttachment(attachment) }"
+                    :role="canDownloadAttachment(attachment) ? 'button' : undefined"
+                    :tabindex="canDownloadAttachment(attachment) ? 0 : -1"
+                    @click="openRunAttachment(run.runId, attachment)"
+                    @keydown.enter.prevent="openRunAttachment(run.runId, attachment)"
+                  >
+                    <img
+                      v-if="attachmentPreviewUrl(run.runId, attachment)"
+                      class="message-attachment-image"
+                      :src="attachmentPreviewUrl(run.runId, attachment)"
+                      :alt="attachment.fileName"
+                    />
+                    <div v-else class="message-attachment-file">
+                      <span class="attachment-icon">{{ attachmentModalityLabel(attachment).slice(0, 1) }}</span>
+                      <div>
+                        <strong>{{ attachment.fileName }}</strong>
+                        <small>{{ formatFileSize(attachment.fileSize) }} · {{ attachmentModalityLabel(attachment) }} · {{ attachmentStatusLabel(attachment) }}</small>
                       </div>
-                      <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>
-                    </template>
-                    <template v-else>
-                      <div class="citation-main">
-                        <span class="citation-icon">S</span>
-                        <div>
-                          <strong>外部引用</strong>
-                          <span>{{ citation }}</span>
-                        </div>
-                      </div>
-                    </template>
+                    </div>
+                    <div v-if="attachment.derivedAttachments?.length" class="derived-attachment-list compact">
+                      <button
+                        v-for="derived in attachment.derivedAttachments"
+                        :key="`${attachment.objectKey}-${derived.objectKey}`"
+                        class="derived-attachment-chip"
+                        type="button"
+                        @click.stop="openRunAttachment(run.runId, derived)"
+                      >
+                        {{ derivedAttachmentSourceLabel(derived) }}
+                      </button>
+                    </div>
                   </article>
                 </div>
-              </details>
-            </article>
-          </div>
-          <p v-else class="empty">当前会话暂无历史记录。</p>
-        </div>
-      </section>
+                <p>{{ run.userMessage }}</p>
+              </div>
+            </div>
 
+            <div class="chat-message-row assistant">
+              <div class="chat-message-bubble assistant">
+                <div class="chat-run-meta">
+                  <span class="status-badge">{{ agentRunStatusLabel(run.status) }}</span>
+                  <span>#{{ run.runId }}</span>
+                  <span>{{ formatDateTime(run.createdAt) }}</span>
+                </div>
+                <p>{{ run.answer || run.errorMessage || '暂无回答' }}</p>
+                <div v-if="run.ticketSuggested && run.status === 'COMPLETED'" class="history-actions inline">
+                  <button
+                    class="secondary"
+                    :disabled="loading || agentRunning || !canCreateTicket() || Boolean(createdHistoryTicketIds[run.runId])"
+                    type="button"
+                    @click="createTicketFromHistory(run)"
+                  >
+                    {{ createdHistoryTicketIds[run.runId] ? `已创建工单 #${createdHistoryTicketIds[run.runId]}` : '创建工单' }}
+                  </button>
+                </div>
+                <details v-if="run.steps.length > 0" class="history-details">
+                  <summary>执行步骤 {{ run.steps.length }}</summary>
+                  <ol class="steps history-steps">
+                    <li v-for="step in run.steps" :key="`${run.runId}-${step}`">{{ step }}</li>
+                  </ol>
+                </details>
+                <details v-if="run.citations.length > 0" class="history-details">
+                  <summary>引用来源 {{ run.citations.length }}</summary>
+                  <div class="citation-list history-citation-list">
+                    <article v-for="citation in run.citations" :key="`${run.runId}-${citation}`" class="citation-card history-citation-card">
+                      <template v-if="parseCitation(citation).kind === 'knowledge'">
+                        <div class="citation-main">
+                          <span class="citation-icon">K</span>
+                          <div>
+                            <strong>{{ parseCitation(citation).documentTitle || '知识库引用' }}</strong>
+                            <span>
+                              {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
+                              / 片段 #{{ parseCitation(citation).chunkId }}
+                            </span>
+                            <span v-if="citationSectionLabel(parseCitation(citation))" class="citation-section">
+                              章节路径：{{ citationSectionLabel(parseCitation(citation)) }}
+                            </span>
+                            <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
+                          </div>
+                        </div>
+                        <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>
+                      </template>
+                      <template v-else>
+                        <div class="citation-main">
+                          <span class="citation-icon">S</span>
+                          <div>
+                            <strong>外部引用</strong>
+                            <span>{{ citation }}</span>
+                          </div>
+                        </div>
+                      </template>
+                    </article>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </article>
+
+          <article v-if="agentResult && activeRunId" class="chat-turn active-run">
+            <div class="chat-message-row user">
+              <div class="chat-message-bubble user">
+                <div v-if="agentResult.attachments.length > 0" class="message-attachment-list">
+                  <article
+                    v-for="attachment in agentResult.attachments"
+                    :key="`${activeRunId}-${attachment.objectKey || attachment.fileName}`"
+                    class="message-attachment-card"
+                    :class="{ 'is-clickable': canDownloadAttachment(attachment) }"
+                    :role="canDownloadAttachment(attachment) ? 'button' : undefined"
+                    :tabindex="canDownloadAttachment(attachment) ? 0 : -1"
+                    @click="openRunAttachment(activeRunId, attachment)"
+                    @keydown.enter.prevent="openRunAttachment(activeRunId, attachment)"
+                  >
+                    <img
+                      v-if="attachmentPreviewUrl(activeRunId, attachment)"
+                      class="message-attachment-image"
+                      :src="attachmentPreviewUrl(activeRunId, attachment)"
+                      :alt="attachment.fileName"
+                    />
+                    <div v-else class="message-attachment-file">
+                      <span class="attachment-icon">{{ attachmentModalityLabel(attachment).slice(0, 1) }}</span>
+                      <div>
+                        <strong>{{ attachment.fileName }}</strong>
+                        <small>{{ formatFileSize(attachment.fileSize) }} · {{ attachmentModalityLabel(attachment) }} · {{ attachmentStatusLabel(attachment) }}</small>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+                <p>{{ activeRunUserMessage || '刚刚发送的问题' }}</p>
+              </div>
+            </div>
+            <div class="chat-message-row assistant">
+              <div class="chat-message-bubble assistant">
+                <div class="chat-run-meta">
+                  <span class="status-badge">{{ agentRunStatusLabel(agentRunStatus) }}</span>
+                  <span>#{{ activeRunId }}</span>
+                </div>
+                <p class="answer" :class="{ 'streaming-answer': agentRunning && agentResult.answer }">
+                  {{ agentResult.answer || (agentRunning ? '正在思考...' : '暂无回答') }}
+                </p>
+                <section
+                  v-if="pendingHumanApproval && pendingHumanApproval.conversationId === agentResult.conversationId"
+                  class="human-approval-card"
+                >
+                  <div class="human-approval-header">
+                    <div>
+                      <span class="status-badge human-approval-badge">人工确认</span>
+                      <h3>{{ pendingHumanApproval.message }}</h3>
+                    </div>
+                    <span class="human-approval-action">{{ pendingHumanApproval.actionType }}</span>
+                  </div>
+                  <div class="human-approval-meta">
+                    <span>Run #{{ pendingHumanApproval.runId || '-' }}</span>
+                    <span v-if="pendingHumanApproval.toolCallId">Tool Call：{{ pendingHumanApproval.toolCallId }}</span>
+                    <span v-if="pendingHumanApproval.interruptId">Interrupt：{{ pendingHumanApproval.interruptId }}</span>
+                  </div>
+                  <textarea
+                    v-if="pendingHumanApproval.status === 'editing'"
+                    v-model="pendingHumanApproval.editedPayloadText"
+                    class="human-approval-editor"
+                    rows="8"
+                  />
+                  <pre v-else class="human-approval-payload">{{ formatHumanApprovalPayload(pendingHumanApproval.payload) }}</pre>
+                  <p v-if="pendingHumanApproval.error" class="human-approval-error">{{ pendingHumanApproval.error }}</p>
+                  <div v-if="pendingHumanApproval.status === 'selected'" class="human-approval-selected">
+                    <strong>{{ humanApprovalDecisionLabel(pendingHumanApproval.selectedDecision) }}</strong>
+                    <span>{{ agentRunning ? '正在恢复执行...' : '已提交人工确认。' }}</span>
+                  </div>
+                  <div v-else-if="pendingHumanApproval.status === 'editing'" class="human-approval-actions">
+                    <button
+                      class="primary"
+                      :disabled="agentRunning || !canUseHumanApprovalDecision('edit')"
+                      type="button"
+                      @click="chooseHumanApprovalDecision('edit')"
+                    >
+                      编辑后确认
+                    </button>
+                    <button class="text-button" :disabled="agentRunning" type="button" @click="cancelHumanApprovalEdit">取消编辑</button>
+                  </div>
+                  <div v-else class="human-approval-actions">
+                    <button
+                      v-if="canUseHumanApprovalDecision('approve')"
+                      class="primary"
+                      :disabled="agentRunning"
+                      type="button"
+                      @click="chooseHumanApprovalDecision('approve')"
+                    >
+                      确认
+                    </button>
+                    <button
+                      v-if="canUseHumanApprovalDecision('edit')"
+                      class="secondary"
+                      :disabled="agentRunning"
+                      type="button"
+                      @click="startHumanApprovalEdit"
+                    >
+                      编辑
+                    </button>
+                    <button
+                      v-if="canUseHumanApprovalDecision('reject')"
+                      class="text-button danger"
+                      :disabled="agentRunning"
+                      type="button"
+                      @click="chooseHumanApprovalDecision('reject')"
+                    >
+                      拒绝
+                    </button>
+                  </div>
+                </section>
+                <div v-if="agentResult.ticketSuggested && agentRunStatus === 'COMPLETED'" class="agent-action">
+                  <button
+                    class="primary"
+                    :disabled="loading || agentRunning || createdAgentTicketId !== null || !canCreateTicket()"
+                    @click="createTicketFromAgent"
+                  >
+                    {{ createdAgentTicketId ? `已创建工单 #${createdAgentTicketId}` : '创建工单' }}
+                  </button>
+                </div>
+                <details v-if="agentResult.steps.length > 0" class="history-details">
+                  <summary>执行轨迹 {{ agentResult.steps.length }}</summary>
+                  <ol class="steps history-steps">
+                    <li v-for="step in agentResult.steps" :key="step">{{ step }}</li>
+                  </ol>
+                </details>
+                <details v-if="agentResult.citations.length > 0" class="history-details">
+                  <summary>引用来源 {{ agentResult.citations.length }}</summary>
+                  <div class="citation-list history-citation-list">
+                    <article v-for="citation in agentResult.citations" :key="citation" class="citation-card history-citation-card">
+                      <template v-if="parseCitation(citation).kind === 'knowledge'">
+                        <div class="citation-main">
+                          <span class="citation-icon">K</span>
+                          <div>
+                            <strong>{{ parseCitation(citation).documentTitle || '知识库引用' }}</strong>
+                            <span>
+                              {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
+                              / 片段 #{{ parseCitation(citation).chunkId }}
+                            </span>
+                            <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
+                          </div>
+                        </div>
+                        <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>
+                      </template>
+                      <template v-else>
+                        <div class="citation-main">
+                          <span class="citation-icon">S</span>
+                          <div>
+                            <strong>外部引用</strong>
+                            <span>{{ citation }}</span>
+                          </div>
+                        </div>
+                      </template>
+                    </article>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <form class="chat-composer" @submit.prevent="runAgent">
+          <div v-if="agentAttachmentFiles.length > 0" class="composer-attachments">
+            <span class="attachment-chip" v-for="file in agentAttachmentFiles" :key="`${file.name}-${file.size}-${file.lastModified}`">
+              <strong>{{ file.name }}</strong>
+              <small>{{ formatFileSize(file.size) }} · {{ selectedFileModalityLabel(file) }} · 待上传</small>
+            </span>
+            <button class="text-button" type="button" :disabled="loading || agentRunning" @click="clearAgentAttachments">清空</button>
+          </div>
+          <div class="composer-box">
+            <label class="composer-attach-button" for="agent-attachments">+</label>
+            <input
+              id="agent-attachments"
+              ref="agentAttachmentInput"
+              type="file"
+              multiple
+              accept=".txt,.md,.pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.mp4,.webm,.mov,.avi,image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,audio/mp4,video/mp4,video/webm,video/quicktime,video/x-msvideo"
+              :disabled="loading || agentRunning || !canRunAgent()"
+              @change="onAgentAttachmentsChanged"
+            />
+            <textarea id="agent-message" v-model="message" rows="1" placeholder="有问题，尽管问" :disabled="loading || agentRunning || !canRunAgent()" />
+            <button class="composer-send-button" :disabled="loading || agentRunning || !canRunAgent()" type="submit">
+              {{ agentRunning ? '运行中' : '发送' }}
+            </button>
+          </div>
+          <p v-if="!canRunAgent()" class="permission-note">当前角色只能查看数据，不能运行 Agent。</p>
+        </form>
+      </section>
       <section v-if="activeView === 'knowledge'" class="page-grid">
         <form v-if="canCreateDocument()" class="panel form-panel" @submit.prevent="submitDocument">
           <h2>上传知识文档</h2>
@@ -2308,6 +2564,18 @@ onUnmounted(() => {
         </section>
       </section>
 
+      <div v-if="attachmentTextPreview" class="attachment-preview-overlay" @click.self="closeAttachmentTextPreview">
+        <section class="attachment-preview-dialog" role="dialog" aria-modal="true" aria-label="附件预览">
+          <header class="attachment-preview-header">
+            <div>
+              <strong>{{ attachmentTextPreview.title }}</strong>
+              <span>文本预览</span>
+            </div>
+            <button class="text-button" type="button" @click="closeAttachmentTextPreview">关闭</button>
+          </header>
+          <pre class="attachment-preview-content">{{ attachmentTextPreview.content }}</pre>
+        </section>
+      </div>
       <section v-if="activeView === 'audit'" class="panel">
         <div class="section-title">
           <h2>最近操作</h2>

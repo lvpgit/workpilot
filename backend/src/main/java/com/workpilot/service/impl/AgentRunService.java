@@ -37,6 +37,7 @@ import java.util.UUID;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
 /**
  * Agent 异步运行任务服务：负责创建 run 记录和查询当前用户的 run 状态。
@@ -150,6 +151,19 @@ public class AgentRunService {
             throw new ResponseStatusException(NOT_FOUND, "Agent 运行任务不存在");
         }
         return toStatusResponse(run);
+    }
+
+    /** 校验附件归属于当前用户的指定 run，并返回下载所需的附件元数据。 */
+    public AgentRunAttachmentContent resolveAttachmentContent(Long runId, String currentUsername, String objectKey) {
+        if (objectKey == null || objectKey.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "附件 objectKey 不能为空");
+        }
+        AgentRun run = agentRunMapper.findOwnedById(runId, requireUsername(currentUsername));
+        if (run == null) {
+            throw new ResponseStatusException(NOT_FOUND, "Agent 运行任务不存在");
+        }
+        return findAttachmentContent(parseAttachmentList(run.getAttachmentsJson(), run.getId()), objectKey)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "附件不存在或不属于当前运行任务"));
     }
 
     /**
@@ -640,6 +654,29 @@ public class AgentRunService {
     }
 
 
+    /** 在原始附件和派生附件中查找指定 objectKey 对应的下载元数据。 */
+    private java.util.Optional<AgentRunAttachmentContent> findAttachmentContent(List<AgentRunAttachmentResponse> attachments, String objectKey) {
+        for (AgentRunAttachmentResponse attachment : attachments) {
+            if (objectKey.equals(attachment.objectKey())) {
+                return java.util.Optional.of(new AgentRunAttachmentContent(
+                        attachment.fileName(),
+                        attachment.contentType(),
+                        attachment.objectKey()
+                ));
+            }
+            for (AgentRunDerivedAttachmentResponse derived : attachment.derivedAttachments()) {
+                if (objectKey.equals(derived.objectKey())) {
+                    return java.util.Optional.of(new AgentRunAttachmentContent(
+                            derived.fileName(),
+                            derived.contentType(),
+                            derived.objectKey()
+                    ));
+                }
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
     /** 将聊天附件转换为仅包含元数据的响应对象，避免持久化附件正文。 */
     private List<AgentRunAttachmentResponse> toAttachmentResponses(List<AgentChatAttachment> attachments) {
         if (attachments == null || attachments.isEmpty()) {
@@ -710,6 +747,14 @@ public class AgentRunService {
         }
     }
 
+    /** 附件内容下载描述：包含已通过权限校验的 objectKey 和响应头元数据。 */
+    public record AgentRunAttachmentContent(String fileName, String contentType, String objectKey) {
+        public AgentRunAttachmentContent {
+            fileName = fileName == null || fileName.isBlank() ? "attachment" : fileName;
+            contentType = contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType;
+            objectKey = objectKey == null ? "" : objectKey;
+        }
+    }
     /**
      * 将 agent_runs 记录转换为前端状态响应。
      */

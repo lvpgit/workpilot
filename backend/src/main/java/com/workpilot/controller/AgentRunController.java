@@ -9,12 +9,19 @@ import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.pojo.vo.AuthSession;
 import com.workpilot.service.impl.AgentRunService;
+import com.workpilot.service.impl.AgentRunService.AgentRunAttachmentContent;
 import com.workpilot.service.impl.AgentChatAttachmentService;
+import com.workpilot.service.impl.ObjectStorageService;
+import com.workpilot.service.parser.DocumentParserService;
+import com.workpilot.service.parser.ParsedDocument;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 import java.util.List;
 
@@ -40,10 +49,14 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 public class AgentRunController {
     private final AgentRunService agentRunService;
     private final AgentChatAttachmentService attachmentService;
+    private final ObjectStorageService objectStorageService;
+    private final DocumentParserService documentParserService;
 
-    public AgentRunController(AgentRunService agentRunService, AgentChatAttachmentService attachmentService) {
+    public AgentRunController(AgentRunService agentRunService, AgentChatAttachmentService attachmentService, ObjectStorageService objectStorageService, DocumentParserService documentParserService) {
         this.agentRunService = agentRunService;
         this.attachmentService = attachmentService;
+        this.objectStorageService = objectStorageService;
+        this.documentParserService = documentParserService;
     }
 
     @PostMapping
@@ -92,6 +105,45 @@ public class AgentRunController {
         return ApiResponse.ok(agentRunService.getRunStatus(runId, session.username()));
     }
 
+    /** 下载当前用户拥有的指定 run 附件内容，供历史会话附件预览和下载使用。 */
+    @GetMapping("/{runId}/attachments/content")
+    @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
+    @Operation(summary = "下载 Agent 运行任务附件内容")
+    public ResponseEntity<byte[]> downloadAttachmentContent(
+            @PathVariable Long runId,
+            @RequestParam String objectKey,
+            HttpServletRequest httpRequest
+    ) {
+        AuthSession session = currentSession(httpRequest);
+        AgentRunAttachmentContent attachment = agentRunService.resolveAttachmentContent(runId, session.username(), objectKey);
+        byte[] content = objectStorageService.download(attachment.objectKey());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(attachment.fileName()))
+                .contentType(parseMediaType(attachment.contentType()))
+                .body(content);
+    }
+
+
+    /** 解析当前用户拥有的指定 run 文档附件，并返回浏览器可展示的纯文本预览。 */
+    @GetMapping("/{runId}/attachments/preview-text")
+    @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
+    @Operation(summary = "预览 Agent 运行任务文档附件文本")
+    public ResponseEntity<String> previewAttachmentText(
+            @PathVariable Long runId,
+            @RequestParam String objectKey,
+            HttpServletRequest httpRequest
+    ) {
+        AuthSession session = currentSession(httpRequest);
+        AgentRunAttachmentContent attachment = agentRunService.resolveAttachmentContent(runId, session.username(), objectKey);
+        byte[] content = objectStorageService.download(attachment.objectKey());
+        ParsedDocument parsedDocument = documentParserService.parse(attachment.fileName(), attachment.contentType(), content);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+                .body(parsedDocument.contentText());
+    }
+
     @PostMapping("/{runId}/resume")
     @RequireRole({"ADMIN", "OPERATOR"})
     @Operation(summary = "恢复等待人工确认的 Agent 运行任务")
@@ -113,6 +165,21 @@ public class AgentRunController {
         return agentRunService.openRunEvents(runId, token);
     }
 
+    /** 构建附件下载 Content-Disposition，兼容中文文件名。 */
+    private String contentDisposition(String fileName) {
+        String safeFileName = fileName == null || fileName.isBlank() ? "attachment" : fileName.replaceAll("[\\r\\n]", "_").replace("\"", "'");
+        String encodedFileName = URLEncoder.encode(safeFileName, StandardCharsets.UTF_8).replace("+", "%20");
+        return "inline; filename=\"" + safeFileName + "\"; filename*=UTF-8''" + encodedFileName;
+    }
+
+    /** 解析附件 MIME 类型，无法识别时按二进制流返回。 */
+    private MediaType parseMediaType(String contentType) {
+        try {
+            return MediaType.parseMediaType(contentType == null || contentType.isBlank() ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType);
+        } catch (Exception error) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+    }
     /** 从权限拦截器写入的 request attribute 中读取当前登录会话。 */
     private AuthSession currentSession(HttpServletRequest request) {
         Object session = request.getAttribute(RoleInterceptor.CURRENT_SESSION_ATTRIBUTE);
