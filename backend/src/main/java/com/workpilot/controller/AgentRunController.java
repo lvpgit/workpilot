@@ -4,11 +4,14 @@ import com.workpilot.common.ApiResponse;
 import com.workpilot.common.RequireRole;
 import com.workpilot.common.RoleInterceptor;
 import com.workpilot.pojo.dto.AgentChatRequest;
+import com.workpilot.pojo.dto.ImportAttachmentSegmentRequest;
 import com.workpilot.pojo.dto.AgentRunResumeRequest;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.pojo.vo.AgentRunAttachmentDetailResponse;
 import com.workpilot.pojo.vo.AuthSession;
+import com.workpilot.pojo.vo.ImportAttachmentSegmentResponse;
+import com.workpilot.service.impl.AgentAttachmentKnowledgeImportService;
 import com.workpilot.service.impl.AgentAttachmentPersistenceService;
 import com.workpilot.service.impl.AgentRunService;
 import com.workpilot.service.impl.AgentRunService.AgentRunAttachmentContent;
@@ -54,19 +57,22 @@ public class AgentRunController {
     private final ObjectStorageService objectStorageService;
     private final DocumentParserService documentParserService;
     private final AgentAttachmentPersistenceService attachmentPersistenceService;
+    private final AgentAttachmentKnowledgeImportService attachmentKnowledgeImportService;
 
     public AgentRunController(
             AgentRunService agentRunService,
             AgentChatAttachmentService attachmentService,
             ObjectStorageService objectStorageService,
             DocumentParserService documentParserService,
-            AgentAttachmentPersistenceService attachmentPersistenceService
+            AgentAttachmentPersistenceService attachmentPersistenceService,
+            AgentAttachmentKnowledgeImportService attachmentKnowledgeImportService
     ) {
         this.agentRunService = agentRunService;
         this.attachmentService = attachmentService;
         this.objectStorageService = objectStorageService;
         this.documentParserService = documentParserService;
         this.attachmentPersistenceService = attachmentPersistenceService;
+        this.attachmentKnowledgeImportService = attachmentKnowledgeImportService;
     }
 
     @PostMapping
@@ -125,6 +131,34 @@ public class AgentRunController {
     ) {
         AuthSession session = currentSession(httpRequest);
         return ApiResponse.ok(attachmentPersistenceService.listRunAttachmentDetails(runId, session.username()));
+    }
+
+    /** 将当前用户拥有的指定附件文本片段手动导入知识库。 */
+    @PostMapping("/{runId}/attachments/segments/{segmentId}/import-to-knowledge")
+    @RequireRole({"ADMIN"})
+    @Operation(summary = "将 Agent 附件文本片段导入知识库")
+    public ApiResponse<ImportAttachmentSegmentResponse> importAttachmentSegmentToKnowledge(
+            @PathVariable Long runId,
+            @PathVariable Long segmentId,
+            @RequestBody(required = false) ImportAttachmentSegmentRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthSession session = currentSession(httpRequest);
+        return ApiResponse.ok(attachmentKnowledgeImportService.importSegment(runId, segmentId, request, session.username()));
+    }
+
+    /** 将当前用户拥有的一组附件文本片段合并导入知识库。 */
+    @PostMapping("/{runId}/attachments/segments/import-to-knowledge")
+    @RequireRole({"ADMIN"})
+    @Operation(summary = "批量导入 Agent 附件文本片段到知识库")
+    public ApiResponse<ImportAttachmentSegmentResponse> importAttachmentSegmentsToKnowledge(
+            @PathVariable Long runId,
+            @RequestBody(required = false) ImportAttachmentSegmentRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthSession session = currentSession(httpRequest);
+        List<Long> segmentIds = request == null ? List.of() : request.segmentIds();
+        return ApiResponse.ok(attachmentKnowledgeImportService.importSegments(runId, segmentIds, request, session.username()));
     }
 
     /** 下载当前用户拥有的指定 run 附件内容，供历史会话附件预览和下载使用。 */

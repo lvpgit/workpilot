@@ -187,6 +187,59 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
 响应：`text/plain; charset=UTF-8`。该接口是预览能力，不改变附件内容，也不会把附件写入知识库。
 
+`POST /api/agent/runs/{runId}/attachments/segments/{segmentId}/import-to-knowledge`
+
+将当前登录用户拥有的指定附件文本片段手动导入知识库。未传 `targetDocumentId` 时创建新的知识文档；传入 `targetDocumentId` 时将该片段导入为已有知识文档的新版本。导入后复用现有知识库 `block -> chunk -> embedding -> Qdrant` 链路。权限与知识库创建保持一致：仅 `ADMIN` 可操作。
+
+请求示例：
+
+```json
+{
+  "title": "附件片段：会议录音 / ASR转写文本",
+  "category": "Agent附件",
+  "targetDocumentId": null
+}
+```
+
+响应示例：
+
+```json
+{
+  "documentId": 42,
+  "versionId": null,
+  "title": "附件片段：会议录音 / ASR转写文本",
+  "category": "Agent附件",
+  "importMode": "DOCUMENT"
+}
+```
+
+`POST /api/agent/runs/{runId}/attachments/segments/import-to-knowledge`
+
+将当前登录用户拥有的一组附件文本片段合并导入知识库。后端会按 `segmentIds` 顺序把多个片段拼成 Markdown 小节。未传 `targetDocumentId` 时创建新的知识文档；传入 `targetDocumentId` 时作为已有知识文档的新版本入库并激活该版本。
+
+请求示例：
+
+```json
+{
+  "title": "会议附件片段合集",
+  "category": "Agent附件",
+  "segmentIds": [10, 11, 12],
+  "targetDocumentId": 42
+}
+```
+
+响应示例：
+
+```json
+{
+  "documentId": 42,
+  "versionId": 88,
+  "title": "会议附件片段合集",
+  "category": "Agent附件",
+  "importMode": "VERSION"
+}
+```
+
 `POST /api/agent/chat`
 
 同步 Agent 对话接口。该接口当前仍保留，用于兼容和调试；前端主聊天入口已切换为异步 run + SSE 接口。

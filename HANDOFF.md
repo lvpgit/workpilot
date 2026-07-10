@@ -32,7 +32,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 扫描/混合型 PDF 已接入：PDF parser 按页先提取文本，文本足够的页保留原始文本，文本不足的页会渲染成图片并复用 OCR，OCR 文本作为该页 `PAGE` block；聊天附件还会将低文本页和包含显著图片的页渲染成派生图片，通过 `pdf_page_vision` 传给 Vision LLM。对于图文混合 PDF，文本会进入本轮用户消息文本，页面图片会作为多模态 `image_url` 同轮输入。
 - 前端聊天页面已完成阶段性改版：左侧独立会话列表、右侧当前聊天线程、底部固定输入框、空白新对话入口和独立滚动区域已经接入，整体交互更接近主流网页 LLM 聊天界面。
 - 历史附件展示已接入：历史 run 会返回附件元数据，前端可在聊天历史中直接展示图片附件；不适合内嵌展示的附件点击卡片打开。PDF 会优先走浏览器新标签页预览，DOCX 会调用后端解析接口并在前端弹层展示文本预览，其他不适合浏览器预览的文件保留下载兜底。
-- 附件内容持久化阶段 A 后端底座已完成：新增 `agent_run_attachments` 和 `agent_attachment_segments`，run 创建后会保存原始附件、派生附件和当前已生成的处理文本，并提供 `GET /api/agent/runs/{runId}/attachments` 查询接口。
+- 附件内容持久化阶段 A/B/C 已完成：run 创建后保存原始附件、派生附件和当前已生成的处理文本；前端历史附件详情弹层可展示持久化资源和文本片段；管理员可在确认表单中将单个或多个附件文本片段导入为新的知识文档，或追加为已有知识文档的新版本。
 
 当前多模态附件和聊天前端体验阶段已收口：文本/文档、图片 Vision、图片 OCR、音频 ASR、视频 transcript + 全时长均匀关键帧、PDF 低文本页 OCR 和 PDF 页面派生图片 Vision 都已能参与本轮问答；历史附件也能在聊天记录中查看或打开。OCR/ASR/视频/PDF 派生内容只参与本轮 Agent 上下文，不进入知识库或 Qdrant。
 
@@ -153,8 +153,8 @@ npm.cmd run build
 
 建议后续顺序：
 
-1. 下一阶段更适合规划“附件内容持久化 / 多模态知识库”：把 OCR、ASR、视频关键帧摘要或图片描述沉淀为可检索资料，而不是只服务当前一轮问答。
-2. 附件内容持久化后端底座已完成，下一步建议做历史附件详情弹层，展示持久化的 OCR、ASR、文档解析文本和派生图片资源。
+1. 附件内容持久化、历史附件详情弹层和文本片段手动转入知识库已完成；当前支持创建新知识文档，也支持追加为已有知识文档的新版本。
+2. 下一步可继续做附件整体导入和导入关系记录，避免同一附件片段重复沉淀，并为后续审计留下明确来源。
 3. 视频、OCR、ASR 的效果优化暂缓，后续按真实样例再评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 暂缓：单独 category filter、权限感知检索、query decomposition、context compression、线上反馈闭环和生产级 SSE/并发治理。
@@ -164,7 +164,7 @@ npm.cmd run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md、docs/api-contract.md 和 docs/attachment-persistence-plan.md，然后继续实现历史附件详情弹层。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md、docs/api-contract.md 和 docs/attachment-persistence-plan.md，然后继续增强附件内容转入知识库体验，优先考虑“附件整体导入”和“导入关系记录”。
 ```
 
 如果继续人工确认主线，可以说：

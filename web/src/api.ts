@@ -63,6 +63,21 @@ export interface AgentRunAttachmentDetailResponse {
   segments: AgentAttachmentSegmentResponse[]
 }
 
+export interface ImportAttachmentSegmentRequest {
+  title?: string
+  category?: string
+  segmentIds?: number[]
+  targetDocumentId?: number | null
+}
+
+export interface ImportAttachmentSegmentResponse {
+  documentId: number
+  versionId?: number | null
+  title: string
+  category: string
+  importMode: string
+}
+
 export interface AgentChatResponse {
   conversationId: string
   answer: string
@@ -350,6 +365,29 @@ export function getAgentRunStatus(runId: number): Promise<AgentRunStatusResponse
 /** 查询指定 Agent run 的持久化附件详情，包含资源元数据和处理文本片段。 */
 export function listAgentRunAttachmentDetails(runId: number): Promise<AgentRunAttachmentDetailResponse[]> {
   return request(`/agent/runs/${runId}/attachments`)
+}
+
+/** 将指定 Agent run 的附件文本片段手动导入知识库。 */
+export function importAgentAttachmentSegmentToKnowledge(
+  runId: number,
+  segmentId: number,
+  body: ImportAttachmentSegmentRequest
+): Promise<ImportAttachmentSegmentResponse> {
+  return request(`/agent/runs/${runId}/attachments/segments/${segmentId}/import-to-knowledge`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  })
+}
+
+/** 将指定 Agent run 的多个附件文本片段合并导入为一篇知识文档。 */
+export function importAgentAttachmentSegmentsToKnowledge(
+  runId: number,
+  body: ImportAttachmentSegmentRequest
+): Promise<ImportAttachmentSegmentResponse> {
+  return request(`/agent/runs/${runId}/attachments/segments/import-to-knowledge`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  })
 }
 
 /** 下载指定 Agent run 下已通过后端权限校验的附件内容。 */

@@ -17,12 +17,14 @@ import com.workpilot.service.VectorStoreService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
 import com.workpilot.service.parser.ParsedDocumentBlock;
+import com.workpilot.service.parser.ParsedDocumentBlockType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -140,6 +142,100 @@ public class KnowledgeDocumentService {
                 "上传知识文档：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
         );
         return document.getId();
+    }
+
+    /**
+     * 将外部产生的纯文本内容导入为新的知识文档，并复用现有切片和索引流程。
+     *
+     * @param title       知识文档标题
+     * @param category    知识文档分类
+     * @param fileName    作为对象存储文件名使用的文本文件名
+     * @param contentText 待导入的纯文本内容
+     * @param metadata    来源元数据，写入结构化解析块供后续追溯
+     * @return 新建知识文档 ID
+     */
+    @Transactional
+    public Long importText(String title, String category, String fileName, String contentText, Map<String, String> metadata) {
+        if (title == null || title.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "文档标题必填");
+        }
+        if (category == null || category.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "文档分类必填");
+        }
+        if (contentText == null || contentText.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "导入文本不能为空");
+        }
+
+        UploadedKnowledgeFile uploadedFile = storeTextFile(fileName, contentText, metadata);
+        KnowledgeDocument document = KnowledgeDocument.builder()
+                .title(title.trim())
+                .category(category.trim())
+                .contentType(uploadedFile.contentType())
+                .status("UPLOADED")
+                .objectKey(uploadedFile.objectKey())
+                .fileName(uploadedFile.fileName())
+                .fileSize(uploadedFile.fileSize())
+                .contentText(uploadedFile.contentText())
+                .build();
+        mapper.insert(document);
+
+        KnowledgeDocumentVersion version = buildVersion(document.getId(), 1, uploadedFile);
+        versionMapper.insert(version);
+
+        knowledgeChunkService.chunk(document, version);
+        knowledgeIndexService.indexVersion(version.getId());
+        updateActiveFileSnapshot(document.getId(), uploadedFile);
+
+        auditLogService.record(
+                "知识文档文本导入",
+                "知识文档",
+                String.valueOf(document.getId()),
+                "导入知识文档：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
+        );
+        return document.getId();
+    }
+
+    /**
+     * 将外部产生的纯文本内容导入为已有知识文档的新版本，并在索引成功后激活该版本。
+     *
+     * @param documentId  目标知识文档 ID
+     * @param fileName    作为对象存储文件名使用的文本文件名
+     * @param contentText 待导入的纯文本内容
+     * @param metadata    来源元数据，写入结构化解析块供后续追溯
+     * @return 新建知识文档版本 ID
+     */
+    @Transactional
+    public Long importTextVersion(Long documentId, String fileName, String contentText, Map<String, String> metadata) {
+        if (documentId == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "文档 ID 不能为空");
+        }
+        if (contentText == null || contentText.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "导入文本不能为空");
+        }
+        KnowledgeDocument document = mapper.findById(documentId);
+        if (document == null || document.getDeletedAt() != null) {
+            throw new ResponseStatusException(BAD_REQUEST, "知识文档不存在");
+        }
+        if ("INACTIVE".equals(document.getStatus())) {
+            throw new ResponseStatusException(BAD_REQUEST, "已停用文档不能导入新版本，请先启用文档");
+        }
+
+        UploadedKnowledgeFile uploadedFile = storeTextFile(fileName, contentText, metadata);
+        int nextVersionNo = versionMapper.findMaxVersionNo(documentId) + 1;
+        KnowledgeDocumentVersion version = buildVersion(documentId, nextVersionNo, uploadedFile);
+        versionMapper.insert(version);
+
+        knowledgeChunkService.chunk(document, version);
+        knowledgeIndexService.indexVersion(version.getId());
+        updateActiveFileSnapshot(documentId, uploadedFile);
+
+        auditLogService.record(
+                "知识文档附件片段导入新版本",
+                "知识文档",
+                String.valueOf(documentId),
+                "导入附件片段为知识文档新版本：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
+        );
+        return version.getId();
     }
 
     /**
@@ -762,6 +858,36 @@ public class KnowledgeDocumentService {
                 file.getSize(),
                 parsedDocument.contentText(),
                 serializeParsedBlocks(parsedDocument.blocks())
+        );
+    }
+
+
+    /**
+     * 将纯文本写入对象存储并构造可被知识库切片使用的文件快照。
+     *
+     * @param fileName    文本文件名
+     * @param contentText 文本内容
+     * @param metadata    来源元数据
+     * @return 文件快照
+     */
+    private UploadedKnowledgeFile storeTextFile(String fileName, String contentText, Map<String, String> metadata) {
+        String normalizedFileName = normalizeFileName(fileName == null || fileName.isBlank() ? "agent-attachment-segment.md" : fileName);
+        String objectKey = buildObjectKey(normalizedFileName);
+        byte[] content = contentText.getBytes(StandardCharsets.UTF_8);
+        objectStorageService.upload(objectKey, content, "text/markdown");
+        List<ParsedDocumentBlock> blocks = List.of(ParsedDocumentBlock.headingAwareBlock(
+                ParsedDocumentBlockType.PARAGRAPH,
+                contentText,
+                null,
+                metadata == null ? null : metadata.get("headingPath")
+        ));
+        return new UploadedKnowledgeFile(
+                normalizedFileName,
+                "text/markdown",
+                objectKey,
+                (long) content.length,
+                contentText,
+                serializeParsedBlocks(blocks)
         );
     }
 

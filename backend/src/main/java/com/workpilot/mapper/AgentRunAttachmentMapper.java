@@ -155,4 +155,38 @@ public interface AgentRunAttachmentMapper {
             @Param("attachmentId") Long attachmentId,
             @Param("ownerUsername") String ownerUsername
     );
+
+    /** 查询当前用户拥有的指定 run 下单个附件资源。 */
+    @Select("""
+            SELECT id, run_id, conversation_id, owner_username, parent_attachment_id,
+                   source_type, source, file_name, content_type, modality, object_key,
+                   file_size, status, error_message, source_index, timestamp_seconds,
+                   page_number, metadata_json, created_at
+            FROM agent_run_attachments
+            WHERE id = #{attachmentId}
+              AND run_id = #{runId}
+              AND owner_username = #{ownerUsername}
+            """)
+    AgentRunAttachment findAttachmentByIdForRunOwner(
+            @Param("runId") Long runId,
+            @Param("attachmentId") Long attachmentId,
+            @Param("ownerUsername") String ownerUsername
+    );
+
+    /** 查询当前用户拥有的指定 run 下单个附件文本片段。 */
+    @Select("""
+            SELECT id, attachment_id, run_id, conversation_id, owner_username,
+                   segment_type, title, content, char_count, sort_order,
+                   page_number, timestamp_start_seconds, timestamp_end_seconds,
+                   confidence, metadata_json, created_at
+            FROM agent_attachment_segments
+            WHERE id = #{segmentId}
+              AND run_id = #{runId}
+              AND owner_username = #{ownerUsername}
+            """)
+    AgentAttachmentSegment findSegmentByIdForRunOwner(
+            @Param("runId") Long runId,
+            @Param("segmentId") Long segmentId,
+            @Param("ownerUsername") String ownerUsername
+    );
 }

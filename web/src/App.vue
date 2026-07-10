@@ -15,6 +15,8 @@ import {
   previewAgentRunAttachmentText,
   getAgentRunStatus,
   getDocumentDetail,
+  importAgentAttachmentSegmentToKnowledge,
+  importAgentAttachmentSegmentsToKnowledge,
   listAuditLogs,
   listAgentConversationRuns,
   listAgentRunAttachmentDetails,
@@ -42,12 +44,14 @@ import {
   type AgentRunAttachment,
   type AgentRunAttachmentDetailResponse,
   type AgentRunDerivedAttachment,
+  type AgentAttachmentSegmentResponse,
   type AgentChatResponse,
   type AgentHumanInterruptEvent,
   type AgentRunAnswerDeltaEvent,
   type AgentRunHistoryItem,
   type AgentRunStatusResponse,
   type CurrentUser,
+  type ImportAttachmentSegmentRequest,
   type KnowledgeChunk,
   type KnowledgeDocument,
   type KnowledgeVersionDiffResponse,
@@ -83,6 +87,22 @@ const attachmentDetailPanel = ref<{
   selectedObjectKey: string
   attachments: AgentRunAttachmentDetailResponse[]
   loading: boolean
+  error: string
+} | null>(null)
+const importingAttachmentSegmentIds = ref<Record<number, boolean>>({})
+const importedAttachmentSegmentDocumentIds = ref<Record<number, number>>({})
+const selectedAttachmentSegmentIds = ref<Record<number, boolean>>({})
+type AttachmentImportMode = 'DOCUMENT' | 'VERSION'
+
+const attachmentSegmentImportDialog = ref<{
+  runId: number
+  attachmentFileName: string
+  mode: AttachmentImportMode
+  targetDocumentId: number | null
+  title: string
+  category: string
+  segments: AgentAttachmentSegmentResponse[]
+  submitting: boolean
   error: string
 } | null>(null)
 const pendingHumanApproval = ref<PendingHumanApproval | null>(null)
@@ -146,6 +166,10 @@ const selectedAttachmentDetail = computed(() => {
 
 const rootAttachmentDetails = computed(() => {
   return attachmentDetailPanel.value?.attachments.filter((attachment) => !attachment.parentAttachmentId) ?? []
+})
+
+const importableKnowledgeDocuments = computed(() => {
+  return documents.value.filter((document) => document.status === 'ACTIVE' && !document.deletedAt)
 })
 
 type ParsedCitation = {
@@ -225,6 +249,10 @@ function resetConversationState() {
   clearAttachmentPreviewUrls()
   attachmentDetailCache.value = {}
   closeAttachmentDetailPanel()
+  importingAttachmentSegmentIds.value = {}
+  importedAttachmentSegmentDocumentIds.value = {}
+  selectedAttachmentSegmentIds.value = {}
+  attachmentSegmentImportDialog.value = null
   pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
@@ -1684,6 +1712,8 @@ function closeAttachmentTextPreview() {
 /** 关闭附件处理详情弹层。 */
 function closeAttachmentDetailPanel() {
   attachmentDetailPanel.value = null
+  attachmentSegmentImportDialog.value = null
+  selectedAttachmentSegmentIds.value = {}
 }
 
 /** 打开指定 run 的附件处理详情弹层；首次打开时从后端加载并缓存详情。 */
@@ -1769,6 +1799,146 @@ function attachmentSegmentMeta(segment: { pageNumber?: number | null; timestampS
   }
   if (segment.confidence != null) parts.push(`置信度 ${segment.confidence.toFixed(2)}`)
   return parts.join(' · ')
+}
+
+/** 判断附件文本片段是否已经导入或正在导入，避免重复操作。 */
+function isAttachmentSegmentImportLocked(segment: AgentAttachmentSegmentResponse) {
+  return Boolean(importingAttachmentSegmentIds.value[segment.id]) || Boolean(importedAttachmentSegmentDocumentIds.value[segment.id])
+}
+
+/** 切换附件文本片段的批量导入选择状态。 */
+function toggleAttachmentSegmentSelection(segment: AgentAttachmentSegmentResponse) {
+  if (isAttachmentSegmentImportLocked(segment)) return
+  selectedAttachmentSegmentIds.value = {
+    ...selectedAttachmentSegmentIds.value,
+    [segment.id]: !selectedAttachmentSegmentIds.value[segment.id]
+  }
+}
+
+/** 返回当前附件详情中已选择且可导入的文本片段。 */
+function selectedSegmentsForAttachment(attachment: AgentRunAttachmentDetailResponse) {
+  return attachment.segments.filter((segment) => selectedAttachmentSegmentIds.value[segment.id] && !isAttachmentSegmentImportLocked(segment))
+}
+
+/** 根据导入范围生成默认知识文档标题。 */
+function defaultAttachmentImportTitle(attachment: AgentRunAttachmentDetailResponse, segments: AgentAttachmentSegmentResponse[]) {
+  if (segments.length === 1) {
+    return `附件片段：${attachment.fileName} / ${attachmentSegmentTypeLabel(segments[0].segmentType)}`
+  }
+  return `附件片段合集：${attachment.fileName} 等 ${segments.length} 段`
+}
+
+/** 返回附件片段追加新版本时默认选中的知识文档 ID。 */
+function defaultAttachmentImportTargetDocumentId() {
+  return importableKnowledgeDocuments.value[0]?.id ?? null
+}
+
+/** 打开附件文本片段导入确认表单，允许用户编辑标题和分类。 */
+function openAttachmentSegmentImportDialog(
+  runId: number,
+  attachment: AgentRunAttachmentDetailResponse,
+  segments: AgentAttachmentSegmentResponse[]
+) {
+  const importableSegments = segments.filter((segment) => !isAttachmentSegmentImportLocked(segment))
+  if (!canCreateDocument() || importableSegments.length === 0) return
+  attachmentSegmentImportDialog.value = {
+    runId,
+    attachmentFileName: attachment.fileName,
+    mode: 'DOCUMENT',
+    targetDocumentId: null,
+    title: defaultAttachmentImportTitle(attachment, importableSegments),
+    category: 'Agent附件',
+    segments: importableSegments,
+    submitting: false,
+    error: ''
+  }
+}
+
+/** 关闭附件文本片段导入确认表单。 */
+function closeAttachmentSegmentImportDialog() {
+  attachmentSegmentImportDialog.value = null
+}
+
+/** 切换附件片段导入模式，并在追加版本模式下预选一个可用知识文档。 */
+function setAttachmentSegmentImportMode(mode: AttachmentImportMode) {
+  const dialog = attachmentSegmentImportDialog.value
+  if (!dialog || dialog.submitting) return
+  attachmentSegmentImportDialog.value = {
+    ...dialog,
+    mode,
+    targetDocumentId: mode === 'VERSION'
+      ? dialog.targetDocumentId || defaultAttachmentImportTargetDocumentId()
+      : null
+  }
+}
+
+/** 判断当前附件片段导入表单是否满足提交条件。 */
+function canSubmitAttachmentSegmentImportDialog() {
+  const dialog = attachmentSegmentImportDialog.value
+  if (!dialog || dialog.submitting || dialog.segments.length === 0) return false
+  if (dialog.mode === 'VERSION') {
+    return Boolean(dialog.targetDocumentId)
+  }
+  return Boolean(dialog.title.trim() && dialog.category.trim())
+}
+
+/** 构造附件片段导入知识库的请求体。 */
+function buildAttachmentSegmentImportRequest(segmentIds: number[]): ImportAttachmentSegmentRequest {
+  const dialog = attachmentSegmentImportDialog.value
+  if (!dialog) return {}
+  return {
+    title: dialog.title,
+    category: dialog.category,
+    segmentIds,
+    targetDocumentId: dialog.mode === 'VERSION' ? dialog.targetDocumentId : null
+  }
+}
+
+/** 提交附件文本片段导入请求，并记录导入后的知识文档 ID。 */
+async function submitAttachmentSegmentImportDialog() {
+  const dialog = attachmentSegmentImportDialog.value
+  if (!dialog || !canSubmitAttachmentSegmentImportDialog()) return
+  const segmentIds = dialog.segments.map((segment) => segment.id)
+  importingAttachmentSegmentIds.value = {
+    ...importingAttachmentSegmentIds.value,
+    ...Object.fromEntries(segmentIds.map((segmentId) => [segmentId, true]))
+  }
+  error.value = ''
+  attachmentSegmentImportDialog.value = {
+    ...dialog,
+    submitting: true,
+    error: ''
+  }
+  try {
+    const response = segmentIds.length === 1
+      ? await importAgentAttachmentSegmentToKnowledge(dialog.runId, segmentIds[0], buildAttachmentSegmentImportRequest(segmentIds))
+      : await importAgentAttachmentSegmentsToKnowledge(dialog.runId, buildAttachmentSegmentImportRequest(segmentIds))
+    importedAttachmentSegmentDocumentIds.value = {
+      ...importedAttachmentSegmentDocumentIds.value,
+      ...Object.fromEntries(segmentIds.map((segmentId) => [segmentId, response.documentId]))
+    }
+    selectedAttachmentSegmentIds.value = {
+      ...selectedAttachmentSegmentIds.value,
+      ...Object.fromEntries(segmentIds.map((segmentId) => [segmentId, false]))
+    }
+    documents.value = await listDocuments()
+    attachmentSegmentImportDialog.value = null
+  } catch (importError) {
+    const message = importError instanceof Error ? importError.message : '附件片段导入知识库失败'
+    error.value = message
+    if (attachmentSegmentImportDialog.value) {
+      attachmentSegmentImportDialog.value = {
+        ...attachmentSegmentImportDialog.value,
+        submitting: false,
+        error: message
+      }
+    }
+  } finally {
+    importingAttachmentSegmentIds.value = {
+      ...importingAttachmentSegmentIds.value,
+      ...Object.fromEntries(segmentIds.map((segmentId) => [segmentId, false]))
+    }
+  }
 }
 
 /** 打开或下载历史 run 附件，使用 fetch 保留 X-Session-Id 鉴权头。 */
@@ -2806,8 +2976,18 @@ onUnmounted(() => {
               </div>
               <section class="attachment-segment-panel">
                 <div class="version-tool-heading">
-                  <strong>处理文本片段</strong>
-                  <span>展示后端持久化的文档解析、OCR 或 ASR 结果。</span>
+                  <div>
+                    <strong>处理文本片段</strong>
+                    <span>展示后端持久化的文档解析、OCR 或 ASR 结果。</span>
+                  </div>
+                  <button
+                    v-if="canCreateDocument() && selectedSegmentsForAttachment(selectedAttachmentDetail).length > 0"
+                    class="text-button"
+                    type="button"
+                    @click="openAttachmentSegmentImportDialog(attachmentDetailPanel.runId, selectedAttachmentDetail, selectedSegmentsForAttachment(selectedAttachmentDetail))"
+                  >
+                    导入选中 {{ selectedSegmentsForAttachment(selectedAttachmentDetail).length }}
+                  </button>
                 </div>
                 <p v-if="selectedAttachmentDetail.segments.length === 0" class="empty">该资源暂无文本片段。</p>
                 <article
@@ -2816,8 +2996,37 @@ onUnmounted(() => {
                   class="attachment-segment-card"
                 >
                   <div class="attachment-segment-header">
-                    <strong>{{ attachmentSegmentTypeLabel(segment.segmentType) }}</strong>
-                    <span>{{ segment.charCount }} 字</span>
+                    <div>
+                      <strong>{{ attachmentSegmentTypeLabel(segment.segmentType) }}</strong>
+                      <span>{{ segment.charCount }} 字</span>
+                    </div>
+                    <div v-if="canCreateDocument()" class="attachment-segment-actions">
+                      <label class="attachment-segment-select">
+                        <input
+                          type="checkbox"
+                          :checked="Boolean(selectedAttachmentSegmentIds[segment.id])"
+                          :disabled="isAttachmentSegmentImportLocked(segment)"
+                          @change="toggleAttachmentSegmentSelection(segment)"
+                        />
+                        <span>选中</span>
+                      </label>
+                      <button
+                        class="text-button"
+                        type="button"
+                        :disabled="isAttachmentSegmentImportLocked(segment)"
+                        @click="openAttachmentSegmentImportDialog(attachmentDetailPanel.runId, selectedAttachmentDetail, [segment])"
+                      >
+                        <template v-if="importedAttachmentSegmentDocumentIds[segment.id]">
+                          已导入 #{{ importedAttachmentSegmentDocumentIds[segment.id] }}
+                        </template>
+                        <template v-else-if="importingAttachmentSegmentIds[segment.id]">
+                          导入中
+                        </template>
+                        <template v-else>
+                          导入此片段
+                        </template>
+                      </button>
+                    </div>
                   </div>
                   <span v-if="attachmentSegmentMeta(segment)" class="attachment-segment-meta">
                     {{ attachmentSegmentMeta(segment) }}
@@ -2828,6 +3037,81 @@ onUnmounted(() => {
             </section>
           </div>
         </section>
+      </div>
+      <div v-if="attachmentSegmentImportDialog" class="attachment-preview-overlay import-dialog-overlay" @click.self="closeAttachmentSegmentImportDialog">
+        <form class="attachment-import-dialog" role="dialog" aria-modal="true" aria-label="导入知识库确认" @submit.prevent="submitAttachmentSegmentImportDialog">
+          <header class="attachment-preview-header">
+            <div>
+              <strong>导入知识库</strong>
+              <span>{{ attachmentSegmentImportDialog.attachmentFileName }} / {{ attachmentSegmentImportDialog.segments.length }} 个片段</span>
+            </div>
+            <button class="text-button" type="button" :disabled="attachmentSegmentImportDialog.submitting" @click="closeAttachmentSegmentImportDialog">关闭</button>
+          </header>
+          <div class="attachment-import-body">
+            <div class="attachment-import-mode" aria-label="导入方式">
+              <button
+                type="button"
+                :class="{ active: attachmentSegmentImportDialog.mode === 'DOCUMENT' }"
+                :disabled="attachmentSegmentImportDialog.submitting"
+                @click="setAttachmentSegmentImportMode('DOCUMENT')"
+              >
+                创建新文档
+              </button>
+              <button
+                type="button"
+                :class="{ active: attachmentSegmentImportDialog.mode === 'VERSION' }"
+                :disabled="attachmentSegmentImportDialog.submitting"
+                @click="setAttachmentSegmentImportMode('VERSION')"
+              >
+                追加为新版本
+              </button>
+            </div>
+            <label v-if="attachmentSegmentImportDialog.mode === 'DOCUMENT'">
+              <span>知识文档标题</span>
+              <input v-model.trim="attachmentSegmentImportDialog.title" required />
+            </label>
+            <label v-if="attachmentSegmentImportDialog.mode === 'DOCUMENT'">
+              <span>分类</span>
+              <input v-model.trim="attachmentSegmentImportDialog.category" required />
+            </label>
+            <label v-if="attachmentSegmentImportDialog.mode === 'VERSION'">
+              <span>目标知识文档</span>
+              <select v-model="attachmentSegmentImportDialog.targetDocumentId" required>
+                <option :value="null" disabled>请选择知识文档</option>
+                <option
+                  v-for="document in importableKnowledgeDocuments"
+                  :key="document.id"
+                  :value="document.id"
+                >
+                  #{{ document.id }} {{ document.title }} / {{ document.category }}
+                </option>
+              </select>
+            </label>
+            <p v-if="attachmentSegmentImportDialog.mode === 'VERSION' && importableKnowledgeDocuments.length === 0" class="attachment-import-hint">
+              暂无可追加的启用知识文档。
+            </p>
+            <div class="attachment-import-segments">
+              <strong>导入范围</strong>
+              <span
+                v-for="segment in attachmentSegmentImportDialog.segments"
+                :key="segment.id"
+              >
+                #{{ segment.id }} {{ attachmentSegmentTypeLabel(segment.segmentType) }} · {{ segment.charCount }} 字
+              </span>
+            </div>
+            <p v-if="attachmentSegmentImportDialog.error" class="human-approval-error">{{ attachmentSegmentImportDialog.error }}</p>
+          </div>
+          <footer class="attachment-import-actions">
+            <button class="text-button" type="button" :disabled="attachmentSegmentImportDialog.submitting" @click="closeAttachmentSegmentImportDialog">取消</button>
+            <button
+              class="primary"
+              type="submit"
+              :disabled="!canSubmitAttachmentSegmentImportDialog()"
+            >
+              {{ attachmentSegmentImportDialog.submitting ? '导入中' : '确认导入' }}
+            </button>
+          </footer>
+        </form>
       </div>
       <section v-if="activeView === 'audit'" class="panel">
         <div class="section-title">
