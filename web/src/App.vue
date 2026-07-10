@@ -17,6 +17,7 @@ import {
   getDocumentDetail,
   listAuditLogs,
   listAgentConversationRuns,
+  listAgentRunAttachmentDetails,
   listAgentConversations,
   listDocuments,
   listDeletedDocuments,
@@ -39,6 +40,7 @@ import {
   type AuditLog,
   type AgentConversation,
   type AgentRunAttachment,
+  type AgentRunAttachmentDetailResponse,
   type AgentRunDerivedAttachment,
   type AgentChatResponse,
   type AgentHumanInterruptEvent,
@@ -65,7 +67,7 @@ const loginForm = ref({
   username: 'admin',
   password: 'admin123'
 })
-const message = ref('线上订单支付失败率升高，帮我查一下可能原因')
+const message = ref('')
 const agentAttachmentFiles = ref<File[]>([])
 const agentAttachmentInput = ref<HTMLInputElement | null>(null)
 const agentResult = ref<AgentChatResponse | null>(null)
@@ -75,6 +77,14 @@ const activeRunUserMessage = ref('')
 const agentRunStatus = ref('')
 const attachmentPreviewUrls = ref<Record<string, string>>({})
 const attachmentTextPreview = ref<{ title: string; content: string } | null>(null)
+const attachmentDetailCache = ref<Record<number, AgentRunAttachmentDetailResponse[]>>({})
+const attachmentDetailPanel = ref<{
+  runId: number
+  selectedObjectKey: string
+  attachments: AgentRunAttachmentDetailResponse[]
+  loading: boolean
+  error: string
+} | null>(null)
 const pendingHumanApproval = ref<PendingHumanApproval | null>(null)
 const createdAgentTicketId = ref<number | null>(null)
 const createdHistoryTicketIds = ref<Record<number, number>>({})
@@ -124,6 +134,18 @@ const displayedAgentRunHistory = computed(() => {
 
 const activeConversation = computed(() => {
   return conversations.value.find((conversation) => conversation.conversationId === conversationId.value) || null
+})
+
+const selectedAttachmentDetail = computed(() => {
+  const panel = attachmentDetailPanel.value
+  if (!panel) return null
+  return panel.attachments.find((attachment) => attachment.objectKey === panel.selectedObjectKey)
+    || panel.attachments[0]
+    || null
+})
+
+const rootAttachmentDetails = computed(() => {
+  return attachmentDetailPanel.value?.attachments.filter((attachment) => !attachment.parentAttachmentId) ?? []
 })
 
 type ParsedCitation = {
@@ -201,6 +223,8 @@ function resetConversationState() {
   activeRunUserMessage.value = ''
   agentRunStatus.value = ''
   clearAttachmentPreviewUrls()
+  attachmentDetailCache.value = {}
+  closeAttachmentDetailPanel()
   pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
@@ -221,6 +245,7 @@ function startNewConversation() {
   agentRunStatus.value = ''
   clearAttachmentPreviewUrls()
   attachmentTextPreview.value = null
+  closeAttachmentDetailPanel()
   pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
@@ -238,6 +263,7 @@ async function setActiveConversation(id: string) {
   activeRunUserMessage.value = ''
   agentRunStatus.value = ''
   clearAttachmentPreviewUrls()
+  closeAttachmentDetailPanel()
   pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
@@ -305,6 +331,7 @@ async function loadAvailableConversations() {
   agentRunStatus.value = ''
   clearAttachmentPreviewUrls()
   attachmentTextPreview.value = null
+  closeAttachmentDetailPanel()
   pendingHumanApproval.value = null
   createdAgentTicketId.value = null
   createdHistoryTicketIds.value = {}
@@ -1460,8 +1487,23 @@ function selectedFileModalityLabel(file: File) {
   return '文档'
 }
 
+type AttachmentModalityLike = {
+  modality?: string | null
+}
+
+type AttachmentStatusLike = AttachmentModalityLike & {
+  status?: string | null
+  errorMessage?: string | null
+}
+
+type DownloadableAttachment = AttachmentModalityLike & {
+  fileName?: string | null
+  contentType?: string | null
+  objectKey?: string | null
+}
+
 /** 将后端附件模态转换为前端展示文案。 */
-function attachmentModalityLabel(attachment: AgentRunAttachment) {
+function attachmentModalityLabel(attachment: AttachmentModalityLike) {
   const modality = (attachment.modality || '').toLowerCase()
   const labels: Record<string, string> = {
     image: '图片',
@@ -1474,7 +1516,7 @@ function attachmentModalityLabel(attachment: AgentRunAttachment) {
 }
 
 /** 将附件处理状态转换为前端展示文案。 */
-function attachmentStatusLabel(attachment: AgentRunAttachment) {
+function attachmentStatusLabel(attachment: AttachmentStatusLike) {
   const status = (attachment.status || '').toLowerCase()
   if (attachment.errorMessage) return `处理失败：${attachment.errorMessage}`
   const labels: Record<string, string> = {
@@ -1500,7 +1542,7 @@ function attachmentStatusLabel(attachment: AgentRunAttachment) {
 }
 
 /** 返回附件状态样式类名，突出截断或失败状态。 */
-function attachmentStatusClass(attachment: AgentRunAttachment) {
+function attachmentStatusClass(attachment: AttachmentStatusLike) {
   const status = (attachment.status || '').toLowerCase()
   if (attachment.errorMessage || status.includes('failed') || status === 'unavailable') return 'is-error'
   if (status === 'truncated' || status === 'image_ocr_empty' || status === 'audio_transcript_empty' || status === 'video_audio_empty') return 'is-warning'
@@ -1526,8 +1568,6 @@ function formatAttachmentDescription(attachment: AgentRunAttachment) {
   }
   return parts.filter(Boolean).join(' · ')
 }
-
-type DownloadableAttachment = Pick<AgentRunAttachment, 'fileName' | 'contentType' | 'modality' | 'objectKey'> | Pick<AgentRunDerivedAttachment, 'fileName' | 'contentType' | 'modality' | 'objectKey'>
 
 /** 判断附件是否有可下载的对象存储 key。 */
 function canDownloadAttachment(attachment: DownloadableAttachment) {
@@ -1597,8 +1637,10 @@ function attachmentPreviewUrl(runId: number | null, attachment: DownloadableAtta
 async function preloadAttachmentPreview(runId: number | null, attachment: DownloadableAttachment) {
   const key = attachmentPreviewKey(runId, attachment)
   if (!key || attachmentPreviewUrls.value[key] || !canInlinePreviewAttachment(attachment)) return
+  const objectKey = attachment.objectKey
+  if (!objectKey) return
   try {
-    const blob = await downloadAgentRunAttachment(runId!, attachment.objectKey)
+    const blob = await downloadAgentRunAttachment(runId!, objectKey)
     attachmentPreviewUrls.value = {
       ...attachmentPreviewUrls.value,
       [key]: URL.createObjectURL(blob)
@@ -1637,6 +1679,96 @@ function normalizePreviewBlob(blob: Blob, attachment: DownloadableAttachment) {
 /** 关闭文档文本预览弹层。 */
 function closeAttachmentTextPreview() {
   attachmentTextPreview.value = null
+}
+
+/** 关闭附件处理详情弹层。 */
+function closeAttachmentDetailPanel() {
+  attachmentDetailPanel.value = null
+}
+
+/** 打开指定 run 的附件处理详情弹层；首次打开时从后端加载并缓存详情。 */
+async function openAttachmentDetailPanel(runId: number | null, attachment: DownloadableAttachment) {
+  if (!runId) return
+  attachmentDetailPanel.value = {
+    runId,
+    selectedObjectKey: attachment.objectKey || '',
+    attachments: attachmentDetailCache.value[runId] || [],
+    loading: true,
+    error: ''
+  }
+
+  try {
+    const details = attachmentDetailCache.value[runId] || await listAgentRunAttachmentDetails(runId)
+    attachmentDetailCache.value = {
+      ...attachmentDetailCache.value,
+      [runId]: details
+    }
+    attachmentDetailPanel.value = {
+      runId,
+      selectedObjectKey: attachment.objectKey || details[0]?.objectKey || '',
+      attachments: details,
+      loading: false,
+      error: ''
+    }
+    void preloadDetailAttachmentPreviews(runId, details)
+  } catch (detailError) {
+    attachmentDetailPanel.value = {
+      runId,
+      selectedObjectKey: attachment.objectKey || '',
+      attachments: attachmentDetailCache.value[runId] || [],
+      loading: false,
+      error: detailError instanceof Error ? detailError.message : '附件详情加载失败'
+    }
+  }
+}
+
+/** 切换附件详情弹层中当前查看的资源。 */
+function selectAttachmentDetail(attachment: AgentRunAttachmentDetailResponse) {
+  if (!attachmentDetailPanel.value) return
+  attachmentDetailPanel.value = {
+    ...attachmentDetailPanel.value,
+    selectedObjectKey: attachment.objectKey
+  }
+}
+
+/** 查询某个原始附件下的派生资源，例如 PDF 页面图或视频关键帧。 */
+function derivedAttachmentDetails(parentAttachmentId: number) {
+  return attachmentDetailPanel.value?.attachments.filter((attachment) => attachment.parentAttachmentId === parentAttachmentId) ?? []
+}
+
+/** 预加载详情弹层中可直接展示的图片资源。 */
+async function preloadDetailAttachmentPreviews(runId: number, attachments: AgentRunAttachmentDetailResponse[]) {
+  await Promise.all(attachments.map((attachment) => preloadAttachmentPreview(runId, attachment)))
+}
+
+/** 将持久化附件资源来源转换为前端展示文案。 */
+function attachmentDetailSourceLabel(attachment: AgentRunAttachmentDetailResponse) {
+  const source = (attachment.source || '').toLowerCase()
+  if (attachment.sourceType === 'ORIGINAL') return '原始附件'
+  if (source === 'video_frame') return `视频帧 ${attachment.sourceIndex ?? '-'}${attachment.timestampSeconds == null ? '' : ` · ${attachment.timestampSeconds.toFixed(1)}s`}`
+  if (source === 'pdf_page_vision') return `PDF 页面图 ${attachment.sourceIndex ?? '-'}`
+  return source || '派生资源'
+}
+
+/** 将附件文本片段类型转换为前端展示文案。 */
+function attachmentSegmentTypeLabel(type: string) {
+  const labels: Record<string, string> = {
+    parsed_text: '文档解析文本',
+    ocr_text: 'OCR 识别文本',
+    asr_transcript: 'ASR 转写文本'
+  }
+  return labels[type] || type || '处理文本'
+}
+
+/** 拼接附件文本片段的页码、时间戳和置信度等定位信息。 */
+function attachmentSegmentMeta(segment: { pageNumber?: number | null; timestampStartSeconds?: number | null; timestampEndSeconds?: number | null; confidence?: number | null }) {
+  const parts: string[] = []
+  if (segment.pageNumber != null) parts.push(`第 ${segment.pageNumber} 页`)
+  if (segment.timestampStartSeconds != null || segment.timestampEndSeconds != null) {
+    parts.push(`${segment.timestampStartSeconds ?? 0}s - ${segment.timestampEndSeconds ?? '-'}s`)
+  }
+  if (segment.confidence != null) parts.push(`置信度 ${segment.confidence.toFixed(2)}`)
+  return parts.join(' · ')
 }
 
 /** 打开或下载历史 run 附件，使用 fetch 保留 X-Session-Id 鉴权头。 */
@@ -1855,6 +1987,13 @@ onUnmounted(() => {
                         {{ derivedAttachmentSourceLabel(derived) }}
                       </button>
                     </div>
+                    <button
+                      class="message-attachment-detail-button"
+                      type="button"
+                      @click.stop="openAttachmentDetailPanel(run.runId, attachment)"
+                    >
+                      处理详情
+                    </button>
                   </article>
                 </div>
                 <p>{{ run.userMessage }}</p>
@@ -1949,6 +2088,13 @@ onUnmounted(() => {
                         <small>{{ formatFileSize(attachment.fileSize) }} · {{ attachmentModalityLabel(attachment) }} · {{ attachmentStatusLabel(attachment) }}</small>
                       </div>
                     </div>
+                    <button
+                      class="message-attachment-detail-button"
+                      type="button"
+                      @click.stop="openAttachmentDetailPanel(activeRunId, attachment)"
+                    >
+                      处理详情
+                    </button>
                   </article>
                 </div>
                 <p>{{ activeRunUserMessage || '刚刚发送的问题' }}</p>
@@ -2574,6 +2720,113 @@ onUnmounted(() => {
             <button class="text-button" type="button" @click="closeAttachmentTextPreview">关闭</button>
           </header>
           <pre class="attachment-preview-content">{{ attachmentTextPreview.content }}</pre>
+        </section>
+      </div>
+      <div v-if="attachmentDetailPanel" class="attachment-preview-overlay" @click.self="closeAttachmentDetailPanel">
+        <section class="attachment-detail-dialog" role="dialog" aria-modal="true" aria-label="附件处理详情">
+          <header class="attachment-preview-header">
+            <div>
+              <strong>附件处理详情</strong>
+              <span>Run #{{ attachmentDetailPanel.runId }}</span>
+            </div>
+            <button class="text-button" type="button" @click="closeAttachmentDetailPanel">关闭</button>
+          </header>
+
+          <div v-if="attachmentDetailPanel.loading" class="attachment-detail-state">正在加载附件详情...</div>
+          <div v-else-if="attachmentDetailPanel.error" class="attachment-detail-state error">{{ attachmentDetailPanel.error }}</div>
+          <div v-else-if="attachmentDetailPanel.attachments.length === 0" class="attachment-detail-state">暂无持久化附件详情。</div>
+          <div v-else class="attachment-detail-body">
+            <aside class="attachment-detail-nav">
+              <button
+                v-for="attachment in rootAttachmentDetails"
+                :key="attachment.id"
+                class="attachment-detail-nav-item"
+                :class="{ active: selectedAttachmentDetail?.id === attachment.id }"
+                type="button"
+                @click="selectAttachmentDetail(attachment)"
+              >
+                <strong>{{ attachment.fileName }}</strong>
+                <span>{{ attachmentDetailSourceLabel(attachment) }} · {{ formatFileSize(attachment.fileSize) }}</span>
+              </button>
+              <div
+                v-for="attachment in rootAttachmentDetails"
+                :key="`derived-${attachment.id}`"
+                class="attachment-detail-derived-group"
+              >
+                <button
+                  v-for="derived in derivedAttachmentDetails(attachment.id)"
+                  :key="derived.id"
+                  class="attachment-detail-derived-item"
+                  :class="{ active: selectedAttachmentDetail?.id === derived.id }"
+                  type="button"
+                  @click="selectAttachmentDetail(derived)"
+                >
+                  {{ attachmentDetailSourceLabel(derived) }}
+                </button>
+              </div>
+            </aside>
+
+            <section v-if="selectedAttachmentDetail" class="attachment-detail-main">
+              <img
+                v-if="attachmentPreviewUrl(attachmentDetailPanel.runId, selectedAttachmentDetail)"
+                class="attachment-detail-image"
+                :src="attachmentPreviewUrl(attachmentDetailPanel.runId, selectedAttachmentDetail)"
+                :alt="selectedAttachmentDetail.fileName"
+              />
+              <div class="attachment-detail-heading">
+                <div>
+                  <strong>{{ selectedAttachmentDetail.fileName }}</strong>
+                  <span>{{ attachmentDetailSourceLabel(selectedAttachmentDetail) }}</span>
+                </div>
+                <button
+                  class="text-button"
+                  type="button"
+                  @click="openRunAttachment(attachmentDetailPanel.runId, selectedAttachmentDetail)"
+                >
+                  打开附件
+                </button>
+              </div>
+              <div class="attachment-detail-meta-grid">
+                <div>
+                  <span>类型</span>
+                  <strong>{{ attachmentModalityLabel(selectedAttachmentDetail) }} / {{ selectedAttachmentDetail.contentType }}</strong>
+                </div>
+                <div>
+                  <span>大小</span>
+                  <strong>{{ formatFileSize(selectedAttachmentDetail.fileSize) }}</strong>
+                </div>
+                <div>
+                  <span>状态</span>
+                  <strong>{{ attachmentStatusLabel(selectedAttachmentDetail) }}</strong>
+                </div>
+                <div>
+                  <span>存储 Key</span>
+                  <strong>{{ selectedAttachmentDetail.objectKey }}</strong>
+                </div>
+              </div>
+              <section class="attachment-segment-panel">
+                <div class="version-tool-heading">
+                  <strong>处理文本片段</strong>
+                  <span>展示后端持久化的文档解析、OCR 或 ASR 结果。</span>
+                </div>
+                <p v-if="selectedAttachmentDetail.segments.length === 0" class="empty">该资源暂无文本片段。</p>
+                <article
+                  v-for="segment in selectedAttachmentDetail.segments"
+                  :key="segment.id"
+                  class="attachment-segment-card"
+                >
+                  <div class="attachment-segment-header">
+                    <strong>{{ attachmentSegmentTypeLabel(segment.segmentType) }}</strong>
+                    <span>{{ segment.charCount }} 字</span>
+                  </div>
+                  <span v-if="attachmentSegmentMeta(segment)" class="attachment-segment-meta">
+                    {{ attachmentSegmentMeta(segment) }}
+                  </span>
+                  <pre>{{ segment.content }}</pre>
+                </article>
+              </section>
+            </section>
+          </div>
         </section>
       </div>
       <section v-if="activeView === 'audit'" class="panel">

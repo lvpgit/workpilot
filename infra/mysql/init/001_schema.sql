@@ -102,6 +102,59 @@ ALTER TABLE agent_runs
 ALTER TABLE agent_runs
     ADD COLUMN IF NOT EXISTS attachments_json TEXT AFTER citations_json;
 
+CREATE TABLE IF NOT EXISTS agent_run_attachments
+(
+    id                   BIGINT PRIMARY KEY AUTO_INCREMENT,
+    run_id               BIGINT       NOT NULL,
+    conversation_id      VARCHAR(64)  NOT NULL,
+    owner_username       VARCHAR(64)  NOT NULL,
+    parent_attachment_id BIGINT       NULL,
+    source_type          VARCHAR(32)  NOT NULL DEFAULT 'ORIGINAL',
+    source               VARCHAR(64),
+    file_name            VARCHAR(512) NOT NULL,
+    content_type         VARCHAR(128) NOT NULL,
+    modality             VARCHAR(32)  NOT NULL,
+    object_key           VARCHAR(1024) NOT NULL,
+    file_size            BIGINT       NOT NULL DEFAULT 0,
+    status               VARCHAR(32)  NOT NULL DEFAULT 'READY',
+    error_message        TEXT,
+    source_index         INT,
+    timestamp_seconds    DOUBLE,
+    page_number          INT,
+    metadata_json        TEXT,
+    created_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_agent_run_attachments_run_id (run_id),
+    INDEX idx_agent_run_attachments_conversation_id (conversation_id),
+    INDEX idx_agent_run_attachments_owner (owner_username),
+    INDEX idx_agent_run_attachments_parent (parent_attachment_id),
+    INDEX idx_agent_run_attachments_object_key (object_key(255))
+);
+
+CREATE TABLE IF NOT EXISTS agent_attachment_segments
+(
+    id                      BIGINT PRIMARY KEY AUTO_INCREMENT,
+    attachment_id           BIGINT      NOT NULL,
+    run_id                  BIGINT      NOT NULL,
+    conversation_id         VARCHAR(64) NOT NULL,
+    owner_username          VARCHAR(64) NOT NULL,
+    segment_type            VARCHAR(64) NOT NULL,
+    title                   VARCHAR(512),
+    content                 MEDIUMTEXT  NOT NULL,
+    char_count              INT         NOT NULL DEFAULT 0,
+    sort_order              INT         NOT NULL DEFAULT 0,
+    page_number             INT,
+    timestamp_start_seconds DOUBLE,
+    timestamp_end_seconds   DOUBLE,
+    confidence              DOUBLE,
+    metadata_json           TEXT,
+    created_at              TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_agent_attachment_segments_attachment_id (attachment_id),
+    INDEX idx_agent_attachment_segments_run_id (run_id),
+    INDEX idx_agent_attachment_segments_conversation_id (conversation_id),
+    INDEX idx_agent_attachment_segments_owner (owner_username),
+    FULLTEXT INDEX ft_agent_attachment_segments_content (content)
+);
+
 CREATE TABLE IF NOT EXISTS agent_conversations
 (
     id              BIGINT PRIMARY KEY AUTO_INCREMENT,

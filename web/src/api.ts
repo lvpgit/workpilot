@@ -23,6 +23,46 @@ export interface AgentRunAttachment {
   derivedAttachments: AgentRunDerivedAttachment[]
 }
 
+export interface AgentAttachmentSegmentResponse {
+  id: number
+  attachmentId: number
+  runId: number
+  conversationId: string
+  segmentType: string
+  title: string | null
+  content: string
+  charCount: number
+  sortOrder: number
+  pageNumber: number | null
+  timestampStartSeconds: number | null
+  timestampEndSeconds: number | null
+  confidence: number | null
+  metadataJson: string | null
+  createdAt: string
+}
+
+export interface AgentRunAttachmentDetailResponse {
+  id: number
+  runId: number
+  conversationId: string
+  parentAttachmentId: number | null
+  sourceType: string
+  source: string | null
+  fileName: string
+  contentType: string
+  modality: string
+  objectKey: string
+  fileSize: number
+  status: string
+  errorMessage: string | null
+  sourceIndex: number | null
+  timestampSeconds: number | null
+  pageNumber: number | null
+  metadataJson: string | null
+  createdAt: string
+  segments: AgentAttachmentSegmentResponse[]
+}
+
 export interface AgentChatResponse {
   conversationId: string
   answer: string
@@ -305,6 +345,11 @@ export function submitAgentRunWithAttachments(
 }
 export function getAgentRunStatus(runId: number): Promise<AgentRunStatusResponse> {
   return request(`/agent/runs/${runId}`)
+}
+
+/** 查询指定 Agent run 的持久化附件详情，包含资源元数据和处理文本片段。 */
+export function listAgentRunAttachmentDetails(runId: number): Promise<AgentRunAttachmentDetailResponse[]> {
+  return request(`/agent/runs/${runId}/attachments`)
 }
 
 /** 下载指定 Agent run 下已通过后端权限校验的附件内容。 */

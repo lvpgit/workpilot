@@ -331,11 +331,12 @@ infra/mysql/init/001_schema.sql
 - RAG 主链路已完成第一轮增强：结构化 chunk、dense/sparse hybrid search、本地 reranker、离线评估。
 - 文档格式增强已完成第一版：`.txt/.md/.pdf/.docx/.xlsx/.csv` 统一解析为 `ParsedDocumentBlock`，再进入同一套 chunk 和索引流程。
 - 聊天附件已完成文本/文档、图片、音频、视频和图文混合 PDF 的本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，其中 PDF 已支持按页混合判断，文本不足页会走 OCR，低文本页和显著图片页还会渲染成派生图片输入 Vision；`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，`.mp4/.webm/.mov/.avi` 会抽音频做 ASR，并按视频全时长均匀抽取动态数量关键帧作为 Vision 图片输入，且均已完成端到端联调。附件只临时参与本轮问答，不进入长期知识库。历史聊天中已支持图片附件内嵌展示、点击附件打开、PDF 浏览器预览和 DOCX 文本预览。
+- 附件内容持久化阶段 A 后端底座已完成：`agent_run_attachments` 保存原始/派生附件资源，`agent_attachment_segments` 保存文档解析、OCR、ASR 等文本片段；run 创建后会落库，且不改变现有 Agent 问答主链路。
 
 ### 2. 下一步
 
-1. 下一阶段可规划“附件内容持久化 / 多模态知识库”，让 OCR、ASR、图片描述、视频摘要等内容进入可检索链路。
-2. 如果继续打磨聊天体验，可补充 DOCX 格式化预览、XLSX 表格预览、音频/视频播放器和大图查看器。
+1. 下一步建议实现历史附件详情弹层，读取 `GET /api/agent/runs/{runId}/attachments` 展示附件资源、OCR/ASR/解析文本和派生图片。
+2. 之后再做“手动转入知识库”，让 OCR、ASR、图片描述、视频摘要等内容可进入现有文本 RAG 链路。
 3. 视频、OCR、ASR 效果优化暂缓，后续按真实样例评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 ### 3. 暂缓

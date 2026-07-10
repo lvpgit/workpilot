@@ -63,6 +63,7 @@ public class AgentRunService {
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
     private final AgentRunEventHub agentRunEventHub;
+    private final AgentAttachmentPersistenceService attachmentPersistenceService;
     private final TaskExecutor agentRunTaskExecutor;
     private final TaskExecutor agentRunSseTaskExecutor;
 
@@ -73,6 +74,7 @@ public class AgentRunService {
             AuditLogService auditLogService,
             ObjectMapper objectMapper,
             AgentRunEventHub agentRunEventHub,
+            AgentAttachmentPersistenceService attachmentPersistenceService,
             @Qualifier("agentRunTaskExecutor") TaskExecutor agentRunTaskExecutor,
             @Qualifier("agentRunSseTaskExecutor") TaskExecutor agentRunSseTaskExecutor
     ) {
@@ -82,6 +84,7 @@ public class AgentRunService {
         this.auditLogService = auditLogService;
         this.objectMapper = objectMapper;
         this.agentRunEventHub = agentRunEventHub;
+        this.attachmentPersistenceService = attachmentPersistenceService;
         this.agentRunTaskExecutor = agentRunTaskExecutor;
         this.agentRunSseTaskExecutor = agentRunSseTaskExecutor;
     }
@@ -110,6 +113,7 @@ public class AgentRunService {
         try {
             ensureConversationHasNoWaitingHumanRun(conversation.getConversationId(), conversation.getOwnerUsername());
             agentRunMapper.insertPending(run);
+            persistRunAttachments(run, request.attachments());
             conversationService.fillConversationTitleIfBlank(
                     run.getConversationId(),
                     run.getOwnerUsername(),
@@ -140,6 +144,25 @@ public class AgentRunService {
                 run.getStatus(),
                 run.getSseToken()
         );
+    }
+
+    /** 持久化本次 run 的附件详情；失败时不阻断已提交的 Agent 运行任务。 */
+    private void persistRunAttachments(AgentRun run, List<AgentChatAttachment> attachments) {
+        try {
+            attachmentPersistenceService.persistRunAttachments(
+                    run.getId(),
+                    run.getConversationId(),
+                    run.getOwnerUsername(),
+                    attachments
+            );
+        } catch (RuntimeException error) {
+            log.warn(
+                    "Agent 附件详情持久化失败，不阻断运行任务，runId={}，异常类型={}，message={}",
+                    run.getId(),
+                    error.getClass().getSimpleName(),
+                    error.getMessage()
+            );
+        }
     }
 
     /**

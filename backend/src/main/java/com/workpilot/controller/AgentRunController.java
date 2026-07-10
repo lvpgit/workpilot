@@ -7,7 +7,9 @@ import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.dto.AgentRunResumeRequest;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
+import com.workpilot.pojo.vo.AgentRunAttachmentDetailResponse;
 import com.workpilot.pojo.vo.AuthSession;
+import com.workpilot.service.impl.AgentAttachmentPersistenceService;
 import com.workpilot.service.impl.AgentRunService;
 import com.workpilot.service.impl.AgentRunService.AgentRunAttachmentContent;
 import com.workpilot.service.impl.AgentChatAttachmentService;
@@ -51,12 +53,20 @@ public class AgentRunController {
     private final AgentChatAttachmentService attachmentService;
     private final ObjectStorageService objectStorageService;
     private final DocumentParserService documentParserService;
+    private final AgentAttachmentPersistenceService attachmentPersistenceService;
 
-    public AgentRunController(AgentRunService agentRunService, AgentChatAttachmentService attachmentService, ObjectStorageService objectStorageService, DocumentParserService documentParserService) {
+    public AgentRunController(
+            AgentRunService agentRunService,
+            AgentChatAttachmentService attachmentService,
+            ObjectStorageService objectStorageService,
+            DocumentParserService documentParserService,
+            AgentAttachmentPersistenceService attachmentPersistenceService
+    ) {
         this.agentRunService = agentRunService;
         this.attachmentService = attachmentService;
         this.objectStorageService = objectStorageService;
         this.documentParserService = documentParserService;
+        this.attachmentPersistenceService = attachmentPersistenceService;
     }
 
     @PostMapping
@@ -103,6 +113,18 @@ public class AgentRunController {
     ) {
         AuthSession session = currentSession(httpRequest);
         return ApiResponse.ok(agentRunService.getRunStatus(runId, session.username()));
+    }
+
+    /** 查询当前用户拥有的指定 run 附件详情，包含资源元数据和处理文本片段。 */
+    @GetMapping("/{runId}/attachments")
+    @RequireRole({"ADMIN", "OPERATOR", "VIEWER"})
+    @Operation(summary = "查询 Agent 运行任务附件详情")
+    public ApiResponse<List<AgentRunAttachmentDetailResponse>> listAttachments(
+            @PathVariable Long runId,
+            HttpServletRequest httpRequest
+    ) {
+        AuthSession session = currentSession(httpRequest);
+        return ApiResponse.ok(attachmentPersistenceService.listRunAttachmentDetails(runId, session.username()));
     }
 
     /** 下载当前用户拥有的指定 run 附件内容，供历史会话附件预览和下载使用。 */

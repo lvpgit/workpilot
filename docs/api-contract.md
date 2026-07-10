@@ -131,6 +131,56 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
 响应：原始文件 bytes，`Cache-Control: no-store`。后端返回 `Content-Disposition: inline`，浏览器可直接预览的类型会尽量打开预览；前端仍会对 PDF blob 补齐 `application/pdf` 类型，避免对象存储或浏览器 MIME 推断不准导致直接下载。
 
+`GET /api/agent/runs/{runId}/attachments`
+
+查询当前登录用户拥有的指定 run 附件详情。该接口返回已持久化的原始附件、派生附件和文本处理片段，供后续历史附件详情页和“转入知识库”使用。
+
+返回示例：
+
+```json
+[
+  {
+    "id": 1,
+    "runId": 123,
+    "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+    "parentAttachmentId": null,
+    "sourceType": "ORIGINAL",
+    "source": "upload",
+    "fileName": "meeting.mp3",
+    "contentType": "audio/mpeg",
+    "modality": "audio",
+    "objectKey": "agent-attachments/2026-07-10/...",
+    "fileSize": 512000,
+    "status": "audio_transcribed",
+    "errorMessage": "",
+    "sourceIndex": 0,
+    "timestampSeconds": null,
+    "pageNumber": null,
+    "metadataJson": "{\"truncated\":false,\"charCount\":128}",
+    "createdAt": "2026-07-10T10:00:00",
+    "segments": [
+      {
+        "id": 10,
+        "attachmentId": 1,
+        "runId": 123,
+        "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+        "segmentType": "asr_transcript",
+        "title": "meeting.mp3",
+        "content": "ASR 转写文本...",
+        "charCount": 128,
+        "sortOrder": 0,
+        "pageNumber": null,
+        "timestampStartSeconds": null,
+        "timestampEndSeconds": null,
+        "confidence": null,
+        "metadataJson": "{\"truncated\":false,\"originalCharCount\":128}",
+        "createdAt": "2026-07-10T10:00:00"
+      }
+    ]
+  }
+]
+```
+
 `GET /api/agent/runs/{runId}/attachments/preview-text?objectKey=...`
 
 解析当前登录用户拥有的指定 run 文档附件，并返回纯文本预览。当前前端主要用于 DOCX：浏览器不能稳定原生渲染 Word 文件，因此先由后端复用文档解析器提取文本，再在前端弹层展示。
