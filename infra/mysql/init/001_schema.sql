@@ -155,6 +155,27 @@ CREATE TABLE IF NOT EXISTS agent_attachment_segments
     FULLTEXT INDEX ft_agent_attachment_segments_content (content)
 );
 
+CREATE TABLE IF NOT EXISTS agent_attachment_knowledge_imports
+(
+    id                            BIGINT PRIMARY KEY AUTO_INCREMENT,
+    run_id                        BIGINT      NOT NULL,
+    conversation_id               VARCHAR(64) NOT NULL,
+    owner_username                VARCHAR(64) NOT NULL,
+    attachment_id                 BIGINT      NOT NULL,
+    segment_id                    BIGINT      NOT NULL,
+    knowledge_document_id         BIGINT      NOT NULL,
+    knowledge_document_version_id BIGINT,
+    import_mode                   VARCHAR(32) NOT NULL,
+    import_scope                  VARCHAR(32) NOT NULL,
+    created_by                    VARCHAR(64) NOT NULL,
+    created_at                    TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_agent_attachment_imports_run_id (run_id),
+    INDEX idx_agent_attachment_imports_attachment_id (attachment_id),
+    INDEX idx_agent_attachment_imports_segment_id (segment_id),
+    INDEX idx_agent_attachment_imports_document_id (knowledge_document_id),
+    INDEX idx_agent_attachment_imports_owner (owner_username)
+);
+
 CREATE TABLE IF NOT EXISTS agent_conversations
 (
     id              BIGINT PRIMARY KEY AUTO_INCREMENT,

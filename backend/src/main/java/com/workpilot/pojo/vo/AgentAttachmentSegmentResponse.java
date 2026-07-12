@@ -20,6 +20,11 @@ public record AgentAttachmentSegmentResponse(
         Double timestampEndSeconds,
         Double confidence,
         String metadataJson,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Boolean imported,
+        Long importedDocumentId,
+        Long importedDocumentVersionId,
+        String importMode,
+        LocalDateTime importedAt
 ) {
 }

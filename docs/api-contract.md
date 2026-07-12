@@ -174,12 +174,19 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
         "timestampEndSeconds": null,
         "confidence": null,
         "metadataJson": "{\"truncated\":false,\"originalCharCount\":128}",
-        "createdAt": "2026-07-10T10:00:00"
+        "createdAt": "2026-07-10T10:00:00",
+        "imported": true,
+        "importedDocumentId": 42,
+        "importedDocumentVersionId": 88,
+        "importMode": "VERSION",
+        "importedAt": "2026-07-12T10:30:00"
       }
     ]
   }
 ]
 ```
+
+`segments[].imported*` 字段来自 `agent_attachment_knowledge_imports` 关系表，用于前端展示持久化的“已导入”状态；刷新页面后仍可看到该片段导入到了哪个知识文档和版本。
 
 `GET /api/agent/runs/{runId}/attachments/preview-text?objectKey=...`
 
@@ -187,9 +194,39 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
 响应：`text/plain; charset=UTF-8`。该接口是预览能力，不改变附件内容，也不会把附件写入知识库。
 
+`POST /api/agent/runs/{runId}/attachments/{attachmentId}/import-to-knowledge`
+
+将当前登录用户拥有的某个附件整体导入知识库。后端会读取该附件下全部非空文本片段并按顺序合并入库。未传 `targetDocumentId` 时创建新的知识文档；传入 `targetDocumentId` 时作为已有知识文档的新版本入库并激活该版本。权限与知识库创建保持一致：仅 `ADMIN` 可操作。
+
+如果本次附件范围内任意文本片段已经存在导入关系，后端会返回 `400 BAD_REQUEST`，提示刷新附件详情后选择未导入片段，避免重复沉淀同一附件内容。
+
+请求示例：
+
+```json
+{
+  "title": "附件：会议录音",
+  "category": "Agent附件",
+  "targetDocumentId": null
+}
+```
+
+响应示例：
+
+```json
+{
+  "documentId": 45,
+  "versionId": 91,
+  "title": "附件：会议录音",
+  "category": "Agent附件",
+  "importMode": "DOCUMENT"
+}
+```
+
 `POST /api/agent/runs/{runId}/attachments/segments/{segmentId}/import-to-knowledge`
 
 将当前登录用户拥有的指定附件文本片段手动导入知识库。未传 `targetDocumentId` 时创建新的知识文档；传入 `targetDocumentId` 时将该片段导入为已有知识文档的新版本。导入后复用现有知识库 `block -> chunk -> embedding -> Qdrant` 链路。权限与知识库创建保持一致：仅 `ADMIN` 可操作。
+
+如果该文本片段已经存在导入关系，后端会返回 `400 BAD_REQUEST`。
 
 请求示例：
 
@@ -206,7 +243,7 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 ```json
 {
   "documentId": 42,
-  "versionId": null,
+  "versionId": 87,
   "title": "附件片段：会议录音 / ASR转写文本",
   "category": "Agent附件",
   "importMode": "DOCUMENT"
@@ -216,6 +253,8 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 `POST /api/agent/runs/{runId}/attachments/segments/import-to-knowledge`
 
 将当前登录用户拥有的一组附件文本片段合并导入知识库。后端会按 `segmentIds` 顺序把多个片段拼成 Markdown 小节。未传 `targetDocumentId` 时创建新的知识文档；传入 `targetDocumentId` 时作为已有知识文档的新版本入库并激活该版本。
+
+如果本次请求中任意文本片段已经存在导入关系，后端会返回 `400 BAD_REQUEST`，当前第一版不会自动跳过已导入片段。
 
 请求示例：
 

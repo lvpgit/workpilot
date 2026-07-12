@@ -1004,9 +1004,269 @@ Agent 不应该关心原始文件格式，而应该消费统一后的上下文�
 
 如果只把文件临时传给模型，本轮问答可以完成，但后续检索和复用能力会比较弱。
 
-## 11. 常见实现策略
+## 11. Image embedding 和多模态向量检索
 
-### 11.1 第一版：本轮附件理解
+前面讲的 RAG 例子，大多还是“把非文本内容转成文本后再做文本向量检索”。例如：
+
+```text
+图片 -> OCR 文本 / Vision summary -> text embedding -> 文本向量检索
+音频 -> ASR transcript -> text embedding -> 文本向量检索
+视频 -> transcript + 关键帧描述 -> text embedding -> 文本向量检索
+```
+
+这种方式很常见，也适合第一版工程落地。但它不是多模态检索的全部。
+
+### 11.1 从文本 embedding 到图片 embedding
+
+文本 embedding 是把一段文本编码成向量：
+
+```text
+"权限申请流程是什么"
+-> text embedding model
+-> [0.12, -0.03, 0.88, ...]
+```
+
+图片 embedding 是把一张图片编码成向量：
+
+```text
+学生证封面.jpg
+-> image embedding model
+-> [0.41, -0.27, 0.09, ...]
+```
+
+这个图片向量不是 OCR 文本，也不是图片说明文字，而是模型内部对图片视觉语义的压缩表示。它可能编码了：
+
+```text
+图片里有哪些对象
+整体场景是什么
+颜色、布局、图表形态
+截图 UI 或错误弹窗的视觉模式
+图片和哪些文本描述语义接近
+```
+
+和文本 embedding 一样，图片 embedding 的用途也是相似度计算：
+
+```text
+图片 A 向量 vs 图片 B 向量
+文本 query 向量 vs 图片向量
+```
+
+向量越近，表示语义越相似。
+
+### 11.2 共享向量空间
+
+多模态向量检索的关键是“对齐”。
+
+如果模型只会生成图片向量，但图片向量和文本向量不在同一个语义空间里，那么文本 query 很难直接检索图片。
+
+多模态 embedding 模型会通过图片-文本配对数据训练，让匹配的图片和文字向量更接近，不匹配的更远。典型思想类似：
+
+```text
+图片：一张红色学生证封面
+文本："红色学生证封面"
+-> 两个向量应该接近
+
+图片：服务器报错截图
+文本："员工食堂菜单"
+-> 两个向量应该远离
+```
+
+这类训练常见做法是对比学习。CLIP 类模型就是典型代表：它用大量图片和自然语言描述配对训练 image encoder 和 text encoder，使得图文可以在同一个向量空间中比较。
+
+因此，多模态向量检索可以支持：
+
+```text
+文搜图：用文字问题检索图片、截图、图表、视频关键帧
+图搜图：上传一张图片，找历史相似图片
+图搜文：用图片检索相关说明、文档、工单
+混合召回：文本片段、图片帧、OCR 文本、summary 一起召回
+```
+
+### 11.3 Vision summary 和 image embedding 的区别
+
+Vision summary 是“先看图，再写成文字”：
+
+```text
+图片
+-> Vision LLM
+-> "截图显示 Windows 应用启动失败，提示找不到指定模块"
+-> text embedding
+-> 文本 RAG
+```
+
+Image embedding 是“直接把图片编码成向量”：
+
+```text
+图片
+-> image / multimodal embedding model
+-> image vector
+-> 图片向量检索或图文向量检索
+```
+
+二者不是互相替代，而是互补。
+
+| 方案 | 入库内容 | 检索方式 | 优点 | 局限 |
+|---|---|---|---|---|
+| Vision summary | 图片描述文本 | 文本向量 / 全文检索 | 能复用现有文本 RAG；解释性好；容易审计 | 描述可能丢细节；质量依赖 LLM 总结 |
+| Image embedding | 图片向量 | 图片/多模态向量检索 | 能保留视觉语义；支持图搜图、文搜图 | 需要多模态 embedding 模型和向量索引 |
+| 混合方案 | summary + OCR + image vector | 文本召回 + 多模态召回 + rerank | 效果最稳，覆盖面广 | 工程复杂度更高 |
+
+第一版企业系统常先做 Vision summary，因为它能复用已有文本检索链路。更成熟后，再补 image embedding。
+
+### 11.4 PDF 页面图、表格、视频关键帧怎么入库
+
+复杂内容一般不会只用一种方式处理。
+
+#### 图片和截图
+
+常见入库结果：
+
+```text
+原图 objectKey
+OCR 文本
+Vision summary
+image embedding
+来源 metadata：文件名、页面、截图时间、上传人
+```
+
+如果用户主要问“这张图里写了什么”，OCR 很关键。
+
+如果用户问“这张图表达了什么问题”，Vision summary 更关键。
+
+如果用户要“找相似截图”，image embedding 更关键。
+
+#### PDF 页面图
+
+PDF 可能同时包含文本、图片、表格和扫描页。常见做法是按页处理：
+
+```text
+可解析文本 -> 保留文本块
+表格 -> 保留 Markdown/HTML/JSON 表格结构
+扫描页或图片页 -> OCR + Vision summary
+页面截图 -> 可选 image embedding
+metadata -> pageNumber、section、objectKey
+```
+
+如果某页既有足够文本又有重要图片，文本不应该替代图片。更稳的策略是：
+
+```text
+文本照常入文本索引
+页面图或页面内图片单独生成 summary / embedding
+两者通过 pageNumber 和 objectKey 关联
+```
+
+#### 表格
+
+表格不要只生成一句摘要。
+
+表格的核心价值在行列结构和数值关系。常见入库方式：
+
+```text
+Markdown table
+CSV / JSON rows
+表格标题和上下文说明
+行列 metadata：sheetName、rowIndex、columnName
+表格 summary：说明这个表大概是什么
+```
+
+表格检索可以组合：
+
+```text
+关键词 / BM25：适合精确字段、编号、金额、状态
+text embedding：适合语义查询
+结构化查询：适合筛选、聚合、排序
+LLM：适合解释表格含义或生成总结
+```
+
+#### 视频
+
+视频通常拆成音频和关键帧：
+
+```text
+视频
+-> ASR transcript
+-> 均匀抽帧 / 场景变化抽帧 / 事件抽帧
+-> 每帧 Vision summary
+-> 每帧 image embedding
+-> 时间轴 metadata
+```
+
+最终检索结果可以定位到：
+
+```text
+video.mp4 / 00:01:32 / frame #5
+```
+
+### 11.5 多模态知识库的索引设计
+
+一个成熟的多模态知识库通常会有多路索引。
+
+```text
+文本索引：
+  parsed text
+  OCR text
+  ASR transcript
+  Vision summary
+  table markdown
+
+图片向量索引：
+  image embedding
+  PDF page image embedding
+  video frame embedding
+
+结构化索引：
+  documentId
+  pageNumber
+  sheetName
+  rowIndex
+  timestampSeconds
+  objectKey
+  permission fields
+```
+
+检索时常见流程：
+
+```text
+用户问题
+-> query rewrite / intent routing
+-> 文本向量召回
+-> 关键词召回
+-> 图片/多模态向量召回
+-> metadata filter
+-> 去重和融合
+-> rerank
+-> LLM 基于证据回答
+```
+
+融合时要注意不同召回通道的分数不可直接比较。文本 embedding 分数、BM25 分数、image embedding 分数通常分布不同，需要 RRF、归一化、reranker 或规则融合。
+
+### 11.6 什么时候先做 summary，什么时候做 image embedding
+
+可以用下面判断：
+
+| 场景 | 更推荐 |
+|---|---|
+| 只需要问答、总结、审计 | Vision summary + OCR |
+| 已有文本 RAG，想快速支持图片入库 | Vision summary |
+| 用户需要用文字找图片/图表/截图 | Vision summary + image embedding |
+| 用户需要上传图片找相似图片 | image embedding |
+| 图片中包含大量文字 | OCR + Vision summary，image embedding 只是补充 |
+| 图表、流程图、UI 截图 | Vision summary + OCR + image embedding |
+| 企业表格数据 | 结构化表格解析优先，summary 只是辅助 |
+
+所以工程演进常见顺序是：
+
+```text
+文本化 RAG
+-> OCR / ASR / 解析文本入库
+-> Vision summary 入库
+-> image embedding / multimodal embedding
+-> 多路召回融合和 rerank
+```
+
+## 12. 常见实现策略
+
+### 12.1 第一版：本轮附件理解
 
 目标是让附件参与当前一轮对话。
 
@@ -1022,7 +1282,7 @@ Agent 不应该关心原始文件格式，而应该消费统一后的上下文�
 
 不足：附件内容不一定能被后续检索复用。
 
-### 11.2 第二版：附件内容持久化
+### 12.2 第二版：附件内容持久化
 
 目标是让附件结果可复用。
 
@@ -1038,7 +1298,7 @@ Agent 不应该关心原始文件格式，而应该消费统一后的上下文�
 
 不足：工程复杂度更高。
 
-### 11.3 第三版：多模态知识库
+### 12.3 第三版：多模态知识库
 
 目标是让图片、音频、视频都能成为知识库资料。
 
@@ -1053,7 +1313,7 @@ Agent 不应该关心原始文件格式，而应该消费统一后的上下文�
 
 这时多模态不只是聊天附件能力，而是知识库能力的一部分。
 
-## 12. 设计时要问的问题
+## 13. 设计时要问的问题
 
 做多模态功能前，建议先回答这些问题：
 
@@ -1070,7 +1330,7 @@ Agent 不应该关心原始文件格式，而应该消费统一后的上下文�
 
 这些问题决定了系统是做“简单附件问答”，还是做“企业级多模态知识处理”。
 
-## 13. 核心理解总结
+## 14. 核心理解总结
 
 可以把多模态应用理解为两层：
 
@@ -1094,5 +1354,7 @@ OCR 识别质量不是二值问题：传统 OCR 可能输出低置信度乱码�
 专用模型更偏向稳定提取中间结果，例如 OCR 文本、ASR transcript、时间戳和检测框；通用多模态 LLM 更偏向基于这些证据做综合理解和生成。
 理解型模型负责“看懂/听懂/读懂”，生成型模型负责“创造新的图片、音频或视频”；多模态不等于全模态全能力，具体要看模型支持的输入和输出矩阵。生成能力既来自模型本身，也离不开工程层的安全审核、存储、后处理和工具编排。
 主流 LLM 的基础能力是文本，很多前沿模型已经支持图片理解；音频、视频以及图片/音频/视频生成，通常需要专门模型、专门 API 或工具编排。
+Vision summary 是把图片、页面图、关键帧转成文本后复用文本 RAG；image embedding 是直接把图片编码成向量，支持文搜图、图搜图和多模态召回。
+复杂内容入库通常不是单一路线：文本解析、OCR、ASR、表格结构、Vision summary、image embedding 和 metadata 会组合使用。
 长期最好抽象统一 AttachmentContext，而不是为每种文件类型写死 Agent 逻辑。
 ```

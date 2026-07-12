@@ -15,6 +15,7 @@ import {
   previewAgentRunAttachmentText,
   getAgentRunStatus,
   getDocumentDetail,
+  importAgentAttachmentToKnowledge,
   importAgentAttachmentSegmentToKnowledge,
   importAgentAttachmentSegmentsToKnowledge,
   listAuditLogs,
@@ -96,6 +97,7 @@ type AttachmentImportMode = 'DOCUMENT' | 'VERSION'
 
 const attachmentSegmentImportDialog = ref<{
   runId: number
+  attachmentId: number | null
   attachmentFileName: string
   mode: AttachmentImportMode
   targetDocumentId: number | null
@@ -1803,7 +1805,23 @@ function attachmentSegmentMeta(segment: { pageNumber?: number | null; timestampS
 
 /** 判断附件文本片段是否已经导入或正在导入，避免重复操作。 */
 function isAttachmentSegmentImportLocked(segment: AgentAttachmentSegmentResponse) {
-  return Boolean(importingAttachmentSegmentIds.value[segment.id]) || Boolean(importedAttachmentSegmentDocumentIds.value[segment.id])
+  return Boolean(importingAttachmentSegmentIds.value[segment.id])
+    || Boolean(segment.imported)
+    || Boolean(importedAttachmentSegmentDocumentIds.value[segment.id])
+}
+
+/** 返回附件文本片段已导入的知识文档 ID，优先使用后端持久化关系。 */
+function importedAttachmentSegmentDocumentId(segment: AgentAttachmentSegmentResponse) {
+  return segment.importedDocumentId || importedAttachmentSegmentDocumentIds.value[segment.id] || null
+}
+
+/** 返回附件文本片段已导入的展示文案。 */
+function importedAttachmentSegmentLabel(segment: AgentAttachmentSegmentResponse) {
+  const documentId = importedAttachmentSegmentDocumentId(segment)
+  const versionId = segment.importedDocumentVersionId
+  if (documentId && versionId) return `已导入 #${documentId} / v${versionId}`
+  if (documentId) return `已导入 #${documentId}`
+  return '已导入'
 }
 
 /** 切换附件文本片段的批量导入选择状态。 */
@@ -1820,12 +1838,29 @@ function selectedSegmentsForAttachment(attachment: AgentRunAttachmentDetailRespo
   return attachment.segments.filter((segment) => selectedAttachmentSegmentIds.value[segment.id] && !isAttachmentSegmentImportLocked(segment))
 }
 
+/** 返回当前附件下所有未被锁定的可导入文本片段。 */
+function importableSegmentsForAttachment(attachment: AgentRunAttachmentDetailResponse) {
+  return attachment.segments.filter((segment) => !isAttachmentSegmentImportLocked(segment))
+}
+
+/** 判断当前附件是否适合整体导入，避免部分片段已导入时重复导入。 */
+function canImportWholeAttachment(attachment: AgentRunAttachmentDetailResponse) {
+  return canCreateDocument()
+    && attachment.segments.length > 0
+    && importableSegmentsForAttachment(attachment).length === attachment.segments.length
+}
+
 /** 根据导入范围生成默认知识文档标题。 */
 function defaultAttachmentImportTitle(attachment: AgentRunAttachmentDetailResponse, segments: AgentAttachmentSegmentResponse[]) {
   if (segments.length === 1) {
     return `附件片段：${attachment.fileName} / ${attachmentSegmentTypeLabel(segments[0].segmentType)}`
   }
   return `附件片段合集：${attachment.fileName} 等 ${segments.length} 段`
+}
+
+/** 根据完整附件生成默认知识文档标题。 */
+function defaultWholeAttachmentImportTitle(attachment: AgentRunAttachmentDetailResponse) {
+  return `附件：${attachment.fileName}`
 }
 
 /** 返回附件片段追加新版本时默认选中的知识文档 ID。 */
@@ -1843,12 +1878,31 @@ function openAttachmentSegmentImportDialog(
   if (!canCreateDocument() || importableSegments.length === 0) return
   attachmentSegmentImportDialog.value = {
     runId,
+    attachmentId: null,
     attachmentFileName: attachment.fileName,
     mode: 'DOCUMENT',
     targetDocumentId: null,
     title: defaultAttachmentImportTitle(attachment, importableSegments),
     category: 'Agent附件',
     segments: importableSegments,
+    submitting: false,
+    error: ''
+  }
+}
+
+/** 打开附件整体导入确认表单，默认导入该附件下所有文本片段。 */
+function openWholeAttachmentImportDialog(runId: number, attachment: AgentRunAttachmentDetailResponse) {
+  const segments = importableSegmentsForAttachment(attachment)
+  if (!canImportWholeAttachment(attachment) || segments.length === 0) return
+  attachmentSegmentImportDialog.value = {
+    runId,
+    attachmentId: attachment.id,
+    attachmentFileName: attachment.fileName,
+    mode: 'DOCUMENT',
+    targetDocumentId: null,
+    title: defaultWholeAttachmentImportTitle(attachment),
+    category: 'Agent附件',
+    segments,
     submitting: false,
     error: ''
   }
@@ -1910,9 +1964,11 @@ async function submitAttachmentSegmentImportDialog() {
     error: ''
   }
   try {
-    const response = segmentIds.length === 1
-      ? await importAgentAttachmentSegmentToKnowledge(dialog.runId, segmentIds[0], buildAttachmentSegmentImportRequest(segmentIds))
-      : await importAgentAttachmentSegmentsToKnowledge(dialog.runId, buildAttachmentSegmentImportRequest(segmentIds))
+    const response = dialog.attachmentId != null
+      ? await importAgentAttachmentToKnowledge(dialog.runId, dialog.attachmentId, buildAttachmentSegmentImportRequest(segmentIds))
+      : segmentIds.length === 1
+        ? await importAgentAttachmentSegmentToKnowledge(dialog.runId, segmentIds[0], buildAttachmentSegmentImportRequest(segmentIds))
+        : await importAgentAttachmentSegmentsToKnowledge(dialog.runId, buildAttachmentSegmentImportRequest(segmentIds))
     importedAttachmentSegmentDocumentIds.value = {
       ...importedAttachmentSegmentDocumentIds.value,
       ...Object.fromEntries(segmentIds.map((segmentId) => [segmentId, response.documentId]))
@@ -1922,6 +1978,17 @@ async function submitAttachmentSegmentImportDialog() {
       ...Object.fromEntries(segmentIds.map((segmentId) => [segmentId, false]))
     }
     documents.value = await listDocuments()
+    if (attachmentDetailPanel.value) {
+      const details = await listAgentRunAttachmentDetails(dialog.runId)
+      attachmentDetailCache.value = {
+        ...attachmentDetailCache.value,
+        [dialog.runId]: details
+      }
+      attachmentDetailPanel.value = {
+        ...attachmentDetailPanel.value,
+        attachments: details
+      }
+    }
     attachmentSegmentImportDialog.value = null
   } catch (importError) {
     const message = importError instanceof Error ? importError.message : '附件片段导入知识库失败'
@@ -2948,13 +3015,23 @@ onUnmounted(() => {
                   <strong>{{ selectedAttachmentDetail.fileName }}</strong>
                   <span>{{ attachmentDetailSourceLabel(selectedAttachmentDetail) }}</span>
                 </div>
-                <button
-                  class="text-button"
-                  type="button"
-                  @click="openRunAttachment(attachmentDetailPanel.runId, selectedAttachmentDetail)"
-                >
-                  打开附件
-                </button>
+                <div class="attachment-detail-heading-actions">
+                  <button
+                    v-if="canImportWholeAttachment(selectedAttachmentDetail)"
+                    class="text-button"
+                    type="button"
+                    @click="openWholeAttachmentImportDialog(attachmentDetailPanel.runId, selectedAttachmentDetail)"
+                  >
+                    导入整个附件
+                  </button>
+                  <button
+                    class="text-button"
+                    type="button"
+                    @click="openRunAttachment(attachmentDetailPanel.runId, selectedAttachmentDetail)"
+                  >
+                    打开附件
+                  </button>
+                </div>
               </div>
               <div class="attachment-detail-meta-grid">
                 <div>
@@ -3016,8 +3093,8 @@ onUnmounted(() => {
                         :disabled="isAttachmentSegmentImportLocked(segment)"
                         @click="openAttachmentSegmentImportDialog(attachmentDetailPanel.runId, selectedAttachmentDetail, [segment])"
                       >
-                        <template v-if="importedAttachmentSegmentDocumentIds[segment.id]">
-                          已导入 #{{ importedAttachmentSegmentDocumentIds[segment.id] }}
+                        <template v-if="importedAttachmentSegmentDocumentId(segment)">
+                          {{ importedAttachmentSegmentLabel(segment) }}
                         </template>
                         <template v-else-if="importingAttachmentSegmentIds[segment.id]">
                           导入中

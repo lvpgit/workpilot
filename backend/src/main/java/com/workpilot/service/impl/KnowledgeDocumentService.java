@@ -152,10 +152,10 @@ public class KnowledgeDocumentService {
      * @param fileName    作为对象存储文件名使用的文本文件名
      * @param contentText 待导入的纯文本内容
      * @param metadata    来源元数据，写入结构化解析块供后续追溯
-     * @return 新建知识文档 ID
+     * @return 新建知识文档和版本 ID
      */
     @Transactional
-    public Long importText(String title, String category, String fileName, String contentText, Map<String, String> metadata) {
+    public ImportedKnowledgeText importText(String title, String category, String fileName, String contentText, Map<String, String> metadata) {
         if (title == null || title.isBlank()) {
             throw new ResponseStatusException(BAD_REQUEST, "文档标题必填");
         }
@@ -192,7 +192,7 @@ public class KnowledgeDocumentService {
                 String.valueOf(document.getId()),
                 "导入知识文档：%s，版本：v%d".formatted(document.getTitle(), version.getVersionNo())
         );
-        return document.getId();
+        return new ImportedKnowledgeText(document.getId(), version.getId());
     }
 
     /**
@@ -996,6 +996,18 @@ public class KnowledgeDocumentService {
             Long fileSize,
             String contentText,
             String parsedBlocksJson
+    ) {
+    }
+
+    /**
+     * 外部文本导入知识库后的文档和版本标识。
+     *
+     * @param documentId 知识文档 ID
+     * @param versionId  知识文档版本 ID
+     */
+    public record ImportedKnowledgeText(
+            Long documentId,
+            Long versionId
     ) {
     }
 }

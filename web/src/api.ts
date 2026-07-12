@@ -39,6 +39,11 @@ export interface AgentAttachmentSegmentResponse {
   confidence: number | null
   metadataJson: string | null
   createdAt: string
+  imported: boolean
+  importedDocumentId: number | null
+  importedDocumentVersionId: number | null
+  importMode: string | null
+  importedAt: string | null
 }
 
 export interface AgentRunAttachmentDetailResponse {
@@ -365,6 +370,18 @@ export function getAgentRunStatus(runId: number): Promise<AgentRunStatusResponse
 /** 查询指定 Agent run 的持久化附件详情，包含资源元数据和处理文本片段。 */
 export function listAgentRunAttachmentDetails(runId: number): Promise<AgentRunAttachmentDetailResponse[]> {
   return request(`/agent/runs/${runId}/attachments`)
+}
+
+/** 将指定 Agent run 的某个附件整体导入知识库。 */
+export function importAgentAttachmentToKnowledge(
+  runId: number,
+  attachmentId: number,
+  body: ImportAttachmentSegmentRequest
+): Promise<ImportAttachmentSegmentResponse> {
+  return request(`/agent/runs/${runId}/attachments/${attachmentId}/import-to-knowledge`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  })
 }
 
 /** 将指定 Agent run 的附件文本片段手动导入知识库。 */

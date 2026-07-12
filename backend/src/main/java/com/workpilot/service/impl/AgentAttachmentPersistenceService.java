@@ -6,6 +6,7 @@ import com.workpilot.mapper.AgentRunAttachmentMapper;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatAttachment;
 import com.workpilot.pojo.dto.AgentDerivedAttachment;
+import com.workpilot.pojo.entity.AgentAttachmentKnowledgeImport;
 import com.workpilot.pojo.entity.AgentAttachmentSegment;
 import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.pojo.entity.AgentRunAttachment;
@@ -82,13 +83,25 @@ public class AgentAttachmentPersistenceService {
             throw new ResponseStatusException(NOT_FOUND, "Agent 运行任务不存在");
         }
         List<AgentRunAttachment> attachments = attachmentMapper.listAttachmentsByRun(runId, ownerUsername);
+        Map<Long, AgentAttachmentKnowledgeImport> latestImportBySegment = latestImportBySegment(runId, ownerUsername);
         Map<Long, List<AgentAttachmentSegmentResponse>> segmentsByAttachment = attachmentMapper.listSegmentsByRun(runId, ownerUsername)
                 .stream()
-                .map(this::toSegmentResponse)
+                .map(segment -> toSegmentResponse(segment, latestImportBySegment.get(segment.getId())))
                 .collect(Collectors.groupingBy(AgentAttachmentSegmentResponse::attachmentId));
         return attachments.stream()
                 .map(attachment -> toAttachmentResponse(attachment, segmentsByAttachment.getOrDefault(attachment.getId(), List.of())))
                 .toList();
+    }
+
+    /** 查询指定 run 下每个附件文本片段最新的知识库导入记录。 */
+    private Map<Long, AgentAttachmentKnowledgeImport> latestImportBySegment(Long runId, String ownerUsername) {
+        return attachmentMapper.listKnowledgeImportsByRun(runId, ownerUsername)
+                .stream()
+                .collect(Collectors.toMap(
+                        AgentAttachmentKnowledgeImport::getSegmentId,
+                        knowledgeImport -> knowledgeImport,
+                        (previous, current) -> current
+                ));
     }
 
     /** 构建原始附件资源记录。 */
@@ -229,7 +242,10 @@ public class AgentAttachmentPersistenceService {
     }
 
     /** 将附件文本片段实体转换为前端响应。 */
-    private AgentAttachmentSegmentResponse toSegmentResponse(AgentAttachmentSegment segment) {
+    private AgentAttachmentSegmentResponse toSegmentResponse(
+            AgentAttachmentSegment segment,
+            AgentAttachmentKnowledgeImport knowledgeImport
+    ) {
         return new AgentAttachmentSegmentResponse(
                 segment.getId(),
                 segment.getAttachmentId(),
@@ -245,7 +261,12 @@ public class AgentAttachmentPersistenceService {
                 segment.getTimestampEndSeconds(),
                 segment.getConfidence(),
                 segment.getMetadataJson(),
-                segment.getCreatedAt()
+                segment.getCreatedAt(),
+                knowledgeImport != null,
+                knowledgeImport == null ? null : knowledgeImport.getKnowledgeDocumentId(),
+                knowledgeImport == null ? null : knowledgeImport.getKnowledgeDocumentVersionId(),
+                knowledgeImport == null ? null : knowledgeImport.getImportMode(),
+                knowledgeImport == null ? null : knowledgeImport.getCreatedAt()
         );
     }
 

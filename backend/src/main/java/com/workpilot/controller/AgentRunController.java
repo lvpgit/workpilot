@@ -133,6 +133,20 @@ public class AgentRunController {
         return ApiResponse.ok(attachmentPersistenceService.listRunAttachmentDetails(runId, session.username()));
     }
 
+    /** 将当前用户拥有的指定附件下全部文本片段导入知识库。 */
+    @PostMapping("/{runId}/attachments/{attachmentId}/import-to-knowledge")
+    @RequireRole({"ADMIN"})
+    @Operation(summary = "将 Agent 附件整体导入知识库")
+    public ApiResponse<ImportAttachmentSegmentResponse> importAttachmentToKnowledge(
+            @PathVariable Long runId,
+            @PathVariable Long attachmentId,
+            @RequestBody(required = false) ImportAttachmentSegmentRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthSession session = currentSession(httpRequest);
+        return ApiResponse.ok(attachmentKnowledgeImportService.importAttachment(runId, attachmentId, request, session.username()));
+    }
+
     /** 将当前用户拥有的指定附件文本片段手动导入知识库。 */
     @PostMapping("/{runId}/attachments/segments/{segmentId}/import-to-knowledge")
     @RequireRole({"ADMIN"})

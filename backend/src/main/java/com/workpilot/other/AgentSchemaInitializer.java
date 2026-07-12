@@ -35,6 +35,7 @@ public class AgentSchemaInitializer implements ApplicationRunner {
     private void ensureAgentRunAttachmentTables() {
         agentRunAttachmentMapper.ensureAttachmentTable();
         agentRunAttachmentMapper.ensureSegmentTable();
+        agentRunAttachmentMapper.ensureKnowledgeImportTable();
     }
 
     /** 为旧 agent_conversations 表补齐 Agent 运行锁相关字段。 */

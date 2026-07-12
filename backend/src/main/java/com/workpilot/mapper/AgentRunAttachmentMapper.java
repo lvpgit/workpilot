@@ -1,6 +1,7 @@
 package com.workpilot.mapper;
 
 import com.workpilot.pojo.entity.AgentAttachmentSegment;
+import com.workpilot.pojo.entity.AgentAttachmentKnowledgeImport;
 import com.workpilot.pojo.entity.AgentRunAttachment;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -72,6 +73,30 @@ public interface AgentRunAttachmentMapper {
             """)
     void ensureSegmentTable();
 
+    /** 创建 Agent 附件入库关系表，用于记录附件片段导入到知识文档和版本的结果。 */
+    @Update("""
+            CREATE TABLE IF NOT EXISTS agent_attachment_knowledge_imports (
+              id BIGINT PRIMARY KEY AUTO_INCREMENT,
+              run_id BIGINT NOT NULL,
+              conversation_id VARCHAR(64) NOT NULL,
+              owner_username VARCHAR(64) NOT NULL,
+              attachment_id BIGINT NOT NULL,
+              segment_id BIGINT NOT NULL,
+              knowledge_document_id BIGINT NOT NULL,
+              knowledge_document_version_id BIGINT,
+              import_mode VARCHAR(32) NOT NULL,
+              import_scope VARCHAR(32) NOT NULL,
+              created_by VARCHAR(64) NOT NULL,
+              created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              INDEX idx_agent_attachment_imports_run_id (run_id),
+              INDEX idx_agent_attachment_imports_attachment_id (attachment_id),
+              INDEX idx_agent_attachment_imports_segment_id (segment_id),
+              INDEX idx_agent_attachment_imports_document_id (knowledge_document_id),
+              INDEX idx_agent_attachment_imports_owner (owner_username)
+            )
+            """)
+    void ensureKnowledgeImportTable();
+
     /** 插入单个 Agent run 附件资源，并回填自增 ID。 */
     @Insert("""
             INSERT INTO agent_run_attachments(
@@ -108,6 +133,22 @@ public interface AgentRunAttachmentMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insertSegment(AgentAttachmentSegment segment);
 
+    /** 插入单条 Agent 附件入库关系记录，并回填自增 ID。 */
+    @Insert("""
+            INSERT INTO agent_attachment_knowledge_imports(
+                run_id, conversation_id, owner_username, attachment_id, segment_id,
+                knowledge_document_id, knowledge_document_version_id,
+                import_mode, import_scope, created_by
+            )
+            VALUES(
+                #{runId}, #{conversationId}, #{ownerUsername}, #{attachmentId}, #{segmentId},
+                #{knowledgeDocumentId}, #{knowledgeDocumentVersionId},
+                #{importMode}, #{importScope}, #{createdBy}
+            )
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    void insertKnowledgeImport(AgentAttachmentKnowledgeImport knowledgeImport);
+
     /** 查询当前用户拥有的指定 run 下全部附件资源。 */
     @Select("""
             SELECT id, run_id, conversation_id, owner_username, parent_attachment_id,
@@ -138,6 +179,40 @@ public interface AgentRunAttachmentMapper {
     List<AgentAttachmentSegment> listSegmentsByRun(
             @Param("runId") Long runId,
             @Param("ownerUsername") String ownerUsername
+    );
+
+    /** 查询当前用户拥有的指定 run 下全部附件入库关系记录。 */
+    @Select("""
+            SELECT id, run_id, conversation_id, owner_username, attachment_id, segment_id,
+                   knowledge_document_id, knowledge_document_version_id,
+                   import_mode, import_scope, created_by, created_at
+            FROM agent_attachment_knowledge_imports
+            WHERE run_id = #{runId}
+              AND owner_username = #{ownerUsername}
+            ORDER BY created_at, id
+            """)
+    List<AgentAttachmentKnowledgeImport> listKnowledgeImportsByRun(
+            @Param("runId") Long runId,
+            @Param("ownerUsername") String ownerUsername
+    );
+
+    /** 统计当前用户指定 run 下已有导入关系的附件文本片段数量。 */
+    @Select("""
+            <script>
+            SELECT COUNT(DISTINCT segment_id)
+            FROM agent_attachment_knowledge_imports
+            WHERE run_id = #{runId}
+              AND owner_username = #{ownerUsername}
+              AND segment_id IN
+              <foreach collection="segmentIds" item="segmentId" open="(" separator="," close=")">
+                #{segmentId}
+              </foreach>
+            </script>
+            """)
+    int countImportedSegments(
+            @Param("runId") Long runId,
+            @Param("ownerUsername") String ownerUsername,
+            @Param("segmentIds") List<Long> segmentIds
     );
 
     /** 查询当前用户拥有的指定附件下全部文本片段。 */

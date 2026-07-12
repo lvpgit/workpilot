@@ -1,20 +1,22 @@
 # 附件内容持久化与多模态知识库方案
 
-更新时间：2026-07-10
+更新时间：2026-07-12
 
 ## 0. 当前实现进度
 
-2026-07-10 已完成阶段 A/B/C 第一版，并补齐“追加为已有知识文档新版本”：
+2026-07-12 已完成阶段 A/B/C 第一版，并补齐“追加为已有知识文档新版本”“附件整体导入”和“导入关系记录”：
 
 1. 新增 `agent_run_attachments` 和 `agent_attachment_segments` 表结构。
 2. 新增附件资源实体、文本片段实体、Mapper 和持久化服务。
 3. `AgentRunService.submitRun(...)` 会在 run 创建后写入附件资源和当前已生成的处理文本。
 4. 新增 `GET /api/agent/runs/{runId}/attachments`，用于查询当前用户拥有的 run 附件详情。
 5. 前端历史附件详情弹层可展示原始附件、派生资源、图片预览和持久化文本片段。
-6. 新增附件文本片段导入知识库接口，管理员可导入单个片段，也可选择多个片段合并导入为新的知识文档，或追加为已有知识文档的新版本。
-7. 当前落库不改变 Agent 主链路；附件详情持久化失败只记录警告，不阻断本次 Agent 运行。
+6. 新增附件导入知识库接口，管理员可导入整个附件、单个片段或多个片段，并可选择创建新的知识文档或追加为已有知识文档的新版本。
+7. 新增 `agent_attachment_knowledge_imports` 关系表，导入成功后按 segment 记录导入到的知识文档和版本；附件详情接口会返回真实导入状态。
+8. 后端导入接口会在导入前检查关系表；只要本次范围内存在已导入 segment，就返回 `400 BAD_REQUEST`，避免绕过前端重复导入。
+9. 当前落库不改变 Agent 主链路；附件详情持久化失败只记录警告，不阻断本次 Agent 运行。
 
-当前阶段仍未实现：附件整体导入、导入关系记录、Vision summary、多模态向量检索。
+当前阶段仍未实现：Vision summary、多模态向量检索。
 
 ## 1. 背景
 
@@ -200,21 +202,27 @@ CREATE TABLE agent_attachment_segments (
 ```sql
 CREATE TABLE agent_attachment_knowledge_imports (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    run_id BIGINT NOT NULL,
+    conversation_id VARCHAR(64) NOT NULL,
+    owner_username VARCHAR(64) NOT NULL,
     attachment_id BIGINT NOT NULL,
-    segment_id BIGINT NULL,
-    document_id BIGINT NOT NULL,
-    document_version_id BIGINT NOT NULL,
-    imported_by VARCHAR(64) NOT NULL,
-    import_mode VARCHAR(32) NOT NULL DEFAULT 'MANUAL',
+    segment_id BIGINT NOT NULL,
+    knowledge_document_id BIGINT NOT NULL,
+    knowledge_document_version_id BIGINT,
+    import_mode VARCHAR(32) NOT NULL,
+    import_scope VARCHAR(32) NOT NULL,
+    created_by VARCHAR(64) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    INDEX idx_attachment_import_attachment (attachment_id),
-    INDEX idx_attachment_import_segment (segment_id),
-    INDEX idx_attachment_import_document (document_id, document_version_id)
+    INDEX idx_agent_attachment_imports_run_id (run_id),
+    INDEX idx_agent_attachment_imports_attachment_id (attachment_id),
+    INDEX idx_agent_attachment_imports_segment_id (segment_id),
+    INDEX idx_agent_attachment_imports_document_id (knowledge_document_id),
+    INDEX idx_agent_attachment_imports_owner (owner_username)
 );
 ```
 
-第一版也可以先不建这张表，只在转入知识库时立即生成知识文档。但如果要避免重复导入和做审计，这张表很有价值。
+当前实现会在导入成功后按 segment 写入关系记录。整体附件导入和多片段导入会产生多条记录，便于附件详情页逐个片段展示“已导入到哪个文档/版本”。
 
 ## 5. 后端流程设计
 
@@ -329,8 +337,8 @@ POST /api/agent/runs/{runId}/attachments/segments/{segmentId}/import-to-knowledg
 
 ```text
 打开附件详情
--> 选择单个或多个文本片段
--> 点击“导入此片段”或“导入选中”
+-> 选择整个附件、单个文本片段或多个文本片段
+-> 点击“导入整个附件”“导入此片段”或“导入选中”
 -> 选择“创建新文档”并编辑标题/分类，或选择“追加为新版本”并指定已有知识文档
 -> 提交
 -> 后端创建知识文档或创建已有文档新版本并索引
@@ -338,7 +346,7 @@ POST /api/agent/runs/{runId}/attachments/segments/{segmentId}/import-to-knowledg
 
 这样比自动入库更稳，因为聊天附件可能包含临时截图、隐私信息、低质量 OCR 噪声或用户随手上传的非知识材料。
 
-后续可继续增强：支持附件整体导入，或记录导入关系避免重复导入。
+后续可继续增强：记录导入关系，避免重复导入。
 
 ## 7. 与现有 RAG 链路的关系
 
@@ -408,22 +416,24 @@ agent_attachment_segments.content
 
 当前第一版已完成：
 
-1. 后端新增单片段和多片段 import-to-knowledge 接口。
-2. 前端在附件详情弹层提供“导入此片段”和“导入选中”按钮。
+1. 后端新增整体附件、单片段和多片段 import-to-knowledge 接口。
+2. 前端在附件详情弹层提供“导入整个附件”“导入此片段”和“导入选中”按钮。
 3. 前端导入前会弹出确认表单，支持创建新文档时编辑标题/分类，也支持选择已有文档追加为新版本。
 4. 复用现有 KnowledgeDocumentService 创建知识文档、创建新版本和索引。
+5. 导入成功后写入 `agent_attachment_knowledge_imports`，附件详情接口返回每个 segment 的真实导入状态。
+6. 导入前会检查本次范围内是否已有导入关系；如果有，直接拒绝整个导入请求。
 
 后续任务：
 
-1. 支持附件整体导入。
-2. 记录导入关系，避免重复导入。
-3. 规划 Vision summary 和多模态索引，让图片、视频关键帧等非文本内容也可沉淀为知识。
+1. 规划 Vision summary 和多模态索引，让图片、视频关键帧等非文本内容也可沉淀为知识。
+2. 后续如果需要更严格治理，再补导入历史列表和更细粒度的审计展示。
 
 验收：
 
-1. 选择某个聊天附件文本片段后可以创建知识库文档。
-2. 选择已有知识文档后可以导入为新版本，并在版本治理链路中看到该版本。
-3. 后续 Agent 问答能通过 RAG 召回该附件沉淀的内容。
+1. 选择某个聊天附件后可以将其全部文本片段导入知识库。
+2. 选择某个聊天附件文本片段后可以创建知识库文档。
+3. 选择已有知识文档后可以导入为新版本，并在版本治理链路中看到该版本。
+4. 后续 Agent 问答能通过 RAG 召回该附件沉淀的内容。
 
 ### 阶段 D：多模态知识库增强
 

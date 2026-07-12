@@ -2,6 +2,7 @@ package com.workpilot.service.impl;
 
 import com.workpilot.mapper.AgentRunAttachmentMapper;
 import com.workpilot.pojo.dto.ImportAttachmentSegmentRequest;
+import com.workpilot.pojo.entity.AgentAttachmentKnowledgeImport;
 import com.workpilot.pojo.entity.AgentAttachmentSegment;
 import com.workpilot.pojo.entity.AgentRunAttachment;
 import com.workpilot.pojo.vo.ImportAttachmentSegmentResponse;
@@ -49,7 +50,33 @@ public class AgentAttachmentKnowledgeImportService {
             ImportAttachmentSegmentRequest request,
             String currentUsername
     ) {
-        return importSegments(runId, List.of(segmentId), request, currentUsername);
+        return importSegmentsInternal(runId, List.of(segmentId), request, currentUsername, "SEGMENT");
+    }
+
+    /**
+     * 将当前用户拥有的指定附件下全部可用文本片段导入知识库。
+     *
+     * @param runId           Agent run ID
+     * @param attachmentId    附件资源 ID
+     * @param request         导入请求，可指定创建新文档或追加为已有文档新版本
+     * @param currentUsername 当前登录用户
+     * @return 导入结果
+     */
+    public ImportAttachmentSegmentResponse importAttachment(
+            Long runId,
+            Long attachmentId,
+            ImportAttachmentSegmentRequest request,
+            String currentUsername
+    ) {
+        String ownerUsername = requireUsername(currentUsername);
+        requireAttachment(runId, attachmentId, ownerUsername);
+        List<Long> segmentIds = attachmentMapper.listSegmentsByAttachment(attachmentId, ownerUsername)
+                .stream()
+                .filter(segment -> runId.equals(segment.getRunId()))
+                .filter(segment -> segment.getContent() != null && !segment.getContent().isBlank())
+                .map(AgentAttachmentSegment::getId)
+                .toList();
+        return importSegmentsInternal(runId, segmentIds, request, ownerUsername, "ATTACHMENT");
     }
 
     /**
@@ -67,8 +94,29 @@ public class AgentAttachmentKnowledgeImportService {
             ImportAttachmentSegmentRequest request,
             String currentUsername
     ) {
+        return importSegmentsInternal(runId, segmentIds, request, currentUsername, "SEGMENTS");
+    }
+
+    /**
+     * 执行附件文本片段导入，并在导入成功后写入片段到知识文档版本的关系记录。
+     *
+     * @param runId           Agent run ID
+     * @param segmentIds      附件文本片段 ID 列表
+     * @param request         导入请求
+     * @param currentUsername 当前登录用户
+     * @param importScope     导入范围：ATTACHMENT、SEGMENT 或 SEGMENTS
+     * @return 导入结果
+     */
+    private ImportAttachmentSegmentResponse importSegmentsInternal(
+            Long runId,
+            List<Long> segmentIds,
+            ImportAttachmentSegmentRequest request,
+            String currentUsername,
+            String importScope
+    ) {
         String ownerUsername = requireUsername(currentUsername);
         List<SegmentImportItem> items = loadImportItems(runId, segmentIds, ownerUsername);
+        rejectAlreadyImportedSegments(runId, items, ownerUsername);
         String title = normalizeTitle(request == null ? null : request.title(), items);
         String category = normalizeCategory(request == null ? null : request.category());
         String fileName = buildImportFileName(items);
@@ -77,10 +125,48 @@ public class AgentAttachmentKnowledgeImportService {
         Long targetDocumentId = request == null ? null : request.targetDocumentId();
         if (targetDocumentId != null) {
             Long versionId = knowledgeDocumentService.importTextVersion(targetDocumentId, fileName, content, metadata);
+            recordKnowledgeImports(items, targetDocumentId, versionId, "VERSION", importScope, ownerUsername);
             return new ImportAttachmentSegmentResponse(targetDocumentId, versionId, title, category, "VERSION");
         }
-        Long documentId = knowledgeDocumentService.importText(title, category, fileName, content, metadata);
-        return new ImportAttachmentSegmentResponse(documentId, null, title, category, "DOCUMENT");
+        KnowledgeDocumentService.ImportedKnowledgeText imported = knowledgeDocumentService.importText(title, category, fileName, content, metadata);
+        recordKnowledgeImports(items, imported.documentId(), imported.versionId(), "DOCUMENT", importScope, ownerUsername);
+        return new ImportAttachmentSegmentResponse(imported.documentId(), imported.versionId(), title, category, "DOCUMENT");
+    }
+
+    /** 在导入前拦截已导入过的附件文本片段，避免重复沉淀同一份附件内容。 */
+    private void rejectAlreadyImportedSegments(Long runId, List<SegmentImportItem> items, String ownerUsername) {
+        List<Long> segmentIds = items.stream()
+                .map(item -> item.segment().getId())
+                .distinct()
+                .toList();
+        if (attachmentMapper.countImportedSegments(runId, ownerUsername, segmentIds) > 0) {
+            throw new ResponseStatusException(BAD_REQUEST, "存在已导入的附件文本片段，请刷新附件详情后选择未导入片段");
+        }
+    }
+
+    /** 将每个附件文本片段与导入后的知识文档版本建立关系记录。 */
+    private void recordKnowledgeImports(
+            List<SegmentImportItem> items,
+            Long documentId,
+            Long versionId,
+            String importMode,
+            String importScope,
+            String ownerUsername
+    ) {
+        for (SegmentImportItem item : items) {
+            attachmentMapper.insertKnowledgeImport(AgentAttachmentKnowledgeImport.builder()
+                    .runId(item.segment().getRunId())
+                    .conversationId(item.segment().getConversationId())
+                    .ownerUsername(ownerUsername)
+                    .attachmentId(item.segment().getAttachmentId())
+                    .segmentId(item.segment().getId())
+                    .knowledgeDocumentId(documentId)
+                    .knowledgeDocumentVersionId(versionId)
+                    .importMode(importMode)
+                    .importScope(importScope)
+                    .createdBy(ownerUsername)
+                    .build());
+        }
     }
 
     /** 加载并校验导入片段及其附件资源，保持用户传入顺序。 */
