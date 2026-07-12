@@ -297,6 +297,9 @@ public class AgentAttachmentKnowledgeImportService {
         if ("parsed_text".equals(segmentType)) {
             return "文档解析文本";
         }
+        if ("vision_summary".equals(segmentType)) {
+            return "视觉摘要";
+        }
         return segmentType == null || segmentType.isBlank() ? "处理文本" : segmentType;
     }
 

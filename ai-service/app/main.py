@@ -6,6 +6,7 @@ from fastapi.responses import StreamingResponse
 
 from app.logging_config import configure_logging
 from app.observability import build_health_status
+from app.agent.vision_summary import summarize_image
 from app.rag.embedding_client import embed_knowledge_text
 from app.schemas import (
     AgentChatRequest,
@@ -13,6 +14,8 @@ from app.schemas import (
     AgentResumeRequest,
     KnowledgeEmbeddingRequest,
     KnowledgeEmbeddingResponse,
+    VisionSummaryRequest,
+    VisionSummaryResponse,
 )
 
 configure_logging()
@@ -54,6 +57,12 @@ def create_knowledge_embedding(request: KnowledgeEmbeddingRequest) -> KnowledgeE
     """为知识库索引生成 dense 和 sparse 两种向量。"""
     dense, sparse = embed_knowledge_text(request.text)
     return KnowledgeEmbeddingResponse(dense=dense, sparse=sparse)
+
+
+@app.post("/attachments/vision-summary", response_model=VisionSummaryResponse)
+def create_vision_summary(request: VisionSummaryRequest) -> VisionSummaryResponse:
+    """为图片、PDF 页面图或视频关键帧生成可持久化的视觉摘要。"""
+    return VisionSummaryResponse(summary=summarize_image(request))
 
 
 def format_sse_event(event: dict) -> str:

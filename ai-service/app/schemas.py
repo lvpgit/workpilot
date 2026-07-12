@@ -47,6 +47,24 @@ class KnowledgeEmbeddingResponse(BaseModel):
     sparse: SparseEmbeddingVector
 
 
+class VisionSummaryRequest(BaseModel):
+    """图片类附件摘要请求，dataUrl 使用 data:image/...;base64,... 形式传输。"""
+
+    file_name: str = ""
+    content_type: str = "image/png"
+    data_url: str = Field(min_length=1)
+    source: str = ""
+    index: int = 0
+    timestamp_seconds: float | None = None
+    max_chars: int | None = None
+
+
+class VisionSummaryResponse(BaseModel):
+    """图片类附件摘要响应；summary 为空表示未得到可用视觉摘要。"""
+
+    summary: str
+
+
 
 class AgentDerivedAttachment(BaseModel):
     """附件派生资源，例如视频关键帧图片。"""
@@ -58,6 +76,7 @@ class AgentDerivedAttachment(BaseModel):
     source: str = ""
     index: int = 0
     timestampSeconds: float = 0.0
+    visionSummary: str = ""
 
 
 class AgentChatAttachment(BaseModel):
@@ -74,6 +93,7 @@ class AgentChatAttachment(BaseModel):
     status: str = "unknown"
     errorMessage: str = ""
     derivedAttachments: list[AgentDerivedAttachment] = Field(default_factory=list)
+    visionSummary: str = ""
 
 class AgentChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)

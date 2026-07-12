@@ -34,6 +34,7 @@ FastAPI ai-service
 - 为 Agent 只读业务工具提供内部接口，例如工单查询 `search_tickets`
 - 为 Agent 敏感写工具提供内部接口，例如人工确认后的 `create_ticket` 和 `update_ticket_status`
 - 代理 ai-service 的 `human_interrupt` / `resume` 流式事件，并维护 `WAITING_FOR_HUMAN` run 状态
+- 持久化 Agent 聊天附件资源、派生资源和处理文本，并支持管理员手动将附件片段导入知识库
 - 保存 Agent 执行轨迹和用户反馈
 
 ## AI 服务职责
@@ -50,6 +51,8 @@ FastAPI ai-service
 当前文档上传、版本管理、切分和索引写入仍由 backend 负责；ai-service 负责问答阶段的 query embedding、
 Qdrant 检索、active version 过滤、rerank 和上下文拼装。
 知识库版本治理当前采用“主文档 + 多版本 + active version filter”模型：`knowledge_documents.id` 表示稳定文档身份，`knowledge_document_versions.version_no` 表示版本号，`knowledge_documents.active_version_id` 指向当前可检索版本。Qdrant 中旧版本 point 默认保留，但 ai-service 检索只允许 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED` 的片段进入 RAG。
+
+当前多模态附件可以作为本轮 `image_url`、OCR 文本、ASR transcript 或文档解析文本参与回答；已生成的文本处理结果可持久化并手动入库。Vision summary 持久化第一版已接入，image embedding 和多模态向量检索仍属于下一阶段增强。
 
 当前 `search_tickets` 工具已经接入：ai-service 生成工具调用参数后，通过 backend
 `GET /api/internal/agent-tools/tickets/search` 查询工单，并使用 `X-Internal-Agent-Token`

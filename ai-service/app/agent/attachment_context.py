@@ -62,6 +62,7 @@ def build_derived_attachment_contexts(attachment: Any) -> list[AttachmentContext
             content_type=content_type,
             modality=modality,
             object_key=str(getattr(derived, "objectKey", "") or ""),
+            visual_summary=str(getattr(derived, "visionSummary", "") or ""),
             status="derived",
         ))
     return contexts
@@ -85,6 +86,7 @@ def build_attachment_context(attachment: Any) -> AttachmentContext:
         file_size=max(int(getattr(attachment, "fileSize", 0) or 0), 0),
         char_count=max(int(getattr(attachment, "charCount", 0) or 0), len(content_text)),
         truncated=bool(getattr(attachment, "truncated", False)),
+        visual_summary=str(getattr(attachment, "visionSummary", "") or ""),
         status=str(getattr(attachment, "status", "unknown") or "unknown"),
         error_message=str(getattr(attachment, "errorMessage", "") or ""),
     )
@@ -158,9 +160,11 @@ def format_image_attachment_placeholders(contexts: list[AttachmentContext]) -> s
     lines = ["本轮用户上传了图片、视频关键帧或 PDF 页面图片附件；如果消息中包含对应 image_url，请基于图片内容回答，不要仅凭文件名推断图片内容："]
     for index, context in enumerate(contexts, start=1):
         input_status = "已附加 image_url" if context.image_url else "未获取到 image_url"
-        lines.append(
-            f"[图片 {index}] 文件名：{context.file_name}，类型：{context.content_type}，对象存储Key：{context.object_key}，状态：{input_status}"
-        )
+        summary = context.visual_summary.strip()
+        line = f"[图片 {index}] 文件名：{context.file_name}，类型：{context.content_type}，对象存储Key：{context.object_key}，状态：{input_status}"
+        if summary:
+            line += f"\n视觉摘要：{summary}"
+        lines.append(line)
     return "\n".join(lines)
 
 

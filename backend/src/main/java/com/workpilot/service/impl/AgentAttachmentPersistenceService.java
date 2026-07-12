@@ -68,6 +68,7 @@ public class AgentAttachmentPersistenceService {
             );
             attachmentMapper.insertAttachment(savedAttachment);
             persistTextSegment(savedAttachment, segmentTypeFor(attachment), attachment.fileName(), attachment.contentText(), 0, attachment.charCount(), attachment.truncated());
+            persistTextSegment(savedAttachment, "vision_summary", attachment.fileName(), attachment.visionSummary(), 1, attachment.visionSummary().length(), false);
             persistDerivedAttachments(savedAttachment, attachment.derivedAttachments());
             attachmentOrder++;
         }
@@ -160,6 +161,15 @@ public class AgentAttachmentPersistenceService {
                     )))
                     .build();
             attachmentMapper.insertAttachment(savedDerived);
+            persistTextSegment(
+                    savedDerived,
+                    "vision_summary",
+                    derived.fileName(),
+                    derived.visionSummary(),
+                    derived.index(),
+                    derived.visionSummary().length(),
+                    false
+            );
         }
     }
 

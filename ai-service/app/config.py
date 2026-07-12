@@ -71,6 +71,7 @@ class Config(BaseSettings):
     AGENT_SUMMARY_TRIGGER_MESSAGES: int = Field(default=40, ge=2) #触发对话总结的消息数量阈值，当消息列表长度超过该值时，进行对话总结
     AGENT_SUMMARY_KEEP_MESSAGES: int = Field(default=24, ge=1) #对话总结后，保留的消息数量
     AGENT_SUMMARY_MAX_CHARS: int = Field(default=4000, ge=1) #总结结果的最大字符数
+    VISION_SUMMARY_MAX_CHARS: int = Field(default=1200, ge=1) #图片/PDF页面/视频帧摘要的最大字符数
     log_level: str = "INFO"
 
     WEB_SEARCH_ENABLED: bool = Field(default=True)

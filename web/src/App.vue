@@ -1787,7 +1787,8 @@ function attachmentSegmentTypeLabel(type: string) {
   const labels: Record<string, string> = {
     parsed_text: '文档解析文本',
     ocr_text: 'OCR 识别文本',
-    asr_transcript: 'ASR 转写文本'
+    asr_transcript: 'ASR 转写文本',
+    vision_summary: '视觉摘要'
   }
   return labels[type] || type || '处理文本'
 }

@@ -10,8 +10,22 @@ public record AgentDerivedAttachment(
         String objectKey,
         String source,
         int index,
-        double timestampSeconds
+        double timestampSeconds,
+        String visionSummary
 ) {
+    /** 兼容旧调用点：未生成视觉摘要时使用空字符串。 */
+    public AgentDerivedAttachment(
+            String fileName,
+            String contentType,
+            String modality,
+            String objectKey,
+            String source,
+            int index,
+            double timestampSeconds
+    ) {
+        this(fileName, contentType, modality, objectKey, source, index, timestampSeconds, "");
+    }
+
     public AgentDerivedAttachment {
         fileName = fileName == null ? "" : fileName;
         contentType = contentType == null ? "UNKNOWN" : contentType;
@@ -20,5 +34,6 @@ public record AgentDerivedAttachment(
         source = source == null ? "" : source;
         index = Math.max(index, 0);
         timestampSeconds = Math.max(timestampSeconds, 0D);
+        visionSummary = visionSummary == null ? "" : visionSummary;
     }
 }

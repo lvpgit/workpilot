@@ -21,7 +21,8 @@ import java.net.http.HttpClient;
         EmbeddingModelProperties.class,
         OcrProperties.class,
         AsrProperties.class,
-        VideoProcessingProperties.class
+        VideoProcessingProperties.class,
+        VisionSummaryProperties.class
 })  // 启用属性配置，确保属性配置可用，并将属性注入到相应的类中
 public class ThirdPartyClientConfig {
 

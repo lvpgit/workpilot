@@ -6,6 +6,7 @@ import com.workpilot.service.AsrService;
 import com.workpilot.service.OcrService;
 import com.workpilot.service.PdfVisionAttachmentService;
 import com.workpilot.service.VideoProcessingService;
+import com.workpilot.service.VisionSummaryService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
 import org.slf4j.Logger;
@@ -42,6 +43,7 @@ public class AgentChatAttachmentService {
     private final AsrService asrService;
     private final VideoProcessingService videoProcessingService;
     private final PdfVisionAttachmentService pdfVisionAttachmentService;
+    private final VisionSummaryService visionSummaryService;
 
     public AgentChatAttachmentService(
             ObjectStorageService objectStorageService,
@@ -49,7 +51,8 @@ public class AgentChatAttachmentService {
             OcrService ocrService,
             AsrService asrService,
             VideoProcessingService videoProcessingService,
-            PdfVisionAttachmentService pdfVisionAttachmentService
+            PdfVisionAttachmentService pdfVisionAttachmentService,
+            VisionSummaryService visionSummaryService
     ) {
         this.objectStorageService = objectStorageService;
         this.documentParserService = documentParserService;
@@ -57,6 +60,7 @@ public class AgentChatAttachmentService {
         this.asrService = asrService;
         this.videoProcessingService = videoProcessingService;
         this.pdfVisionAttachmentService = pdfVisionAttachmentService;
+        this.visionSummaryService = visionSummaryService;
     }
 
     /**
@@ -86,6 +90,14 @@ public class AgentChatAttachmentService {
             if (isSupportedImageAttachment(fileName, contentType)) {
                 objectStorageService.upload(objectKey, content, contentType);
                 OcrService.OcrResult ocrResult = ocrService.extractText(fileName, contentType, content);
+                VisionSummaryService.VisionSummaryResult visionSummary = visionSummaryService.summarize(
+                        fileName,
+                        contentType,
+                        content,
+                        "image_upload",
+                        0,
+                        null
+                );
                 attachments.add(new AgentChatAttachment(
                         fileName,
                         contentType,
@@ -96,7 +108,9 @@ public class AgentChatAttachmentService {
                         ocrResult.text().length(),
                         false,
                         ocrResult.status(),
-                        ocrResult.errorMessage()
+                        ocrResult.errorMessage(),
+                        List.of(),
+                        visionSummary.text()
                 ));
                 continue;
             }
@@ -276,10 +290,26 @@ public class AgentChatAttachmentService {
                     objectKey,
                     resource.source(),
                     resource.index(),
-                    resource.timestampSeconds()
+                    resource.timestampSeconds(),
+                    summarizeDerivedResource(resource).text()
             ));
         }
         return List.copyOf(derivedAttachments);
+    }
+
+    /** 为派生图片资源生成视觉摘要；失败时返回空摘要，不影响附件上传和 Agent 主流程。 */
+    private VisionSummaryService.VisionSummaryResult summarizeDerivedResource(VideoProcessingService.DerivedResource resource) {
+        if (!"image".equalsIgnoreCase(resource.modality())) {
+            return VisionSummaryService.VisionSummaryResult.skipped();
+        }
+        return visionSummaryService.summarize(
+                resource.fileName(),
+                resource.contentType(),
+                resource.content(),
+                resource.source(),
+                resource.index(),
+                resource.timestampSeconds()
+        );
     }
 
     /** 根据文本类附件的 MIME 和扩展名归类模态，供 ai-service 构建统一附件上下文。 */

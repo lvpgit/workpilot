@@ -7,8 +7,10 @@ import com.workpilot.service.AsrService;
 import com.workpilot.service.OcrService;
 import com.workpilot.service.PdfVisionAttachmentService;
 import com.workpilot.service.VideoProcessingService;
+import com.workpilot.service.VisionSummaryService;
 import com.workpilot.service.parser.DocumentParserService;
 import com.workpilot.service.parser.ParsedDocument;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
@@ -20,7 +22,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -34,14 +38,22 @@ class AgentChatAttachmentServiceTest {
     private final AsrService asrService = mock(AsrService.class);
     private final VideoProcessingService videoProcessingService = mock(VideoProcessingService.class);
     private final PdfVisionAttachmentService pdfVisionAttachmentService = mock(PdfVisionAttachmentService.class);
+    private final VisionSummaryService visionSummaryService = mock(VisionSummaryService.class);
     private final AgentChatAttachmentService service = new AgentChatAttachmentService(
             objectStorageService,
             documentParserService,
             ocrService,
             asrService,
             videoProcessingService,
-            pdfVisionAttachmentService
+            pdfVisionAttachmentService,
+            visionSummaryService
     );
+
+    @BeforeEach
+    void setUpVisionSummaryDefault() {
+        when(visionSummaryService.summarize(any(), any(), any(), any(), anyInt(), nullable(Double.class)))
+                .thenReturn(VisionSummaryService.VisionSummaryResult.skipped());
+    }
 
     @Test
     void parseAndStoreRejectsEmptyAttachmentWithFileName() {
@@ -110,6 +122,26 @@ class AgentChatAttachmentServiceTest {
         assertThat(attachment.status()).isEqualTo("image_ocr_ready");
         assertThat(attachment.errorMessage()).isEmpty();
     }
+
+    @Test
+    void parseAndStoreKeepsVisionSummaryForImageAttachment() {
+        MockMultipartFile file = new MockMultipartFile(
+                "files",
+                "chart.png",
+                "image/png",
+                "fake-image".getBytes()
+        );
+        when(ocrService.extractText(eq("chart.png"), eq("image/png"), any()))
+                .thenReturn(OcrService.OcrResult.empty());
+        when(visionSummaryService.summarize(eq("chart.png"), eq("image/png"), any(), eq("image_upload"), eq(0), nullable(Double.class)))
+                .thenReturn(VisionSummaryService.VisionSummaryResult.ready("截图展示了系统错误提示"));
+
+        List<AgentChatAttachment> attachments = service.parseAndStore(List.of(file));
+
+        AgentChatAttachment attachment = attachments.get(0);
+        assertThat(attachment.visionSummary()).isEqualTo("截图展示了系统错误提示");
+    }
+
 
     @Test
     void parseAndStoreAllowsImageAttachmentWhenOcrReturnsEmpty() {
