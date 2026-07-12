@@ -17,7 +17,7 @@
 9. 当前落库不改变 Agent 主链路；附件详情持久化失败只记录警告，不阻断本次 Agent 运行。
 10. Vision summary 持久化第一版已接入：图片、PDF 页面派生图和视频关键帧会调用 ai-service 生成视觉摘要，并保存为 `vision_summary` segment。
 
-当前阶段仍未实现：image embedding、多模态向量检索。
+当前阶段已接入 image embedding 索引第一版：图片、PDF 页面派生图和视频关键帧会写入独立 Qdrant collection。仍未实现：文搜图查询、图搜图查询和多模态召回融合。
 
 ## 1. 背景
 
@@ -91,7 +91,7 @@
 
 现有 RAG 主链路是文本 chunk + dense/sparse embedding + Qdrant。当前第一版已经能把文档解析文本、OCR 文本、ASR transcript 等文本片段手动导入知识库，并复用现有文本 RAG 链路。
 
-当前已接入 Vision summary 持久化第一版，把图片、PDF 页面图、视频关键帧变成可审计的文本摘要；真正的图文多模态 embedding、图片向量检索、视频时间轴检索再后置。
+当前已接入 Vision summary 持久化第一版，把图片、PDF 页面图、视频关键帧变成可审计的文本摘要；image embedding 索引第一版已接入，把图片类资源写入独立向量库。图片向量检索、视频时间轴检索和多路召回融合再后置。
 
 ## 4. 推荐数据模型
 
@@ -443,17 +443,17 @@ agent_attachment_segments.content
 
 后续建议分步做：
 
-1. Vision summary：图片、PDF 页面派生图、视频关键帧自动生成摘要，并作为 `vision_summary` segment 持久化。当前代码第一版已接入，下一步做真实联调验证。
+1. Vision summary：图片、PDF 页面派生图、视频关键帧自动生成摘要，并作为 `vision_summary` segment 持久化。当前代码第一版已接入并已通过真实联调验证。
 2. 文本 RAG 复用：允许管理员把 `vision_summary` segment 导入知识库，先复用现有 chunk、dense/sparse embedding 和 Qdrant 检索链路。
-3. Image embedding：对图片/关键帧做 image-text embedding，支持文搜图、图搜图和多模态召回。
+3. Image embedding：对图片/关键帧做 image-text embedding，当前索引第一版已接入；后续继续补文搜图、图搜图和多模态召回。
 4. 检索融合：文本片段、OCR、ASR、Vision summary、图片向量召回结果统一去重、融合和 rerank。
 5. 引用定位：给知识库引用增加附件定位，例如视频时间点、PDF 页码、图片帧。
 
-该阶段从 Vision summary 开始；当前 Vision summary 已接入代码，image embedding 和融合检索后置。
+该阶段从 Vision summary 开始；当前 Vision summary 和 image embedding 索引第一版已接入代码，融合检索后置。
 
 ## 9. 推荐优先级
 
-阶段 A/B/C 第一版已经完成，阶段 D.1 Vision summary 持久化代码已接入。接下来最推荐的是先做联调验证，不直接上 image embedding。
+阶段 A/B/C 第一版已经完成，阶段 D.1 Vision summary 持久化和 D.2 image embedding 索引第一版已接入。接下来最推荐的是先做 image embedding 真实联调验证，再做文搜图查询。
 
 原因：
 
@@ -472,7 +472,8 @@ WorkPilot 下一阶段不要直接做“自动多模态 RAG”，而应先做：
 -> 手动转入知识库
 -> 复用现有文本 RAG
 -> Vision summary 文本化沉淀
--> image embedding / 多模态向量检索
+-> image embedding 索引
+-> 文搜图 / 图搜图 / 多模态向量检索
 ```
 
 这条路径更贴近企业系统：先保证可追踪、可审计、可控入库，再逐步增强检索能力。

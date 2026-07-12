@@ -12,3 +12,4 @@ langchain_tavily
 FlagEmbedding
 peft
 sentence-transformers
+pillow

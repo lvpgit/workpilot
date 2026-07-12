@@ -57,4 +57,26 @@ public class AgentRunExecutorConfig {
         executor.initialize();
         return executor;
     }
+
+    /** 创建图片 embedding 索引执行器，避免图片向量化阻塞附件上传和 Agent run 创建。 */
+    @Bean
+    public TaskExecutor imageEmbeddingTaskExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+
+        // 线程名前缀用于在日志中区分多模态图片索引后台任务。
+        executor.setThreadNamePrefix("image-embedding-");
+
+        // 图片 embedding 通常较重，默认只保留 1 个常驻后台线程，避免和 Agent 主任务抢资源。
+        executor.setCorePoolSize(1);
+
+        // 高峰期最多扩展到 2 个索引线程；GPU 推理场景下不宜盲目开太大。
+        executor.setMaxPoolSize(2);
+
+        // 等待队列容量：允许视频关键帧、PDF 页面图等批量派生图片先排队异步索引。
+        executor.setQueueCapacity(100);
+
+        // 初始化线程池内部结构，确保 Spring 注入后可以直接执行任务。
+        executor.initialize();
+        return executor;
+    }
 }

@@ -34,7 +34,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 历史附件展示已接入：历史 run 会返回附件元数据，前端可在聊天历史中直接展示图片附件；不适合内嵌展示的附件点击卡片打开。PDF 会优先走浏览器新标签页预览，DOCX 会调用后端解析接口并在前端弹层展示文本预览，其他不适合浏览器预览的文件保留下载兜底。
 - 附件内容持久化阶段 A/B/C 已完成：run 创建后保存原始附件、派生附件和当前已生成的处理文本；前端历史附件详情弹层可展示持久化资源、文本片段和真实导入状态；管理员可在确认表单中将整个附件、单个文本片段或多个附件文本片段导入为新的知识文档，或追加为已有知识文档的新版本。导入成功后会写入 `agent_attachment_knowledge_imports`，刷新页面后仍能看到片段导入到的文档和版本；后端会拒绝已导入片段的重复导入请求。
 
-当前多模态附件、聊天前端体验和附件内容持久化阶段已收口：文本/文档、图片 Vision、图片 OCR、音频 ASR、视频 transcript + 全时长均匀关键帧、PDF 低文本页 OCR 和 PDF 页面派生图片 Vision 都已能参与本轮问答；历史附件也能在聊天记录中查看或打开。当前已持久化原始附件、派生附件以及现有文本处理结果，并支持由管理员手动导入知识库；Vision summary 持久化第一版已接入，会把原始图片、PDF 页面派生图和视频关键帧摘要保存为 `vision_summary` segment。尚未实现 image embedding 和真正的多模态向量检索。
+当前多模态附件、聊天前端体验和附件内容持久化阶段已收口：文本/文档、图片 Vision、图片 OCR、音频 ASR、视频 transcript + 全时长均匀关键帧、PDF 低文本页 OCR 和 PDF 页面派生图片 Vision 都已能参与本轮问答；历史附件也能在聊天记录中查看或打开。当前已持久化原始附件、派生附件以及现有文本处理结果，并支持由管理员手动导入知识库；Vision summary 持久化第一版已接入，会把原始图片、PDF 页面派生图和视频关键帧摘要保存为 `vision_summary` segment。Image embedding 索引第一版已接入，会把图片类附件写入独立 Qdrant collection，并提供文搜图调试接口；真正的多模态召回融合尚未接入 Agent RAG 主链路。
 
 ## 历史阶段摘要
 
@@ -52,6 +52,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 2026-07-09：完成聊天页面前端体验收口：左侧会话栏、右侧聊天线程、固定底部输入框、历史图片附件内嵌展示、附件点击打开、PDF 浏览器预览和 DOCX 文本预览。
 - 2026-07-12：完成附件内容持久化和手动入库第一版：原始/派生附件资源、OCR/ASR/文档解析文本片段、附件到知识文档版本的导入关系均已落库；前端附件详情可查看处理结果和导入状态，后端会拦截重复导入。
 - 2026-07-12：接入 Vision summary 持久化第一版：backend 调用 ai-service `/attachments/vision-summary`，将原始图片、PDF 页面派生图和视频关键帧生成摘要，并作为 `vision_summary` 附件片段保存。
+- 2026-07-12：接入 image embedding 索引第一版：ai-service 新增 `/embeddings/multimodal/image` 和 `/embeddings/multimodal/text`，backend 保存图片类附件后自动生成 image embedding 并写入 `workpilot_multimodal_assets`。
 
 ## 当前已完成能力
 
@@ -156,8 +157,9 @@ npm.cmd run build
 建议后续顺序：
 
 1. 先做 Vision summary 联调验证：上传图片、图文 PDF、视频，确认附件详情里出现 `vision_summary` 片段，并可手动导入知识库。
-2. 再规划 image embedding / 多模态向量索引：为图片、PDF 页面图和视频关键帧写入图像向量，支持后续文搜图、图搜图和多路召回融合。
-3. 视频、OCR、ASR 的效果优化暂缓，后续按真实样例再评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
+2. 联调 image embedding 索引：下载或配置本地图文 embedding 模型，上传图片、图文 PDF、视频后确认 `workpilot_multimodal_assets` 中出现对应 point。
+3. 规划文搜图查询和多路召回融合：先做按会话/用户过滤的图片向量检索，再决定是否并入 Agent RAG 主链路。
+4. 视频、OCR、ASR 的效果优化暂缓，后续按真实样例再评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 暂缓：单独 category filter、权限感知检索、query decomposition、context compression、线上反馈闭环和生产级 SSE/并发治理。
 
@@ -166,7 +168,7 @@ npm.cmd run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md、docs/api-contract.md 和 docs/attachment-persistence-plan.md，然后继续规划多模态知识库增强，优先考虑 Vision summary 和多模态索引方案。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md、docs/api-contract.md 和 docs/attachment-persistence-plan.md，然后继续规划多模态知识库增强，优先联调 image embedding 索引和文搜图检索方案。
 ```
 
 如果继续人工确认主线，可以说：

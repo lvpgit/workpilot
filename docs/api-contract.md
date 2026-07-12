@@ -194,6 +194,41 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
 响应：`text/plain; charset=UTF-8`。该接口是预览能力，不改变附件内容，也不会把附件写入知识库。
 
+`POST /api/agent/attachments/image-search`
+
+使用文本查询已写入多模态向量库的图片资源，主要用于验证“文搜图”链路。检索范围限制为当前登录用户拥有的图片资源；传入 `conversationId` 时只检索指定会话下的原始图片、PDF 页面派生图和视频关键帧。该接口不改变附件内容，也不会把检索结果自动加入 Agent RAG 主链路。
+
+请求示例：
+
+```json
+{
+  "query": "红色学生证封面",
+  "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+  "limit": 5
+}
+```
+
+返回示例：
+
+```json
+[
+  {
+    "attachmentId": 12,
+    "runId": 123,
+    "conversationId": "conversation-0f6c7b8e-2b9f-4a8c-9e64-8f3bdb0e22a1",
+    "fileName": "demo.mp4.frame-003.jpg",
+    "contentType": "image/jpeg",
+    "objectKey": "agent-attachments/2026-07-12/...",
+    "source": "video_frame",
+    "sourceType": "DERIVED",
+    "pageNumber": null,
+    "timestampSeconds": 8.4,
+    "visionSummary": "画面中展示了...",
+    "score": 0.8421
+  }
+]
+```
+
 `POST /api/agent/runs/{runId}/attachments/{attachmentId}/import-to-knowledge`
 
 将当前登录用户拥有的某个附件整体导入知识库。后端会读取该附件下全部非空文本片段并按顺序合并入库。未传 `targetDocumentId` 时创建新的知识文档；传入 `targetDocumentId` 时作为已有知识文档的新版本入库并激活该版本。权限与知识库创建保持一致：仅 `ADMIN` 可操作。
@@ -359,7 +394,7 @@ knowledge://document/1/chunk/10 score=0.9100
 
 `POST /api/agent/runs/with-attachments`
 
-创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。文本/文档附件会由后端复用文档解析器提取文本；图片附件会保存到 MinIO，并由 ai-service 通过内部附件下载接口转成 `data:image/...;base64` 后作为多模态 `image_url` 输入传给 LLM；如果 OCR 启用且识别出高置信度文本，backend 会把 OCR 文本写入本轮附件 `contentText`，ai-service 会同步拼入当前用户消息。音频附件会通过 ASR 转写为 transcript。视频附件会保存原视频，使用 ffprobe 获取视频时长，按全时长均匀抽取动态数量关键帧，并使用 ffmpeg 抽音频转写；关键帧会作为派生图片附件传给 ai-service。图片、PDF 页面派生图和视频关键帧还会调用 ai-service `/attachments/vision-summary` 生成视觉摘要，并作为 `vision_summary` 附件片段持久化。附件不会自动进入知识库、不自动写 Qdrant、不作为长期记忆保存；run 创建后会持久化原始/派生附件和当前已生成的文本处理片段，管理员可在附件详情中手动导入知识库。
+创建带聊天附件的 Agent 异步运行任务。该接口使用 `multipart/form-data`，用于本轮问答临时参考附件。文本/文档附件会由后端复用文档解析器提取文本；图片附件会保存到 MinIO，并由 ai-service 通过内部附件下载接口转成 `data:image/...;base64` 后作为多模态 `image_url` 输入传给 LLM；如果 OCR 启用且识别出高置信度文本，backend 会把 OCR 文本写入本轮附件 `contentText`，ai-service 会同步拼入当前用户消息。音频附件会通过 ASR 转写为 transcript。视频附件会保存原视频，使用 ffprobe 获取视频时长，按全时长均匀抽取动态数量关键帧，并使用 ffmpeg 抽音频转写；关键帧会作为派生图片附件传给 ai-service。图片、PDF 页面派生图和视频关键帧还会调用 ai-service `/attachments/vision-summary` 生成视觉摘要，并作为 `vision_summary` 附件片段持久化。Image embedding 启用时，backend 会在附件资源落库后调用 ai-service `/embeddings/multimodal/image`，并把图片、PDF 页面派生图和视频关键帧写入独立 Qdrant collection。附件不会自动进入文本知识库、不作为长期记忆保存；run 创建后会持久化原始/派生附件和当前已生成的文本处理片段，管理员可在附件详情中手动导入知识库。
 
 当前支持附件格式：`.txt`、`.md`、`.pdf`、`.docx`、`.xlsx`、`.csv`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.mp3`、`.wav`、`.m4a`、`.mp4`、`.webm`、`.mov`、`.avi`。图片支持 Vision 输入和可选 OCR 补充文本；音频支持可选 ASR 转写并把 transcript 拼入本轮上下文；视频支持抽音频 ASR 和全时长均匀关键帧 Vision 输入；PDF 支持按页混合判断，低文本页会渲染成图片后走 OCR，低文本页和显著图片页会作为派生图片输入 Vision。
 

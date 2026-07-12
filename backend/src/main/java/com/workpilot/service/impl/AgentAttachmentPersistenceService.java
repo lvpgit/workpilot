@@ -34,15 +34,18 @@ public class AgentAttachmentPersistenceService {
     private final AgentRunAttachmentMapper attachmentMapper;
     private final AgentRunMapper agentRunMapper;
     private final ObjectMapper objectMapper;
+    private final AgentAttachmentImageIndexService imageIndexService;
 
     public AgentAttachmentPersistenceService(
             AgentRunAttachmentMapper attachmentMapper,
             AgentRunMapper agentRunMapper,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            AgentAttachmentImageIndexService imageIndexService
     ) {
         this.attachmentMapper = attachmentMapper;
         this.agentRunMapper = agentRunMapper;
         this.objectMapper = objectMapper;
+        this.imageIndexService = imageIndexService;
     }
 
     /**
@@ -68,7 +71,9 @@ public class AgentAttachmentPersistenceService {
             );
             attachmentMapper.insertAttachment(savedAttachment);
             persistTextSegment(savedAttachment, segmentTypeFor(attachment), attachment.fileName(), attachment.contentText(), 0, attachment.charCount(), attachment.truncated());
-            persistTextSegment(savedAttachment, "vision_summary", attachment.fileName(), attachment.visionSummary(), 1, attachment.visionSummary().length(), false);
+            String visionSummary = normalizeText(attachment.visionSummary());
+            persistTextSegment(savedAttachment, "vision_summary", attachment.fileName(), visionSummary, 1, visionSummary.length(), false);
+            imageIndexService.submitImageAttachmentIndex(savedAttachment, visionSummary);
             persistDerivedAttachments(savedAttachment, attachment.derivedAttachments());
             attachmentOrder++;
         }
@@ -161,15 +166,17 @@ public class AgentAttachmentPersistenceService {
                     )))
                     .build();
             attachmentMapper.insertAttachment(savedDerived);
+            String visionSummary = normalizeText(derived.visionSummary());
             persistTextSegment(
                     savedDerived,
                     "vision_summary",
                     derived.fileName(),
-                    derived.visionSummary(),
+                    visionSummary,
                     derived.index(),
-                    derived.visionSummary().length(),
+                    visionSummary.length(),
                     false
             );
+            imageIndexService.submitImageAttachmentIndex(savedDerived, visionSummary);
         }
     }
 
@@ -296,5 +303,10 @@ public class AgentAttachmentPersistenceService {
             throw new IllegalArgumentException("当前用户不能为空");
         }
         return currentUsername.trim();
+    }
+
+    /** 标准化可选文本字段，避免空摘要或空 OCR 文本触发空指针。 */
+    private String normalizeText(String text) {
+        return text == null ? "" : text;
     }
 }

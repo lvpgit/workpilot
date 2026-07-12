@@ -173,7 +173,7 @@
 - 已完成视频附件增强版并联调通过：前端允许上传 `.mp4/.webm/.mov/.avi`，backend 保存原视频到 MinIO，使用 ffprobe 获取时长，按视频全时长均匀抽取动态数量关键帧，并使用 ffmpeg 抽取音频交给 ASR；关键帧作为派生图片附件进入 ai-service，多图 Vision 输入和音频 transcript 会共同参与本轮回答。
 - 已完成扫描/混合型 PDF：PDF parser 按页先提取文本，文本足够页保留原始文本，文本不足页会渲染成图片并复用 OCR，OCR 文本作为该页 `PAGE` block；聊天附件还会将低文本页和包含显著图片的页渲染成派生图片，通过 `pdf_page_vision` 传给 Vision LLM。
 - 当前边界：聊天附件默认不自动进入知识库、不自动写 Qdrant、不作为长期记忆；OCR/ASR/文档解析文本会持久化为附件 segment，管理员确认后可手动导入知识库。
-- 当前边界：多模态附件当前阶段已完成并通过联调；附件内容持久化 / 多模态知识库已形成方案文档 `docs/attachment-persistence-plan.md`，阶段 A/B/C 第一版已完成，整个附件或附件文本片段可创建新知识文档，也可追加为已有知识文档新版本，并会记录片段到知识文档版本的导入关系。Vision summary 持久化第一版已接入，当前尚未写入 image embedding。
+- 当前边界：多模态附件当前阶段已完成并通过联调；附件内容持久化 / 多模态知识库已形成方案文档 `docs/attachment-persistence-plan.md`，阶段 A/B/C 第一版已完成，整个附件或附件文本片段可创建新知识文档，也可追加为已有知识文档新版本，并会记录片段到知识文档版本的导入关系。Vision summary 持久化第一版已接入，image embedding 索引第一版已接入，当前已提供文搜图调试接口，尚未把图片向量召回融合进 Agent RAG 主链路。
 
 
 ## 已完成：Phase 14 聊天页面体验与历史附件展示
@@ -193,9 +193,9 @@
 
 ## 后续：Phase 16 多模态知识库增强
 
-- 第一阶段 Vision summary 持久化已接入代码：对图片、PDF 页面派生图和视频关键帧调用视觉模型生成文本摘要，保存为 `vision_summary` segment，并允许手动导入知识库复用现有文本 RAG；下一步做真实联调验证。
-- 第二阶段再做 image embedding / 多模态向量索引：为图片、PDF 页面图和视频关键帧生成图像向量并写入向量库。
-- 第三阶段做多路召回融合：文本 chunk、OCR、ASR、Vision summary、图片向量结果统一去重、融合和 rerank。
+- 第一阶段 Vision summary 持久化已接入代码：对图片、PDF 页面派生图和视频关键帧调用视觉模型生成文本摘要，保存为 `vision_summary` segment，并允许手动导入知识库复用现有文本 RAG。
+- 第二阶段 image embedding 索引第一版已接入代码：ai-service 生成图文对齐向量，backend 将图片、PDF 页面图和视频关键帧写入独立 Qdrant collection；下一步做真实联调验证。
+- 第三阶段做文搜图查询和多路召回融合：文本 chunk、OCR、ASR、Vision summary、图片向量结果统一去重、融合和 rerank。
 - 当前不急着优化 OCR/ASR/视频效果，先把多模态知识沉淀和检索闭环打通。
 
 ## 后续：RAG 深化方向

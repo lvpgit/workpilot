@@ -13,6 +13,8 @@
 
 本文尽量保持通用，不绑定某个具体项目。项目进度和接口细节应记录在项目文档中。
 
+多模态 embedding、image-text embedding、Visual Late Interaction、ColPali / ColQwen 等检索相关内容，详见 [多模态 Embedding 学习文档](multimodal-embedding-learning.md)。
+
 ## 2. 什么是多模态
 
 多模态中的“模态”可以理解为信息的表现形式。

@@ -65,6 +65,28 @@ class VisionSummaryResponse(BaseModel):
     summary: str
 
 
+class MultimodalImageEmbeddingRequest(BaseModel):
+    """图片多模态向量化请求，dataUrl 使用 data:image/...;base64,... 形式传输。"""
+
+    file_name: str = ""
+    content_type: str = "image/png"
+    data_url: str = Field(min_length=1)
+
+
+class MultimodalTextEmbeddingRequest(BaseModel):
+    """文本多模态向量化请求，用于文搜图时生成与图片向量对齐的 query 向量。"""
+
+    text: str = Field(min_length=1)
+
+
+class MultimodalEmbeddingResponse(BaseModel):
+    """多模态向量化响应，返回对齐空间中的 dense 向量和模型元数据。"""
+
+    vector: list[float]
+    model: str
+    dimension: int
+
+
 
 class AgentDerivedAttachment(BaseModel):
     """附件派生资源，例如视频关键帧图片。"""

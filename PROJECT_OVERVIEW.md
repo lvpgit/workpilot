@@ -332,13 +332,13 @@ infra/mysql/init/001_schema.sql
 - 文档格式增强已完成第一版：`.txt/.md/.pdf/.docx/.xlsx/.csv` 统一解析为 `ParsedDocumentBlock`，再进入同一套 chunk 和索引流程。
 - 聊天附件已完成文本/文档、图片、音频、视频和图文混合 PDF 的本轮问答入口：`.txt/.md/.pdf/.docx/.xlsx/.csv` 会解析文本，其中 PDF 已支持按页混合判断，文本不足页会走 OCR，低文本页和显著图片页还会渲染成派生图片输入 Vision；`.png/.jpg/.jpeg/.webp` 会作为多模态图片输入并可通过 Tesseract OCR 补充图片文字，`.mp3/.wav/.m4a` 可通过 OpenAI-compatible ASR 转写为 transcript，`.mp4/.webm/.mov/.avi` 会抽音频做 ASR，并按视频全时长均匀抽取动态数量关键帧作为 Vision 图片输入，且均已完成端到端联调。附件默认只参与本轮问答；已生成的文档解析、OCR、ASR 文本会持久化，管理员可手动导入知识库。历史聊天中已支持图片附件内嵌展示、点击附件打开、PDF 浏览器预览和 DOCX 文本预览。
 - 附件内容持久化阶段 A/B/C 已完成：`agent_run_attachments` 保存原始/派生附件资源，`agent_attachment_segments` 保存文档解析、OCR、ASR 等文本片段，`agent_attachment_knowledge_imports` 记录片段到知识文档版本的导入关系；前端历史附件详情弹层可展示持久化结果和真实导入状态，管理员可在确认表单中将整个附件、单个文本片段或多个文本片段导入为新的知识文档，或追加为已有知识文档的新版本；后端会拦截已导入片段的重复导入请求。
-- Vision summary 持久化第一版已接入：backend 上传图片、PDF 页面派生图和视频关键帧时调用 ai-service `/attachments/vision-summary` 生成摘要，并保存为 `vision_summary` 附件片段；当前仍未实现 image embedding 和多模态向量检索。
+- Vision summary 持久化第一版已接入：backend 上传图片、PDF 页面派生图和视频关键帧时调用 ai-service `/attachments/vision-summary` 生成摘要，并保存为 `vision_summary` 附件片段。Image embedding 索引第一版已接入：ai-service 提供 `/embeddings/multimodal/image` 和 `/embeddings/multimodal/text`，backend 在附件持久化后把原始图片、PDF 页面派生图和视频关键帧写入独立 Qdrant collection，并提供文搜图调试接口；当前尚未实现 Agent RAG 主链路融合。
 
 ### 2. 下一步
 
-1. 先做 Vision summary 联调验证：上传图片、图文 PDF、视频，确认附件详情中出现 `vision_summary` 片段，并验证可手动导入知识库。
-2. 联调通过后，再做 image embedding / 多模态向量索引和检索融合，让非文本图片内容支持文搜图、图搜图和多路召回。
-3. 之后再考虑导入历史列表和更细的附件入库审计。
+1. 先联调 image embedding 索引：配置本地图文 embedding 模型，上传图片、图文 PDF、视频，确认 `workpilot_multimodal_assets` 中生成对应 point。
+2. 再做文搜图查询接口：用户文本 query 生成 multimodal text embedding，按用户/会话过滤图片向量结果。
+3. 之后再考虑把图片向量召回与文本 RAG、Vision summary、OCR/ASR 文本做多路融合。
 4. 视频、OCR、ASR 效果优化暂缓，后续按真实样例评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 ### 3. 暂缓

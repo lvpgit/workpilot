@@ -72,6 +72,11 @@ class Config(BaseSettings):
     AGENT_SUMMARY_KEEP_MESSAGES: int = Field(default=24, ge=1) #对话总结后，保留的消息数量
     AGENT_SUMMARY_MAX_CHARS: int = Field(default=4000, ge=1) #总结结果的最大字符数
     VISION_SUMMARY_MAX_CHARS: int = Field(default=1200, ge=1) #图片/PDF页面/视频帧摘要的最大字符数
+    MULTIMODAL_EMBEDDING_ENABLED: bool = Field(default=True) #是否启用多模态图文 embedding 接口
+    MULTIMODAL_EMBEDDING_MODEL: str = "jinaai/jina-clip-v2" #多模态图文 embedding 模型名
+    MULTIMODAL_EMBEDDING_MODEL_PATH: str | None = None #本地模型路径，配置后优先使用本地路径
+    MULTIMODAL_EMBEDDING_VECTOR_SIZE: int = Field(default=1024, ge=1) #写入多模态向量库的向量维度
+    MULTIMODAL_EMBEDDING_DEVICE: str = "auto" #多模态 embedding 推理设备：auto/cuda/cpu
     log_level: str = "INFO"
 
     WEB_SEARCH_ENABLED: bool = Field(default=True)
