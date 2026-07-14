@@ -77,6 +77,11 @@ class Config(BaseSettings):
     MULTIMODAL_EMBEDDING_MODEL_PATH: str | None = None #本地模型路径，配置后优先使用本地路径
     MULTIMODAL_EMBEDDING_VECTOR_SIZE: int = Field(default=1024, ge=1) #写入多模态向量库的向量维度
     MULTIMODAL_EMBEDDING_DEVICE: str = "auto" #多模态 embedding 推理设备：auto/cuda/cpu
+    MULTIMODAL_ASSET_SEARCH_ENABLED: bool = Field(default=True) #是否在 Agent 主链路中启用历史图片资源检索
+    MULTIMODAL_ASSET_SEARCH_TOP_K: int = Field(default=3, ge=1) #Agent 主链路默认召回的历史图片资源数量
+    MULTIMODAL_ASSET_SEARCH_TIMEOUT_SECONDS: int = Field(default=60, ge=1) #多模态资源检索超时时间，首次模型冷加载可能较慢
+    MULTIMODAL_ASSET_IMAGE_INPUT_ENABLED: bool = Field(default=True) #是否将命中的历史图片重新作为 image_url 传给 Vision LLM
+    MULTIMODAL_ASSET_IMAGE_INPUT_MAX_COUNT: int = Field(default=1, ge=1) #单轮最多重传给 Vision LLM 的历史图片数量
     log_level: str = "INFO"
 
     WEB_SEARCH_ENABLED: bool = Field(default=True)

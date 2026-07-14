@@ -28,9 +28,11 @@ from app.agent.attachment_context import (
 )
 from app.agent.attachment_content_client import fetch_attachment_data_url
 from app.agent.context_window import build_llm_context_window, estimate_messages_chars
+from app.agent.multimodal_asset_client import search_multimodal_assets
 from app.agent.response_builder import (
     build_citations,
     build_fallback_answer,
+    build_multimodal_retrieval_observations,
     build_retrieval_observations,
     build_steps,
     should_suggest_ticket,
@@ -170,15 +172,42 @@ _REFUND_POLICY_SIGNAL_KEYWORDS = [
     "怎么办",
     "如何处理",
 ]
+_MULTIMODAL_ASSET_KEYWORDS = [
+    "图片",
+    "截图",
+    "照片",
+    "图像",
+    "画面",
+    "封面",
+    "证件",
+    "页面图",
+    "视频帧",
+    "关键帧",
+    "视频里",
+    "图里",
+    "截图里",
+]
+_MULTIMODAL_ASSET_HISTORY_KEYWORDS = [
+    "之前",
+    "上次",
+    "刚才",
+    "历史",
+    "上传",
+    "发过",
+    "找一下",
+    "查找",
+    "包含",
+]
 
 
 class SourceRouteDecision(BaseModel):
     """当前问题应使用的信息来源路由判断结果。"""
 
-    route: Literal["rag", "reuse_recent", "tool", "direct"] = Field(
+    route: Literal["rag", "multimodal", "both", "reuse_recent", "tool", "direct"] = Field(
         description=(
-            "信息来源路由：rag=检索企业内部知识库，reuse_recent=复用最近知识片段，"
-            "tool=交给工具，direct=不需要知识库或工具直接回答。"
+            "信息来源路由：rag=检索企业内部知识库，multimodal=检索历史图片/PDF页面图/视频帧，"
+            "both=同时检索知识库和历史视觉资源，reuse_recent=复用最近知识片段，"
+            "tool=交给工具，direct=不需要检索或工具直接回答。"
         ),
     )
     tool_hint: str | None = Field(
@@ -205,10 +234,12 @@ def reset_turn_node(_: AgentState) -> dict:
         "source_route": "",
         "tool_hint": None,
         "should_retrieve": False,
+        "should_retrieve_multimodal": False,
         "retrieval_route": "",
         "retrieval_reason": "",
         "retrieval_query": "",
         "knowledge_context": [],
+        "multimodal_context": [],
         "citations": [],
         "answer": "",
         "ticket_suggested": False,
@@ -218,6 +249,7 @@ def reset_turn_node(_: AgentState) -> dict:
         "pending_human_action": None,
         "human_decision": None,
         "retrieval_error": None,
+        "multimodal_retrieval_error": None,
         "error": None,
     }
 
@@ -249,6 +281,8 @@ def decide_retrieval_node(state: AgentState) -> dict:
 
 可选 route：
 - rag：需要检索企业内部知识库。适用于企业内部制度、流程、操作手册、业务规则、产品使用方式、故障排查、内部知识问答。
+- multimodal：需要检索历史图片、截图、PDF 页面图或视频关键帧。适用于询问“之前上传的图片/截图/视频画面/页面图里有什么”。
+- both：同时需要企业知识库和历史视觉资源。适用于需要结合制度文档与历史图片、截图、视频帧共同回答的问题。
 - reuse_recent：同一会话最近知识片段已经足够回答当前问题。
 - tool：问题应交给工具处理，例如工单查询、联网搜索、当前时间等。
 - direct：问候、闲聊、通用常识、无需企业知识库和工具即可回答的问题。
@@ -257,6 +291,15 @@ route=rag：
 - 企业内部制度、流程、操作手册、业务规则。
 - 产品使用方式、故障排查、内部知识问答。
 - 需要根据企业文档才能准确回答的问题。
+
+route=multimodal：
+- 用户询问之前上传过的图片、截图、照片、PDF 页面图、视频画面或关键帧。
+- 用户要求查找包含某个视觉元素、页面、报错弹窗、证件、界面的历史附件。
+- 问题重点是历史视觉资源本身，而不是企业制度知识。
+
+route=both：
+- 既需要检索企业知识库，又需要查找历史视觉资源。
+- 例如根据历史截图判断某个内部系统问题，并结合企业排障流程给出建议。
 
 route=tool：
 - 查询工单、工单状态、工单优先级、最近工单、指定工单等业务数据时，tool_hint=search_tickets。
@@ -303,6 +346,7 @@ route=direct：
             "source_route": "rag",
             "tool_hint": None,
             "should_retrieve": True,
+            "should_retrieve_multimodal": False,
             "retrieval_route": "search",
             "retrieval_reason": f"检索路由异常：{type(error).__name__}",
         }
@@ -343,6 +387,14 @@ def _is_refund_policy_query(message: str) -> bool:
     return has_refund_subject and has_policy_signal
 
 
+def _is_multimodal_asset_query(message: str) -> bool:
+    """判断用户问题是否在查找或追问历史视觉附件资源。"""
+    lowered = message.lower()
+    has_visual_subject = any(keyword in lowered for keyword in _MULTIMODAL_ASSET_KEYWORDS)
+    has_history_signal = any(keyword in lowered for keyword in _MULTIMODAL_ASSET_HISTORY_KEYWORDS)
+    return has_visual_subject and has_history_signal
+
+
 def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision | None:
     """对低误伤的高置信场景做确定性信息来源路由，避免常见工具查询误入 RAG。"""
     if _is_ticket_business_query(message):
@@ -367,6 +419,11 @@ def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision 
             tool_hint="web_search",
             reason="问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具",
         )
+    if _is_multimodal_asset_query(message):
+        return SourceRouteDecision(
+            route="multimodal",
+            reason="问题在查找或追问历史图片、截图、PDF 页面图或视频帧，应检索多模态附件资源",
+        )
     return None
 
 
@@ -375,7 +432,7 @@ def _coerce_source_route_decision(decision: object) -> SourceRouteDecision:
     route = getattr(decision, "route", None)
     if isinstance(route, str):
         normalized_route = route.strip().lower()
-        if normalized_route in {"rag", "reuse_recent", "tool", "direct"}:
+        if normalized_route in {"rag", "multimodal", "both", "reuse_recent", "tool", "direct"}:
             return SourceRouteDecision(
                 route=normalized_route,  # type: ignore[arg-type]
                 tool_hint=_normalize_tool_hint(getattr(decision, "tool_hint", None)),
@@ -410,6 +467,7 @@ def _build_source_route_state(
             "source_route": "reuse_recent",
             "tool_hint": None,
             "should_retrieve": False,
+            "should_retrieve_multimodal": False,
             "retrieval_route": "reuse_recent",
             "retrieval_reason": decision.reason,
             "knowledge_context": recent_knowledge_context,
@@ -423,7 +481,28 @@ def _build_source_route_state(
             "source_route": "rag",
             "tool_hint": None,
             "should_retrieve": True,
+            "should_retrieve_multimodal": False,
             "retrieval_route": "search",
+            "retrieval_reason": decision.reason,
+        }
+
+    if source_route == "multimodal":
+        return {
+            "source_route": "multimodal",
+            "tool_hint": None,
+            "should_retrieve": False,
+            "should_retrieve_multimodal": True,
+            "retrieval_route": "multimodal_search",
+            "retrieval_reason": decision.reason,
+        }
+
+    if source_route == "both":
+        return {
+            "source_route": "both",
+            "tool_hint": None,
+            "should_retrieve": True,
+            "should_retrieve_multimodal": True,
+            "retrieval_route": "knowledge_and_multimodal_search",
             "retrieval_reason": decision.reason,
         }
 
@@ -432,6 +511,7 @@ def _build_source_route_state(
             "source_route": "tool",
             "tool_hint": _normalize_tool_hint(decision.tool_hint),
             "should_retrieve": False,
+            "should_retrieve_multimodal": False,
             "retrieval_route": "skip",
             "retrieval_reason": decision.reason,
         }
@@ -440,6 +520,7 @@ def _build_source_route_state(
         "source_route": "direct",
         "tool_hint": None,
         "should_retrieve": False,
+        "should_retrieve_multimodal": False,
         "retrieval_route": "skip",
         "retrieval_reason": decision.reason,
     }
@@ -547,6 +628,51 @@ def retrieve_knowledge_node(state: AgentState) -> dict:
         }
 
 
+def retrieve_multimodal_assets_node(state: AgentState) -> dict:
+    """执行历史多模态附件资源检索，并把视觉摘要作为最终回答上下文。"""
+    if not config.MULTIMODAL_ASSET_SEARCH_ENABLED:
+        return {
+            "multimodal_context": [],
+            "multimodal_retrieval_error": "disabled",
+        }
+
+    request = state["request"]
+    owner_username = request.owner_username.strip()
+    if not owner_username:
+        logger.warning("LangGraph 多模态资源检索跳过，缺少 owner_username")
+        return {
+            "multimodal_context": [],
+            "multimodal_retrieval_error": "missing_owner_username",
+        }
+
+    retrieval_query = state.get("retrieval_query", "").strip() or request.message.strip()
+    try:
+        logger.info(
+            "LangGraph 节点检索历史多模态资源，query=%s，conversationId=%s",
+            retrieval_query,
+            request.conversation_id,
+        )
+        multimodal_context = search_multimodal_assets(
+            retrieval_query,
+            conversation_id=request.conversation_id,
+            owner_username=owner_username,
+            limit=config.MULTIMODAL_ASSET_SEARCH_TOP_K,
+        )
+        return {
+            "multimodal_context": multimodal_context,
+            "multimodal_retrieval_error": None,
+        }
+    except Exception as error:
+        logger.exception(
+            "LangGraph 多模态资源检索失败，本次对话不携带历史视觉上下文，异常类型=%s",
+            type(error).__name__,
+        )
+        return {
+            "multimodal_context": [],
+            "multimodal_retrieval_error": type(error).__name__,
+        }
+
+
 def prepare_prompt_node(state: AgentState) -> dict:
     """为当前轮次追加 prompt，并在会话首轮加入 system prompt。"""
     normalized_message = state["request"].message.strip()
@@ -561,6 +687,7 @@ def prepare_prompt_node(state: AgentState) -> dict:
         "content": build_user_prompt(
             normalized_message,
             state.get("knowledge_context", []),
+            state.get("multimodal_context", []),
         ),
     })
     # 配置checkpointer后，每轮会话时，graph会自动加载最新的状态从存储中恢复到state中，因此我们不需要在state里显式传递conversation_history，messages等状态，graph会自动帮我们管理这些状态的持久化和恢复，我们只需要在节点函数里关注当前节点的输入输出即可，局部更新需要更新的状态字段即可，graph会帮我们合并到全局状态里去
@@ -575,6 +702,7 @@ def call_llm_node(state: AgentState) -> dict:
             state.get("conversation_summary", ""),
         ),
         state.get("request"),
+        state.get("multimodal_context", []),
     )
     tool_observations = _append_unique_observations(state.get("tool_observations", []), attachment_observations)
 
@@ -615,13 +743,23 @@ def call_llm_node(state: AgentState) -> dict:
         return {"error": type(error).__name__, "tool_observations": tool_observations}
 
 
-def _apply_attachments_to_current_user_message(messages: list[AnyMessage], request) -> tuple[list[AnyMessage], list[str]]:
-    """将本轮聊天附件转换为统一上下文，并增强最后一条用户消息。"""
+def _apply_attachments_to_current_user_message(
+    messages: list[AnyMessage],
+    request,
+    multimodal_context: list,
+) -> tuple[list[AnyMessage], list[str]]:
+    """将本轮附件和历史视觉命中转换为统一上下文，并增强最后一条用户消息。"""
     contexts = build_attachment_contexts(getattr(request, "attachments", []))
     text_contexts = text_like_attachment_contexts(contexts)
     image_contexts, image_observations = _hydrate_image_attachment_contexts(image_attachment_contexts(contexts))
-    attachment_observations = _build_attachment_observations(text_contexts, image_contexts, image_observations)
-    if not messages or (not text_contexts and not image_contexts):
+    historical_image_contexts, historical_image_observations = _hydrate_multimodal_asset_image_contexts(multimodal_context)
+    all_image_contexts = [*image_contexts, *historical_image_contexts]
+    attachment_observations = _build_attachment_observations(
+        text_contexts,
+        all_image_contexts,
+        [*image_observations, *historical_image_observations],
+    )
+    if not messages or (not text_contexts and not all_image_contexts):
         return messages, attachment_observations
 
     target_index = _last_user_message_index(messages)
@@ -633,11 +771,11 @@ def _apply_attachments_to_current_user_message(messages: list[AnyMessage], reque
     attachment_sections = []
     if text_contexts:
         attachment_sections.append(format_text_attachment_contexts(text_contexts))
-    if image_contexts:
-        attachment_sections.append(format_image_attachment_placeholders(image_contexts))
+    if all_image_contexts:
+        attachment_sections.append(format_image_attachment_placeholders(all_image_contexts))
     joined_attachment_sections = "\n\n".join(attachment_sections)
     augmented_text = f"{original_content}\n\n{joined_attachment_sections}"
-    augmented_content = build_multimodal_user_content(augmented_text, image_contexts)
+    augmented_content = build_multimodal_user_content(augmented_text, all_image_contexts)
     updated_messages = list(messages)
     updated_messages[target_index] = _copy_message_with_content(current_message, augmented_content)
     return updated_messages, attachment_observations
@@ -696,6 +834,73 @@ def _hydrate_image_attachment_contexts(contexts: list[AttachmentContext]) -> tup
             observations.append(f"attachment_image_unavailable={context.file_name}; reason={type(error).__name__}")
             hydrated_contexts.append(context)
     return hydrated_contexts, observations
+
+
+def _hydrate_multimodal_asset_image_contexts(multimodal_context: list) -> tuple[list[AttachmentContext], list[str]]:
+    """将历史视觉资源命中转为 image_url 输入；失败时保留摘要上下文但不阻断回答。"""
+    if not multimodal_context:
+        return [], []
+    if not config.MULTIMODAL_ASSET_IMAGE_INPUT_ENABLED:
+        return [], ["multimodal_image_input=disabled"]
+
+    hydrated_contexts: list[AttachmentContext] = []
+    observations: list[str] = []
+    max_count = max(1, config.MULTIMODAL_ASSET_IMAGE_INPUT_MAX_COUNT)
+    for item in multimodal_context:
+        if len(hydrated_contexts) >= max_count:
+            break
+        object_key = str(getattr(item, "object_key", "") or "").strip()
+        content_type = str(getattr(item, "content_type", "") or "").strip()
+        file_name = _format_multimodal_asset_display_name(item)
+        if not object_key:
+            observations.append(f"multimodal_image_unavailable={file_name}; reason=missing_object_key")
+            continue
+        if not _is_image_content_type(content_type):
+            observations.append(f"multimodal_image_unavailable={file_name}; reason=unsupported_content_type")
+            continue
+        try:
+            image_url = fetch_attachment_data_url(object_key, content_type)
+            hydrated_contexts.append(AttachmentContext(
+                file_name=file_name,
+                content_type=content_type,
+                modality="image",
+                object_key=object_key,
+                image_url=image_url,
+                visual_summary=str(getattr(item, "vision_summary", "") or ""),
+                status="retrieved_multimodal_asset",
+            ))
+            observations.append(f"multimodal_image_input={file_name}; status=image_url_ready")
+        except Exception as error:
+            logger.warning(
+                "历史多模态命中图片 data URL 构建失败，fileName=%s，objectKey=%s，异常类型=%s",
+                file_name,
+                object_key,
+                type(error).__name__,
+            )
+            observations.append(f"multimodal_image_unavailable={file_name}; reason={type(error).__name__}")
+    if hydrated_contexts:
+        observations.append(f"multimodal_image_input_count={len(hydrated_contexts)}")
+    return hydrated_contexts, observations
+
+
+def _format_multimodal_asset_display_name(item) -> str:
+    """构造历史视觉资源展示名，包含 PDF 页码或视频时间点等定位信息。"""
+    file_name = str(getattr(item, "file_name", "") or "历史视觉资源")
+    page_number = getattr(item, "page_number", None)
+    timestamp_seconds = getattr(item, "timestamp_seconds", None)
+    if page_number is not None:
+        return f"{file_name}（第 {page_number} 页）"
+    if timestamp_seconds is not None:
+        try:
+            return f"{file_name}（约 {float(timestamp_seconds):.2f} 秒）"
+        except (TypeError, ValueError):
+            return file_name
+    return file_name
+
+
+def _is_image_content_type(content_type: str) -> bool:
+    """判断历史命中资源是否可作为 image_url 重新传给 Vision LLM。"""
+    return content_type.lower().startswith("image/")
 
 
 def _last_user_message_index(messages: list[AnyMessage]) -> int | None:
@@ -1130,6 +1335,9 @@ def build_response_node(state: AgentState) -> dict:
             retrieval_observations=build_retrieval_observations(
                 knowledge_context,
                 top_k=config.rag_top_k,
+            ) + build_multimodal_retrieval_observations(
+                state.get("multimodal_context", []),
+                error=state.get("multimodal_retrieval_error"),
             ),
             tool_observations=state.get("tool_observations", []),
         ),
@@ -1157,6 +1365,9 @@ def fallback_node(state: AgentState) -> dict:
             retrieval_observations=build_retrieval_observations(
                 knowledge_context,
                 top_k=config.rag_top_k,
+            ) + build_multimodal_retrieval_observations(
+                state.get("multimodal_context", []),
+                error=state.get("multimodal_retrieval_error"),
             ),
             tool_observations=state.get("tool_observations", []),
         ),
@@ -1205,9 +1416,25 @@ def route_after_llm(state: AgentState) -> str:
 
 
 def route_after_retrieval_decision(state: AgentState) -> str:
-    """根据检索决策选择是否查询知识库。"""
-    if state.get("should_retrieve", False):
+    """根据检索决策选择是否需要先改写检索问题。"""
+    if state.get("should_retrieve", False) or state.get("should_retrieve_multimodal", False):
         return "rewrite_retrieval_query"
+    return "prepare_prompt"
+
+
+def route_after_query_rewrite(state: AgentState) -> str:
+    """根据路由结果决定 query rewrite 后先执行知识检索还是多模态检索。"""
+    if state.get("should_retrieve", False):
+        return "retrieve_knowledge"
+    if state.get("should_retrieve_multimodal", False):
+        return "retrieve_multimodal_assets"
+    return "prepare_prompt"
+
+
+def route_after_knowledge_retrieval(state: AgentState) -> str:
+    """知识库检索后判断是否还需要检索历史视觉资源。"""
+    if state.get("should_retrieve_multimodal", False):
+        return "retrieve_multimodal_assets"
     return "prepare_prompt"
 
 

@@ -196,7 +196,7 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
 
 `POST /api/agent/attachments/image-search`
 
-使用文本查询已写入多模态向量库的图片资源，主要用于验证“文搜图”链路。检索范围限制为当前登录用户拥有的图片资源；传入 `conversationId` 时只检索指定会话下的原始图片、PDF 页面派生图和视频关键帧。该接口不改变附件内容，也不会把检索结果自动加入 Agent RAG 主链路。
+使用文本查询已写入多模态向量库的图片资源，主要用于验证“文搜图”链路。检索范围限制为当前登录用户拥有的图片资源；传入 `conversationId` 时只检索指定会话下的原始图片、PDF 页面派生图和视频关键帧。该公开接口本身不改变附件内容，主要用于调试和管理侧验证；Agent 主链路使用 backend 内部接口完成同类召回。
 
 请求示例：
 
@@ -228,6 +228,8 @@ LangGraph checkpoint。checkpoint 清理失败不会回滚业务会话删除。
   }
 ]
 ```
+
+当前 Agent 主链路也已接入历史视觉资源召回：路由判断为 `multimodal` 或 `both` 时，ai-service 会调用 backend 内部文搜图接口，把命中资源的文件名、页码/视频时间点、视觉摘要和相似度拼入最终回答上下文。若 `MULTIMODAL_ASSET_IMAGE_INPUT_ENABLED=true`，还会把前 `MULTIMODAL_ASSET_IMAGE_INPUT_MAX_COUNT` 个命中图片下载为 data URL，并作为 `image_url` 重新传给 Vision LLM。
 
 `POST /api/agent/runs/{runId}/attachments/{attachmentId}/import-to-knowledge`
 
@@ -744,6 +746,27 @@ contentType: 可选，用于返回响应 Content-Type，例如 image/png
 ```
 
 响应：原始文件 bytes，`Cache-Control: no-store`。
+
+`POST /api/internal/agent-tools/attachments/image-search`
+
+供 ai-service 在 Agent 主链路中检索历史图片、PDF 页面图和视频关键帧。该接口不直接提供给前端，使用内部共享 token 鉴权；`ownerUsername` 由 backend 调用 ai-service 时写入请求体，再由 ai-service 原样传回内部接口，用于限制检索范围。
+
+```http
+X-Internal-Agent-Token: dev-agent-tool-token
+```
+
+请求：
+
+```json
+{
+  "query": "红色学生证封面",
+  "ownerUsername": "admin",
+  "conversationId": "conversation-xxx",
+  "limit": 3
+}
+```
+
+返回结构与 `POST /api/agent/attachments/image-search` 相同。
 `POST /api/internal/agent-tools/tickets`
 
 供 ai-service 的 `create_ticket` 敏感写工具调用，不直接提供给前端。该接口同样使用内部共享 token 鉴权：

@@ -41,11 +41,16 @@ public class AgentClient {
     }
 
     public AgentChatResponse chat(AgentChatRequest request) {
+        return chat(request, "");
+    }
+
+    /** 调用 ai-service 同步 Agent 接口，并附带当前用户用于内部多模态资源权限过滤。 */
+    public AgentChatResponse chat(AgentChatRequest request, String ownerUsername) {
         try {
             AiChatResponse response = restClient.post()
                     .uri("/agent/chat")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(buildRequestBody(request))
+                    .body(buildRequestBody(request, ownerUsername))
                     .retrieve()
                     .body(AiChatResponse.class);
 
@@ -75,7 +80,12 @@ public class AgentClient {
 
     /** 调用 ai-service 的流式 Agent 接口，并将 SSE 事件逐条交给回调处理器。 */
     public void streamChat(AgentChatRequest request, AgentStreamEventHandler eventHandler) {
-        stream("/agent/chat/stream", buildRequestBody(request), eventHandler);
+        streamChat(request, "", eventHandler);
+    }
+
+    /** 调用 ai-service 流式 Agent 接口，并附带当前用户用于内部多模态资源权限过滤。 */
+    public void streamChat(AgentChatRequest request, String ownerUsername, AgentStreamEventHandler eventHandler) {
+        stream("/agent/chat/stream", buildRequestBody(request, ownerUsername), eventHandler);
     }
 
     /** 调用 ai-service 的 resume 流式接口，从 LangGraph interrupt checkpoint 继续执行。 */
@@ -265,10 +275,13 @@ public class AgentClient {
         );
     }
 
-    private Map<String, Object> buildRequestBody(AgentChatRequest request) {
+    private Map<String, Object> buildRequestBody(AgentChatRequest request, String ownerUsername) {
         Map<String, Object> body = new HashMap<>();
         body.put("conversation_id", request.conversationId());
         body.put("message", request.message());
+        if (ownerUsername != null && !ownerUsername.isBlank()) {
+            body.put("owner_username", ownerUsername.strip());
+        }
         if (!request.attachments().isEmpty()) {
             body.put("attachments", request.attachments());
         }

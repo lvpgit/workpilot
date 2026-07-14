@@ -6,7 +6,7 @@ from langchain.chat_models import init_chat_model
 
 from app.agent.tool_executor import execute_tool_calls, list_tools
 from app.config import config
-from app.schemas import KnowledgeContextItem
+from app.schemas import KnowledgeContextItem, MultimodalAssetContextItem
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,12 @@ def get_llm_model():
     )
 
 
-def answer(message: str, knowledge_context: list[KnowledgeContextItem]) -> str:
+def answer(
+    message: str,
+    knowledge_context: list[KnowledgeContextItem],
+    multimodal_context: list[MultimodalAssetContextItem] | None = None,
+) -> str:
+    """直接调用 LLM 生成回答，主要保留给非 LangGraph 调试路径使用。"""
     normalized_message = message.strip()
     if not normalized_message:
         raise ValueError("用户问题不能为空")
@@ -43,7 +48,7 @@ def answer(message: str, knowledge_context: list[KnowledgeContextItem]) -> str:
             {"role": "system", "content": SYSTEM_PROMPT},
             {
                 "role": "user",
-                "content": build_user_prompt(normalized_message, knowledge_context),
+                "content": build_user_prompt(normalized_message, knowledge_context, multimodal_context or []),
             },
         ]
         llm_with_tools = get_llm_model().bind_tools(list_tools())
@@ -79,16 +84,26 @@ def answer(message: str, knowledge_context: list[KnowledgeContextItem]) -> str:
     return content.strip()
 
 
-def build_user_prompt(message: str, knowledge_context: list[KnowledgeContextItem]) -> str:
+def build_user_prompt(
+    message: str,
+    knowledge_context: list[KnowledgeContextItem],
+    multimodal_context: list[MultimodalAssetContextItem] | None = None,
+) -> str:
+    """构造最终用户提示词，合并文本知识片段和历史视觉资源摘要。"""
     context_text = build_context_text(knowledge_context)
+    multimodal_context_text = build_multimodal_context_text(multimodal_context or [])
     return f"""用户问题：
 {message}
 
 知识片段：
-{context_text}"""
+{context_text}
+
+历史视觉资源：
+{multimodal_context_text}"""
 
 
 def build_context_text(knowledge_context: list[KnowledgeContextItem]) -> str:
+    """格式化知识库检索片段。"""
     if not knowledge_context:
         return "未检索到相关知识片段。"
 
@@ -99,6 +114,7 @@ def build_context_text(knowledge_context: list[KnowledgeContextItem]) -> str:
 
 
 def format_context_item(index: int, item: KnowledgeContextItem) -> str:
+    """格式化单条知识库检索片段。"""
     lines = [
         f"[来源 {index}]",
         f"文档：{item.document_title or '未知文档'}",
@@ -110,6 +126,35 @@ def format_context_item(index: int, item: KnowledgeContextItem) -> str:
     elif item.section_title:
         lines.append(f"章节：{item.section_title}")
     lines.append(f"内容：{item.content.strip()}")
+    return "\n".join(lines)
+
+
+def build_multimodal_context_text(multimodal_context: list[MultimodalAssetContextItem]) -> str:
+    """格式化历史图片、PDF 页面图或视频帧检索结果。"""
+    if not multimodal_context:
+        return "未检索到相关历史视觉资源。"
+
+    return "\n\n".join(
+        format_multimodal_context_item(index, item)
+        for index, item in enumerate(multimodal_context, start=1)
+    )
+
+
+def format_multimodal_context_item(index: int, item: MultimodalAssetContextItem) -> str:
+    """格式化单条历史视觉资源检索结果，优先暴露摘要而不是对象存储地址。"""
+    lines = [
+        f"[历史视觉资源 {index}]",
+        f"文件：{item.file_name or '未知文件'}",
+        f"来源：{item.source or item.source_type or '未知来源'}",
+    ]
+    if item.page_number is not None:
+        lines.append(f"页码：{item.page_number}")
+    if item.timestamp_seconds is not None:
+        lines.append(f"视频时间点：{item.timestamp_seconds:.2f} 秒")
+    if item.score is not None:
+        lines.append(f"相似度：{item.score:.4f}")
+    summary = (item.vision_summary or "").strip()
+    lines.append(f"视觉摘要：{summary or '该资源暂无视觉摘要。'}")
     return "\n".join(lines)
 
 

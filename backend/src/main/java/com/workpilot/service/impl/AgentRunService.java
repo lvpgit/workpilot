@@ -256,7 +256,7 @@ public class AgentRunService {
                     run.getUserMessage(),
                     attachments
             );
-            agentClient.streamChat(request, new AgentStreamEventHandler() {
+            agentClient.streamChat(request, ownerUsername, new AgentStreamEventHandler() {
                 /** 接收 ai-service step 事件，缓存步骤并实时推送给前端。 */
                 @Override
                 public void onStep(AgentStreamStepEvent event) {

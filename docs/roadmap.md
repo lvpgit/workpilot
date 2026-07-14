@@ -173,7 +173,7 @@
 - 已完成视频附件增强版并联调通过：前端允许上传 `.mp4/.webm/.mov/.avi`，backend 保存原视频到 MinIO，使用 ffprobe 获取时长，按视频全时长均匀抽取动态数量关键帧，并使用 ffmpeg 抽取音频交给 ASR；关键帧作为派生图片附件进入 ai-service，多图 Vision 输入和音频 transcript 会共同参与本轮回答。
 - 已完成扫描/混合型 PDF：PDF parser 按页先提取文本，文本足够页保留原始文本，文本不足页会渲染成图片并复用 OCR，OCR 文本作为该页 `PAGE` block；聊天附件还会将低文本页和包含显著图片的页渲染成派生图片，通过 `pdf_page_vision` 传给 Vision LLM。
 - 当前边界：聊天附件默认不自动进入知识库、不自动写 Qdrant、不作为长期记忆；OCR/ASR/文档解析文本会持久化为附件 segment，管理员确认后可手动导入知识库。
-- 当前边界：多模态附件当前阶段已完成并通过联调；附件内容持久化 / 多模态知识库已形成方案文档 `docs/attachment-persistence-plan.md`，阶段 A/B/C 第一版已完成，整个附件或附件文本片段可创建新知识文档，也可追加为已有知识文档新版本，并会记录片段到知识文档版本的导入关系。Vision summary 持久化第一版已接入，image embedding 索引第一版已接入，当前已提供文搜图调试接口，尚未把图片向量召回融合进 Agent RAG 主链路。
+- 当前边界：多模态附件当前阶段已完成并通过联调；附件内容持久化 / 多模态知识库已形成方案文档 `docs/attachment-persistence-plan.md`，阶段 A/B/C 第一版已完成，整个附件或附件文本片段可创建新知识文档，也可追加为已有知识文档新版本，并会记录片段到知识文档版本的导入关系。Vision summary 持久化第一版、image embedding 索引、文搜图调试接口和 Agent 主链路历史视觉资源召回均已接入；配置启用时还会把少量命中图片重新作为 `image_url` 发给 Vision LLM。
 
 
 ## 已完成：Phase 14 聊天页面体验与历史附件展示
@@ -191,12 +191,19 @@
 - 阶段 B 历史附件详情弹层已完成：前端可展示原始附件、派生资源、图片预览和持久化处理文本。
 - 阶段 C 手动转入知识库已完成：管理员可将整个附件、单个文本片段或多个附件文本片段导入为新的知识文档，或追加为已有知识文档的新版本，并复用现有 chunk、embedding、Qdrant 索引链路；导入关系会落入 `agent_attachment_knowledge_imports`，附件详情可持久化展示已导入状态，后端也会拒绝重复导入已入库片段。
 
-## 后续：Phase 16 多模态知识库增强
+## 已完成：Phase 16 多模态知识库增强第一版
 
-- 第一阶段 Vision summary 持久化已接入代码：对图片、PDF 页面派生图和视频关键帧调用视觉模型生成文本摘要，保存为 `vision_summary` segment，并允许手动导入知识库复用现有文本 RAG。
-- 第二阶段 image embedding 索引第一版已接入代码：ai-service 生成图文对齐向量，backend 将图片、PDF 页面图和视频关键帧写入独立 Qdrant collection；下一步做真实联调验证。
-- 第三阶段做文搜图查询和多路召回融合：文本 chunk、OCR、ASR、Vision summary、图片向量结果统一去重、融合和 rerank。
-- 当前不急着优化 OCR/ASR/视频效果，先把多模态知识沉淀和检索闭环打通。
+- Vision summary 持久化已完成并通过联调：图片、PDF 页面派生图和视频关键帧会生成文本摘要，保存为 `vision_summary` segment。
+- Image embedding 索引已完成并通过联调：ai-service 生成图文对齐向量，backend 将图片、PDF 页面图和视频关键帧写入独立 Qdrant collection `workpilot_multimodal_assets`。
+- 文搜图调试接口已完成并通过联调：文本 query 可生成 multimodal text embedding，并按当前用户和可选会话过滤历史视觉资源。
+- Agent 主链路已接入历史视觉资源召回：路由支持 `multimodal/both`，命中资源的视觉摘要会进入回答上下文。
+- 命中图片重传 Vision LLM 已完成并通过联调：配置启用时，ai-service 会把少量命中历史图片下载为 data URL，并作为 `image_url` 重新传给 Vision LLM。
+
+## 后续：多模态质量增强
+
+- 多模态 rerank 暂不急做；如果发现 topK 召回排序不稳定，再考虑基于 `vision_summary` 的文本 rerank、LLM rerank 或多模态 reranker。
+- 跨文本知识和视觉资源融合排序暂缓；等 `both` 场景出现上下文过多或来源冲突时，再做统一候选选择。
+- 视频、OCR、ASR 效果优化暂缓，后续按真实样例再评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 ## 后续：RAG 深化方向
 

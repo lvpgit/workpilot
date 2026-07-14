@@ -2,8 +2,11 @@ package com.workpilot.controller;
 
 import com.workpilot.common.ApiResponse;
 import com.workpilot.pojo.dto.CreateTicketRequest;
+import com.workpilot.pojo.dto.InternalAgentImageSearchRequest;
 import com.workpilot.pojo.dto.UpdateTicketStatusRequest;
+import com.workpilot.pojo.vo.AgentImageSearchResultResponse;
 import com.workpilot.pojo.vo.TicketResponse;
+import com.workpilot.service.impl.AgentAttachmentImageSearchService;
 import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.impl.TicketService;
 import jakarta.validation.Valid;
@@ -35,15 +38,18 @@ public class InternalAgentToolController {
 
     private final TicketService ticketService;
     private final ObjectStorageService objectStorageService;
+    private final AgentAttachmentImageSearchService imageSearchService;
     private final String internalToken;
 
     public InternalAgentToolController(
             TicketService ticketService,
             ObjectStorageService objectStorageService,
+            AgentAttachmentImageSearchService imageSearchService,
             @Value("${workpilot.agent-tool.internal-token}") String internalToken
     ) {
         this.ticketService = ticketService;
         this.objectStorageService = objectStorageService;
+        this.imageSearchService = imageSearchService;
         this.internalToken = internalToken;
     }
 
@@ -80,6 +86,18 @@ public class InternalAgentToolController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
                 .contentType(parseMediaType(contentType))
                 .body(content);
+    }
+
+    /**
+     * 为 ai-service 提供文搜图内部入口，用于 Agent 主链路召回历史图片/PDF 页面图/视频帧。
+     */
+    @PostMapping("/attachments/image-search")
+    public ApiResponse<List<AgentImageSearchResultResponse>> searchImageAttachments(
+            @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
+            @Valid @RequestBody InternalAgentImageSearchRequest request
+    ) {
+        verifyInternalToken(providedToken);
+        return ApiResponse.ok(imageSearchService.search(request.toSearchRequest(), request.ownerUsername()));
     }
 
     /**

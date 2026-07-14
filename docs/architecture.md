@@ -52,7 +52,7 @@ FastAPI ai-service
 Qdrant 检索、active version 过滤、rerank 和上下文拼装。
 知识库版本治理当前采用“主文档 + 多版本 + active version filter”模型：`knowledge_documents.id` 表示稳定文档身份，`knowledge_document_versions.version_no` 表示版本号，`knowledge_documents.active_version_id` 指向当前可检索版本。Qdrant 中旧版本 point 默认保留，但 ai-service 检索只允许 `isActiveVersion=true`、`documentStatus=ACTIVE`、`versionStatus=INDEXED` 的片段进入 RAG。
 
-当前多模态附件可以作为本轮 `image_url`、OCR 文本、ASR transcript 或文档解析文本参与回答；已生成的文本处理结果可持久化并手动入库。Vision summary 持久化第一版已接入，image embedding 索引第一版也已接入：图片、PDF 页面图和视频关键帧会写入独立 Qdrant collection，并可通过文搜图调试接口验证召回。Agent RAG 主链路融合仍属于下一阶段增强。
+当前多模态附件可以作为本轮 `image_url`、OCR 文本、ASR transcript 或文档解析文本参与回答；已生成的文本处理结果可持久化并手动入库。Vision summary 持久化第一版已接入，image embedding 索引第一版也已接入：图片、PDF 页面图和视频关键帧会写入独立 Qdrant collection，并可通过文搜图调试接口验证召回。Agent 主链路已接入历史视觉资源召回：命中资源的视觉摘要会进入回答上下文，配置启用时还会把少量命中图片重新作为 `image_url` 发给 Vision LLM。
 
 当前 `search_tickets` 工具已经接入：ai-service 生成工具调用参数后，通过 backend
 `GET /api/internal/agent-tools/tickets/search` 查询工单，并使用 `X-Internal-Agent-Token`

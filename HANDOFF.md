@@ -1,6 +1,6 @@
 # WorkPilot 交接记录
 
-更新时间：2026-07-12
+更新时间：2026-07-14
 
 ## 当前项目位置
 
@@ -18,7 +18,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 用户提问 -> Agent 分析 -> 工具/RAG/联网搜索 -> 敏感写操作人工确认 -> resume 继续执行 -> 运行记录落库 -> 工单状态流转 -> 后续人工处理和知识沉淀
 ```
 
-## 当前进度摘要（2026-07-12）
+## 当前进度摘要（2026-07-14）
 
 - Agent 主链路已形成闭环：多轮对话、RAG、工具调用、联网搜索、SSE 流式输出、历史会话和人工确认写操作均已跑通。
 - 知识库治理已完成第一版：主文档 + 多版本 + active version + 状态隔离 + 版本详情/差异/回滚/删除/清理。
@@ -34,7 +34,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 历史附件展示已接入：历史 run 会返回附件元数据，前端可在聊天历史中直接展示图片附件；不适合内嵌展示的附件点击卡片打开。PDF 会优先走浏览器新标签页预览，DOCX 会调用后端解析接口并在前端弹层展示文本预览，其他不适合浏览器预览的文件保留下载兜底。
 - 附件内容持久化阶段 A/B/C 已完成：run 创建后保存原始附件、派生附件和当前已生成的处理文本；前端历史附件详情弹层可展示持久化资源、文本片段和真实导入状态；管理员可在确认表单中将整个附件、单个文本片段或多个附件文本片段导入为新的知识文档，或追加为已有知识文档的新版本。导入成功后会写入 `agent_attachment_knowledge_imports`，刷新页面后仍能看到片段导入到的文档和版本；后端会拒绝已导入片段的重复导入请求。
 
-当前多模态附件、聊天前端体验和附件内容持久化阶段已收口：文本/文档、图片 Vision、图片 OCR、音频 ASR、视频 transcript + 全时长均匀关键帧、PDF 低文本页 OCR 和 PDF 页面派生图片 Vision 都已能参与本轮问答；历史附件也能在聊天记录中查看或打开。当前已持久化原始附件、派生附件以及现有文本处理结果，并支持由管理员手动导入知识库；Vision summary 持久化第一版已接入，会把原始图片、PDF 页面派生图和视频关键帧摘要保存为 `vision_summary` segment。Image embedding 索引第一版已接入，会把图片类附件写入独立 Qdrant collection，并提供文搜图调试接口；真正的多模态召回融合尚未接入 Agent RAG 主链路。
+当前多模态附件、聊天前端体验和附件内容持久化阶段已收口：文本/文档、图片 Vision、图片 OCR、音频 ASR、视频 transcript + 全时长均匀关键帧、PDF 低文本页 OCR 和 PDF 页面派生图片 Vision 都已能参与本轮问答；历史附件也能在聊天记录中查看或打开。当前已持久化原始附件、派生附件以及现有文本处理结果，并支持由管理员手动导入知识库；Vision summary 持久化第一版已接入，会把原始图片、PDF 页面派生图和视频关键帧摘要保存为 `vision_summary` segment。Image embedding 索引第一版已接入，会把图片类附件写入独立 Qdrant collection，并提供文搜图调试接口；Agent 主链路已接入历史视觉资源召回，命中资源的 `vision_summary` 会进入回答上下文，配置启用时还会把少量命中图片重新作为 image_url 发给 Vision LLM。
 
 ## 历史阶段摘要
 
@@ -53,6 +53,7 @@ WorkPilot 是一个面向企业内部场景的知识库与工单协同 Agent 平
 - 2026-07-12：完成附件内容持久化和手动入库第一版：原始/派生附件资源、OCR/ASR/文档解析文本片段、附件到知识文档版本的导入关系均已落库；前端附件详情可查看处理结果和导入状态，后端会拦截重复导入。
 - 2026-07-12：接入 Vision summary 持久化第一版：backend 调用 ai-service `/attachments/vision-summary`，将原始图片、PDF 页面派生图和视频关键帧生成摘要，并作为 `vision_summary` 附件片段保存。
 - 2026-07-12：接入 image embedding 索引第一版：ai-service 新增 `/embeddings/multimodal/image` 和 `/embeddings/multimodal/text`，backend 保存图片类附件后自动生成 image embedding 并写入 `workpilot_multimodal_assets`。
+- 2026-07-14：完成多模态检索主链路联调：文搜图可召回历史图片、PDF 页面图和视频关键帧；Agent 路由支持 `multimodal/both`，命中资源的 `vision_summary` 会进入回答上下文，配置启用时还会把少量命中图片重新作为 `image_url` 发给 Vision LLM。
 
 ## 当前已完成能力
 
@@ -152,14 +153,13 @@ npm.cmd run build
 
 ## 下一步建议继续做
 
-当前状态：知识库文档格式增强、聊天附件文本解析、图片多模态问答、图片 OCR 补充文本、音频 ASR、视频全时长均匀抽帧理解、PDF 图文混合附件处理、聊天前端体验改版、附件持久化和手动导入知识库都已跑通。知识库上传文件会进入 `block -> chunk -> embedding -> Qdrant -> 检索` 链路；聊天附件默认仍只服务本轮问答，但已保存原始/派生资源和处理文本，管理员可手动将有价值的附件内容转成知识文档版本。历史聊天中已经可以查看图片附件、打开 PDF、预览 DOCX 文本或下载其他文件。
+当前状态：知识库文档格式增强、聊天附件文本解析、图片多模态问答、图片 OCR 补充文本、音频 ASR、视频全时长均匀抽帧理解、PDF 图文混合附件处理、聊天前端体验改版、附件持久化、手动导入知识库和多模态向量召回都已跑通。知识库上传文件会进入 `block -> chunk -> embedding -> Qdrant -> 检索` 链路；聊天附件默认仍只服务本轮问答，但已保存原始/派生资源和处理文本，管理员可手动将有价值的附件内容转成知识文档版本。图片、PDF 页面图和视频关键帧还会写入多模态向量库，后续对话可通过文搜图召回，并可把命中图片重新发给 Vision LLM。
 
 建议后续顺序：
 
-1. 先做 Vision summary 联调验证：上传图片、图文 PDF、视频，确认附件详情里出现 `vision_summary` 片段，并可手动导入知识库。
-2. 联调 image embedding 索引：下载或配置本地图文 embedding 模型，上传图片、图文 PDF、视频后确认 `workpilot_multimodal_assets` 中出现对应 point。
-3. 规划文搜图查询和多路召回融合：先做按会话/用户过滤的图片向量检索，再决定是否并入 Agent RAG 主链路。
-4. 视频、OCR、ASR 的效果优化暂缓，后续按真实样例再评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
+1. 多模态知识库第一版已收口，下一步优先做产品体验或管理能力收尾，例如弱化前端 citations 展示、补附件资源管理入口、按会话查看历史附件资源。
+2. 如果继续增强多模态质量，再考虑多图重传数量调优、多模态 rerank、文本知识片段与视觉资源的融合排序。
+3. 视频、OCR、ASR 的效果优化暂缓，后续按真实样例再评估抽帧参数、PaddleOCR、云 OCR、Whisper 类模型或更强视觉/语音模型。
 
 暂缓：单独 category filter、权限感知检索、query decomposition、context compression、线上反馈闭环和生产级 SSE/并发治理。
 
@@ -168,7 +168,7 @@ npm.cmd run build
 新会话开始后，可以直接说：
 
 ```text
-请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md、docs/api-contract.md 和 docs/attachment-persistence-plan.md，然后继续规划多模态知识库增强，优先联调 image embedding 索引和文搜图检索方案。
+请先阅读 HANDOFF.md、PROJECT_OVERVIEW.md、docs/roadmap.md、docs/api-contract.md 和 docs/attachment-persistence-plan.md，然后继续做产品体验或管理能力收尾；如果继续多模态方向，则优先评估多图重传、rerank 或跨文本/视觉资源融合排序。
 ```
 
 如果继续人工确认主线，可以说：

@@ -4,7 +4,7 @@ from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 
 from app.config import config
-from app.schemas import AgentChatRequest, KnowledgeContextItem
+from app.schemas import AgentChatRequest, KnowledgeContextItem, MultimodalAssetContextItem
 
 
 class ConversationTurn(TypedDict):
@@ -29,10 +29,12 @@ class AgentState(TypedDict, total=False):
     source_route: str
     tool_hint: str | None
     should_retrieve: bool
+    should_retrieve_multimodal: bool
     retrieval_route: str
     retrieval_reason: str
     retrieval_query: str
     knowledge_context: list[KnowledgeContextItem]
+    multimodal_context: list[MultimodalAssetContextItem]
     recent_knowledge_context: list[KnowledgeContextItem]
     conversation_history: Annotated[list[ConversationTurn], add_conversation_turns]
     messages: Annotated[list[AnyMessage], add_messages]
@@ -44,6 +46,7 @@ class AgentState(TypedDict, total=False):
     steps: list[str]
     tool_rounds: int
     retrieval_error: str | None
+    multimodal_retrieval_error: str | None
     error: str | None
     stream_answer_enabled: bool
     tool_observations: list[str]

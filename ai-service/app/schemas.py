@@ -87,6 +87,22 @@ class MultimodalEmbeddingResponse(BaseModel):
     dimension: int
 
 
+class MultimodalAssetContextItem(BaseModel):
+    """历史多模态附件资源检索结果，用于把图片、PDF 页面图或视频帧摘要拼入 Agent 上下文。"""
+
+    attachment_id: int | None = None
+    run_id: int | None = None
+    conversation_id: str | None = None
+    file_name: str | None = None
+    content_type: str | None = None
+    object_key: str | None = None
+    source: str | None = None
+    source_type: str | None = None
+    page_number: int | None = None
+    timestamp_seconds: float | None = None
+    vision_summary: str | None = None
+    score: float | None = None
+
 
 class AgentDerivedAttachment(BaseModel):
     """附件派生资源，例如视频关键帧图片。"""
@@ -121,6 +137,7 @@ class AgentChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)
     message: str = Field(min_length=1)
     attachments: list[AgentChatAttachment] = Field(default_factory=list)
+    owner_username: str = ""
 
 
 class AgentResumeRequest(BaseModel):

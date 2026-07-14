@@ -39,7 +39,7 @@ public class AgentService {
                 currentUsername
         );
         try {
-            AgentChatResponse response = agentClient.chat(request);
+            AgentChatResponse response = agentClient.chat(request, runLock.ownerUsername());
             conversationService.touchConversation(runLock.conversationId(), runLock.ownerUsername());
             // 将本次对话的关键结果落库，便于后续审计与追踪。
 

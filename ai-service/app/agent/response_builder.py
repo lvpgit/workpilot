@@ -1,6 +1,6 @@
 from urllib.parse import urlencode
 
-from app.schemas import KnowledgeContextItem
+from app.schemas import KnowledgeContextItem, MultimodalAssetContextItem
 
 _TICKET_KEYWORDS = ["失败", "故障", "error", "failed", "异常"]
 
@@ -69,6 +69,34 @@ def build_retrieval_observations(
             preview = preview[:80] + "..."
         observations.append(
             f"rag_hit_{index}=score:{score}; heading:{heading}; preview:{preview}"
+        )
+    return observations
+
+
+def build_multimodal_retrieval_observations(
+    multimodal_context: list[MultimodalAssetContextItem],
+    *,
+    error: str | None = None,
+    max_items: int = 5,
+) -> list[str]:
+    """构建多模态资源召回观测步骤，展示命中数量、分数和资源摘要预览。"""
+    observations = [
+        f"multimodal_result_count={len(multimodal_context)}",
+    ]
+    if error:
+        observations.append(f"multimodal_error={error}")
+    for index, item in enumerate(multimodal_context[:max_items], start=1):
+        score = format_score(item.score)
+        location = ""
+        if item.page_number is not None:
+            location = f"; page:{item.page_number}"
+        elif item.timestamp_seconds is not None:
+            location = f"; time:{item.timestamp_seconds:.2f}s"
+        preview = (item.vision_summary or "").strip().replace("\n", " ")
+        if len(preview) > 80:
+            preview = preview[:80] + "..."
+        observations.append(
+            f"multimodal_hit_{index}=score:{score}; file:{item.file_name or '未知文件'}{location}; preview:{preview}"
         )
     return observations
 

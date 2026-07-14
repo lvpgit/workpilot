@@ -23,9 +23,12 @@ from app.agent.nodes import (
     prepare_prompt_node,
     record_conversation_node,
     reset_turn_node,
+    retrieve_multimodal_assets_node,
     retrieve_knowledge_node,
+    route_after_knowledge_retrieval,
     rewrite_retrieval_query_node,
     route_after_llm,
+    route_after_query_rewrite,
     route_after_retrieval_decision,
     route_after_tools,
     summarize_messages_node,
@@ -43,6 +46,7 @@ STREAM_STEP_LABELS = {
     "decide_retrieval": "判断是否需要检索知识库",
     "rewrite_retrieval_query": "改写检索问题",
     "retrieve_knowledge": "检索知识库",
+    "retrieve_multimodal_assets": "检索历史视觉资源",
     "prepare_prompt": "准备模型输入",
     "summarize_messages": "压缩较早对话上下文",
     "call_llm": "生成回答",
@@ -62,6 +66,7 @@ def build_agent(checkpointer: BaseCheckpointSaver | None = None):
     agent_builder.add_node("decide_retrieval", decide_retrieval_node)
     agent_builder.add_node("rewrite_retrieval_query", rewrite_retrieval_query_node)
     agent_builder.add_node("retrieve_knowledge", retrieve_knowledge_node)
+    agent_builder.add_node("retrieve_multimodal_assets", retrieve_multimodal_assets_node)
     agent_builder.add_node("prepare_prompt", prepare_prompt_node)
     agent_builder.add_node("summarize_messages", summarize_messages_node)
     agent_builder.add_node("call_llm", call_llm_node)
@@ -79,8 +84,17 @@ def build_agent(checkpointer: BaseCheckpointSaver | None = None):
         route_after_retrieval_decision,
         ["rewrite_retrieval_query", "prepare_prompt"],
     )
-    agent_builder.add_edge("rewrite_retrieval_query", "retrieve_knowledge")
-    agent_builder.add_edge("retrieve_knowledge", "prepare_prompt")
+    agent_builder.add_conditional_edges(
+        "rewrite_retrieval_query",
+        route_after_query_rewrite,
+        ["retrieve_knowledge", "retrieve_multimodal_assets", "prepare_prompt"],
+    )
+    agent_builder.add_conditional_edges(
+        "retrieve_knowledge",
+        route_after_knowledge_retrieval,
+        ["retrieve_multimodal_assets", "prepare_prompt"],
+    )
+    agent_builder.add_edge("retrieve_multimodal_assets", "prepare_prompt")
     agent_builder.add_edge("prepare_prompt", "summarize_messages")
     agent_builder.add_edge("summarize_messages", "call_llm")
     agent_builder.add_conditional_edges(
