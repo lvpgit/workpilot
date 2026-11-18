@@ -33,6 +33,7 @@ public class KnowledgeChunkService {
     private static final Pattern CHINESE_NUMBER_HEADING_PATTERN = Pattern.compile("^([一二三四五六七八九十]+)[、.．]\\s*(\\S.{0,100})$");
     private static final Pattern ARABIC_NUMBER_HEADING_PATTERN = Pattern.compile("^(\\d{1,2})[、.．]\\s*(\\S.{0,100})$");
     private static final Pattern CHAPTER_HEADING_PATTERN = Pattern.compile("^第[一二三四五六七八九十百千万0-9]+[章节篇]\\s*(\\S.{0,100})$");
+    private static final Pattern MARKDOWN_TABLE_SEPARATOR_PATTERN = Pattern.compile("^\\s*\\|?\\s*:?-{3,}:?\\s*(?:\\|\\s*:?-{3,}:?\\s*)+\\|?\\s*$");
 
     private final KnowledgeChunkMapper knowledgeChunkMapper;
     private final KnowledgeDocumentMapper knowledgeDocumentMapper;
@@ -165,7 +166,12 @@ public class KnowledgeChunkService {
             }
             if (block.type() == ParsedDocumentBlockType.TABLE) {
                 flushAccumulator(chunks, accumulator);
-                chunks.addAll(splitBlockContent(block.text(), sectionContextFromBlock(block, sectionContext), "TABLE", block.type().name(), sourceMetadataJson(block)));
+                chunks.addAll(splitTableBlock(
+                        block.text(),
+                        sectionContextFromBlock(block, sectionContext),
+                        block.type().name(),
+                        sourceMetadataJson(block)
+                ));
                 continue;
             }
             if (block.text() == null || block.text().isBlank()) {
@@ -321,6 +327,169 @@ public class KnowledgeChunkService {
             start = Math.max(end - CHUNK_OVERLAP, start + 1);
         }
         return chunks;
+    }
+
+    /**
+     * 按 Markdown 表格的数据行切分 TABLE block，并在每个片段重复保留表题和表头。
+     *
+     * <p>普通字符窗口会把一行表格切断并制造 overlap 重复。该方法仅在识别出标准 Markdown
+     * 表头和分隔行时启用；无法识别的表格仍回退到通用切分逻辑。</p>
+     *
+     * @param content            原始表格文本，可包含表题和 Markdown 表格
+     * @param sectionContext     当前章节上下文
+     * @param sourceBlockType    来源 block 类型
+     * @param sourceMetadataJson 来源定位元数据 JSON
+     * @return 按完整表格行分组后的 chunk 草稿
+     */
+    private List<ChunkDraft> splitTableBlock(
+            String content,
+            SectionContext sectionContext,
+            String sourceBlockType,
+            String sourceMetadataJson
+    ) {
+        String normalized = content == null ? "" : content.trim();
+        if (normalized.isBlank()) {
+            return List.of();
+        }
+
+        List<String> lines = normalized.lines()
+                .map(String::trim)
+                .filter(line -> !line.isBlank())
+                .toList();
+        int headerIndex = findMarkdownTableHeaderIndex(lines);
+        if (headerIndex < 0 || headerIndex + 1 >= lines.size() || !MARKDOWN_TABLE_SEPARATOR_PATTERN.matcher(lines.get(headerIndex + 1)).matches()) {
+            return splitBlockContent(normalized, sectionContext, "TABLE", sourceBlockType, sourceMetadataJson);
+        }
+
+        String caption = String.join("\n", lines.subList(0, headerIndex));
+        String tableHeader = lines.get(headerIndex) + "\n" + lines.get(headerIndex + 1);
+        String reusablePrefix = caption.isBlank() ? tableHeader : caption + "\n" + tableHeader;
+        List<String> dataRows = lines.subList(headerIndex + 2, lines.size());
+        if (dataRows.isEmpty()) {
+            return List.of(tableChunkDraft(reusablePrefix, sectionContext, sourceBlockType, sourceMetadataJson));
+        }
+
+        List<ChunkDraft> chunks = new ArrayList<>();
+        StringBuilder current = new StringBuilder(reusablePrefix);
+        int currentRowCount = 0;
+        for (String row : dataRows) {
+            int appendLength = current.isEmpty() ? row.length() : 1 + row.length();
+            if (current.length() + appendLength <= CHUNK_SIZE) {
+                appendTableLine(current, row);
+                currentRowCount++;
+                continue;
+            }
+
+            if (currentRowCount > 0) {
+                chunks.add(tableChunkDraft(current.toString(), sectionContext, sourceBlockType, sourceMetadataJson));
+                current = new StringBuilder(reusablePrefix);
+                currentRowCount = 0;
+            }
+
+            if (current.length() + 1 + row.length() <= CHUNK_SIZE) {
+                appendTableLine(current, row);
+                currentRowCount = 1;
+                continue;
+            }
+
+            chunks.addAll(splitOversizedTableRow(reusablePrefix, row, sectionContext, sourceBlockType, sourceMetadataJson));
+        }
+
+        if (currentRowCount > 0) {
+            chunks.add(tableChunkDraft(current.toString(), sectionContext, sourceBlockType, sourceMetadataJson));
+        }
+        return chunks;
+    }
+
+    /**
+     * 查找标准 Markdown 表格的表头行；表头至少需要两个竖线分隔符。
+     *
+     * @param lines 已去除空行的表格文本行
+     * @return 表头行索引；未找到时返回 -1
+     */
+    private int findMarkdownTableHeaderIndex(List<String> lines) {
+        for (int index = 0; index < lines.size(); index++) {
+            long separatorCount = lines.get(index).chars().filter(character -> character == '|').count();
+            if (separatorCount >= 2) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 将一行表格数据追加到当前片段，保持 Markdown 的逐行结构。
+     *
+     * @param builder 当前表格片段缓冲区
+     * @param line    待追加表格行
+     */
+    private void appendTableLine(StringBuilder builder, String line) {
+        if (!builder.isEmpty()) {
+            builder.append('\n');
+        }
+        builder.append(line);
+    }
+
+    /**
+     * 处理单行本身超过 chunk 上限的极端表格行，并在每段前保留表题和表头。
+     *
+     * @param reusablePrefix    每个表格片段需要重复的表题和表头
+     * @param row                超长数据行
+     * @param sectionContext     当前章节上下文
+     * @param sourceBlockType    来源 block 类型
+     * @param sourceMetadataJson 来源定位元数据 JSON
+     * @return 该超长行对应的多个表格片段
+     */
+    private List<ChunkDraft> splitOversizedTableRow(
+            String reusablePrefix,
+            String row,
+            SectionContext sectionContext,
+            String sourceBlockType,
+            String sourceMetadataJson
+    ) {
+        int maxRowChars = CHUNK_SIZE - reusablePrefix.length() - 1;
+        if (maxRowChars <= 0) {
+            return splitBlockContent(row, sectionContext, "TABLE", sourceBlockType, sourceMetadataJson);
+        }
+
+        List<ChunkDraft> chunks = new ArrayList<>();
+        for (int start = 0; start < row.length(); start += maxRowChars) {
+            int end = Math.min(start + maxRowChars, row.length());
+            chunks.add(tableChunkDraft(
+                    reusablePrefix + "\n" + row.substring(start, end),
+                    sectionContext,
+                    sourceBlockType,
+                    sourceMetadataJson
+            ));
+        }
+        return chunks;
+    }
+
+    /**
+     * 创建带章节和来源信息的表格 chunk 草稿。
+     *
+     * @param content            表格片段内容
+     * @param sectionContext     当前章节上下文
+     * @param sourceBlockType    来源 block 类型
+     * @param sourceMetadataJson 来源定位元数据 JSON
+     * @return 表格 chunk 草稿
+     */
+    private ChunkDraft tableChunkDraft(
+            String content,
+            SectionContext sectionContext,
+            String sourceBlockType,
+            String sourceMetadataJson
+    ) {
+        return new ChunkDraft(
+                content,
+                null,
+                null,
+                "TABLE",
+                sectionContext.sectionTitle(),
+                sectionContext.headingPath(),
+                sourceBlockType,
+                sourceMetadataJson
+        );
     }
 
     /**

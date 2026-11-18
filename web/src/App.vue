@@ -187,6 +187,14 @@ type ParsedCitation = {
   score?: string
 }
 
+type DisplayCitation = {
+  raw: string
+  icon: string
+  title: string
+  description: string
+  meta: string
+}
+
 type HumanApprovalDecision = 'approve' | 'reject' | 'edit'
 
 type PendingHumanApproval = {
@@ -1443,11 +1451,32 @@ function citationSectionLabel(citation: ParsedCitation) {
   return citation.headingPath || citation.sectionTitle || ''
 }
 
-function citationScoreLabel(score?: string) {
-  if (!score || score === 'unknown') return '未知'
-  const value = Number(score)
-  if (Number.isNaN(value)) return score
-  return value.toFixed(4)
+function displayCitation(citation: string): DisplayCitation {
+  const parsed = parseCitation(citation)
+  if (parsed.kind === 'knowledge') {
+    const title = parsed.documentTitle || parsed.fileName || '知识库来源'
+    const location = citationSectionLabel(parsed)
+    const description = location || parsed.fileName || `文档 #${parsed.documentId}`
+    return {
+      raw: parsed.raw,
+      icon: 'K',
+      title,
+      description,
+      meta: '知识库'
+    }
+  }
+
+  return {
+    raw: citation,
+    icon: 'S',
+    title: '外部来源',
+    description: citation,
+    meta: '来源'
+  }
+}
+
+function citationDisplayItems(citations: string[]) {
+  return citations.map(displayCitation)
 }
 
 function createTicketFromAgent() {
@@ -2265,33 +2294,15 @@ onUnmounted(() => {
                 <details v-if="run.citations.length > 0" class="history-details">
                   <summary>引用来源 {{ run.citations.length }}</summary>
                   <div class="citation-list history-citation-list">
-                    <article v-for="citation in run.citations" :key="`${run.runId}-${citation}`" class="citation-card history-citation-card">
-                      <template v-if="parseCitation(citation).kind === 'knowledge'">
-                        <div class="citation-main">
-                          <span class="citation-icon">K</span>
-                          <div>
-                            <strong>{{ parseCitation(citation).documentTitle || '知识库引用' }}</strong>
-                            <span>
-                              {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
-                              / 片段 #{{ parseCitation(citation).chunkId }}
-                            </span>
-                            <span v-if="citationSectionLabel(parseCitation(citation))" class="citation-section">
-                              章节路径：{{ citationSectionLabel(parseCitation(citation)) }}
-                            </span>
-                            <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
-                          </div>
+                    <article v-for="source in citationDisplayItems(run.citations)" :key="`${run.runId}-${source.raw}`" class="citation-card history-citation-card">
+                      <div class="citation-main">
+                        <span class="citation-icon">{{ source.icon }}</span>
+                        <div>
+                          <strong>{{ source.title }}</strong>
+                          <span>{{ source.description }}</span>
                         </div>
-                        <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>
-                      </template>
-                      <template v-else>
-                        <div class="citation-main">
-                          <span class="citation-icon">S</span>
-                          <div>
-                            <strong>外部引用</strong>
-                            <span>{{ citation }}</span>
-                          </div>
-                        </div>
-                      </template>
+                      </div>
+                      <span class="citation-meta">{{ source.meta }}</span>
                     </article>
                   </div>
                 </details>
@@ -2434,30 +2445,15 @@ onUnmounted(() => {
                 <details v-if="agentResult.citations.length > 0" class="history-details">
                   <summary>引用来源 {{ agentResult.citations.length }}</summary>
                   <div class="citation-list history-citation-list">
-                    <article v-for="citation in agentResult.citations" :key="citation" class="citation-card history-citation-card">
-                      <template v-if="parseCitation(citation).kind === 'knowledge'">
-                        <div class="citation-main">
-                          <span class="citation-icon">K</span>
-                          <div>
-                            <strong>{{ parseCitation(citation).documentTitle || '知识库引用' }}</strong>
-                            <span>
-                              {{ parseCitation(citation).fileName || `文档 #${parseCitation(citation).documentId}` }}
-                              / 片段 #{{ parseCitation(citation).chunkId }}
-                            </span>
-                            <p v-if="parseCitation(citation).preview" class="citation-preview">{{ parseCitation(citation).preview }}</p>
-                          </div>
+                    <article v-for="source in citationDisplayItems(agentResult.citations)" :key="source.raw" class="citation-card history-citation-card">
+                      <div class="citation-main">
+                        <span class="citation-icon">{{ source.icon }}</span>
+                        <div>
+                          <strong>{{ source.title }}</strong>
+                          <span>{{ source.description }}</span>
                         </div>
-                        <span class="citation-score">相似度 {{ citationScoreLabel(parseCitation(citation).score) }}</span>
-                      </template>
-                      <template v-else>
-                        <div class="citation-main">
-                          <span class="citation-icon">S</span>
-                          <div>
-                            <strong>外部引用</strong>
-                            <span>{{ citation }}</span>
-                          </div>
-                        </div>
-                      </template>
+                      </div>
+                      <span class="citation-meta">{{ source.meta }}</span>
                     </article>
                   </div>
                 </details>

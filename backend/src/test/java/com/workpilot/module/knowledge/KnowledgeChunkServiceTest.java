@@ -7,6 +7,8 @@ import com.workpilot.pojo.entity.KnowledgeChunk;
 import com.workpilot.pojo.entity.KnowledgeDocument;
 import com.workpilot.pojo.entity.KnowledgeDocumentVersion;
 import com.workpilot.service.impl.KnowledgeChunkService;
+import com.workpilot.service.parser.ParsedDocumentBlock;
+import com.workpilot.service.parser.ParsedDocumentBlockType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -169,6 +172,56 @@ class KnowledgeChunkServiceTest {
         verify(knowledgeChunkMapper).deleteByDocumentVersionId(99L);
         verify(knowledgeDocumentMapper).updateStatus(15L, "CHUNKED");
     }
+
+    @Test
+    void chunkVersionSplitsMarkdownTableByCompleteRowsAndRepeatsHeader() throws Exception {
+        KnowledgeDocument document = KnowledgeDocument.builder()
+                .id(16L)
+                .contentText("fallback")
+                .build();
+        List<String> rows = java.util.stream.IntStream.rangeClosed(1, 8)
+                .mapToObj(index -> "| %d | %s |".formatted(index, "规则说明".repeat(45)))
+                .toList();
+        String table = "表 1 响应规则\n| 序号 | 说明 |\n| --- | --- |\n" + String.join("\n", rows);
+        String parsedBlocksJson = new ObjectMapper().writeValueAsString(List.of(
+                ParsedDocumentBlock.headingAwareBlock(ParsedDocumentBlockType.HEADING, "响应规则", 1, "响应规则"),
+                new ParsedDocumentBlock(
+                        ParsedDocumentBlockType.TABLE,
+                        table,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "响应规则",
+                        null,
+                        "application/pdf",
+                        Map.of("parser", "docling")
+                )
+        ));
+        KnowledgeDocumentVersion version = KnowledgeDocumentVersion.builder()
+                .id(100L)
+                .documentId(16L)
+                .contentText("fallback")
+                .parsedBlocksJson(parsedBlocksJson)
+                .build();
+
+        int count = service.chunk(document, version);
+
+        assertThat(count).isGreaterThan(1);
+        ArgumentCaptor<KnowledgeChunk> captor = ArgumentCaptor.forClass(KnowledgeChunk.class);
+        verify(knowledgeChunkMapper, org.mockito.Mockito.times(count)).insert(captor.capture());
+        List<KnowledgeChunk> chunks = captor.getAllValues();
+        assertThat(chunks).allSatisfy(chunk -> {
+            assertThat(chunk.getChunkType()).isEqualTo("TABLE");
+            assertThat(chunk.getContent()).contains("表 1 响应规则", "| 序号 | 说明 |", "| --- | --- |");
+            assertThat(chunk.getContent().length()).isLessThanOrEqualTo(800);
+        });
+        for (String row : rows) {
+            assertThat(chunks.stream().filter(chunk -> chunk.getContent().contains(row)).toList()).hasSize(1);
+        }
+    }
+
     @Test
     void chunkRejectsEmptyContent() {
         KnowledgeDocument document = KnowledgeDocument.builder()

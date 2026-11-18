@@ -46,6 +46,19 @@ workpilot:
     pdf-render-dpi: ${OCR_PDF_RENDER_DPI:200}
     pdf-max-vision-pages: ${OCR_PDF_MAX_VISION_PAGES:5}
     pdf-significant-image-area-ratio: ${OCR_PDF_SIGNIFICANT_IMAGE_AREA_RATIO:0.10}
+  docling:
+    enabled: ${DOCLING_ENABLED:false}
+    command: ${DOCLING_COMMAND:docling}
+    timeout-seconds: ${DOCLING_TIMEOUT_SECONDS:600}
+    document-timeout-seconds: ${DOCLING_DOCUMENT_TIMEOUT_SECONDS:300}
+    pipeline: ${DOCLING_PIPELINE:standard}
+    device: ${DOCLING_DEVICE:auto}
+    artifacts-path: ${DOCLING_ARTIFACTS_PATH:}
+    ocr: ${DOCLING_OCR:true}
+    tables: ${DOCLING_TABLES:true}
+    keep-markdown: ${DOCLING_KEEP_MARKDOWN:true}
+    markdown-output-dir: ${DOCLING_MARKDOWN_OUTPUT_DIR:uploads/docling-markdown-debug}
+    fallback-to-pdf-box: ${DOCLING_FALLBACK_TO_PDF_BOX:true}
   video-processing:
     enabled: ${VIDEO_PROCESSING_ENABLED:true}
     ffmpeg-command: ${VIDEO_FFMPEG_COMMAND:ffmpeg}

@@ -20,6 +20,7 @@ import java.net.http.HttpClient;
         QdrantProperties.class,
         EmbeddingModelProperties.class,
         OcrProperties.class,
+        DoclingProperties.class,
         AsrProperties.class,
         VideoProcessingProperties.class,
         VisionSummaryProperties.class,

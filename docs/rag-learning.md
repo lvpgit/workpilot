@@ -271,6 +271,246 @@ OCR 文本
 
 企业系统中，截图、流程图、监控图经常包含关键知识。是否处理图片取决于业务价值和成本。
 
+### 6.6 企业文档解析的分层目标
+
+企业文档解析不是把所有文件都“转成一段字符串”。解析质量至少有三个层次：
+
+```text
+1. 内容可读：拿到文字、页码、基础 metadata
+2. 结构可用：区分标题、段落、列表、表格、图片、代码和页眉页脚
+3. 语义可检索：保留章节归属、表头-表格行关系、图片说明、坐标和来源关系
+```
+
+不同层次对应不同业务需求：
+
+```text
+简单 FAQ / 纯文本制度：内容可读通常足够
+SOP、产品手册、合同、报告：需要结构可用
+含复杂表格、流程图、扫描页的知识库：需要语义可检索，必要时叠加 OCR 和 Vision
+```
+
+因此不存在“所有格式都由一个最佳解析器处理”的结论。真实企业系统通常按文件类型、页面复杂度、合规要求和成本路由到不同解析策略。
+
+### 6.7 统一中间表示：不要让下游绑定某个解析库
+
+解析库的 Markdown、JSON、HTML 都应视为“解析层输出”，而不是知识库最终数据模型。推荐在业务系统内定义稳定的统一中间表示（intermediate representation，IR），再由后续 chunk、索引和引用流程消费。
+
+```text
+原始文件
+-> 格式专用解析器
+-> 解析器原始输出（Markdown / JSON / HTML 等）
+-> 统一文档块 IR
+-> chunk
+-> embedding / 索引
+```
+
+一个通用文档块可包含：
+
+```text
+block_id
+block_type: title / paragraph / list / table / image / code / header / footer
+text
+table_html 或 table_json
+heading_path
+page_number
+sheet_name / row_range
+bbox（可选，版面坐标）
+source_uri / source_block_id
+image_ref / caption
+parser_name / parser_version
+```
+
+这样做的价值是：
+
+```text
+更换 Docling、Marker、Tika 或云解析服务时，下游 chunk 和检索逻辑不需要重写
+同一文档可保留原始解析结果，方便审计、回放和重建索引
+可以对不同解析器结果做 A/B 评估，而不是一次性替换整条 RAG 链路
+```
+
+### 6.8 常见解析器与适用边界
+
+以下不是“排名”，而是按能力边界做的选型参考。版本、许可证和部署要求会变化，上线前应以官方说明和实际样本文档验证为准。
+
+| 类型 | 代表工具/服务 | 擅长场景 | 不应期待它解决的问题 |
+| --- | --- | --- | --- |
+| 通用文本与 metadata 提取 | Apache Tika、各语言原生库 | 文件类型识别、办公文档和常规文本抽取、快速覆盖大量格式 | 复杂 PDF 的阅读顺序、表格结构、扫描页 OCR 质量 |
+| layout-aware 文档转换 | Docling、Unstructured | 标题、段落、表格、图片等版面元素；统一元素模型；多格式接入 | 所有企业模板都能零错误恢复 |
+| 高保真 PDF 转换 | Marker、专业云 OCR / Document AI | 复杂 PDF、表格、公式、扫描页，输出 Markdown / JSON / HTML | 低资源环境下的低延迟、大吞吐免费处理 |
+| OCR / 文档智能服务 | 自建 OCR、云 OCR、Document AI | 扫描件、证件、表单、印章、坐标和字段抽取 | 对图片业务含义的完整理解 |
+| Vision LLM / VLM | 多模态模型 | 图表、截图、流程图、照片的语义描述与问答补充 | 可靠替代精确 OCR、表格单元格级结构化抽取 |
+
+Docling 的核心产物是统一的 `DoclingDocument`，可将 PDF、DOCX、PPTX、图片、HTML、Markdown 等输入转换后再导出 Markdown、JSON、HTML 等格式；Marker 则重点提供 PDF 等文档到 Markdown、JSON、chunks、HTML 的转换，并能保留表格、图片和页面块结构。Apache Tika 更适合作为格式识别、metadata 与广覆盖文本提取的基础设施。[Docling 文档](https://docling-project.github.io/docling/reference/document_converter/) [Marker 官方仓库](https://github.com/datalab-to/marker) [Apache Tika](https://tika.apache.org/)
+
+### 6.9 输出格式：Markdown、JSON、HTML 各自解决什么问题
+
+它们不是互斥关系。一个成熟流程常常同时保存其中两到三种。
+
+| 输出 | 最适合的用途 | 主要优点 | 主要风险 |
+| --- | --- | --- | --- |
+| 纯文本 | 基础全文检索、兼容旧系统 | 简单、体积小 | 标题、表格、图片关系容易丢失 |
+| Markdown | LLM 上下文、标题感知切分、人工抽查 | 可读性好，标题、列表、代码和表格有轻量语义 | 复杂表格、坐标、跨页关系可能丢失或被扁平化 |
+| JSON | 程序处理、块级 metadata、引用、重建索引 | 可保留 block type、页码、层级、坐标、图片引用 | 不能直接整份塞给 LLM；schema 需要版本治理 |
+| HTML | 表格、富文本、链接、嵌套列表和页面预览 | DOM 结构明确；`table`、`thead`、`tbody`、`a`、`img` 等信息丰富 | 噪声标签、样式、脚本和网页导航需要清洗；直接 embedding HTML 标签通常效果差 |
+
+“转成 Markdown / HTML 后 LLM 更容易理解”应准确理解为：结构化标记能帮助模型区分标题、列表、表格和链接，通常比无结构纯文本更利于上下文理解；但前提是转换本身没有破坏阅读顺序或表格语义。格式转换不是解析质量的保证。
+
+HTML 特别适合两类场景：
+
+```text
+1. 原始知识来自网页、Wiki、富文本编辑器：保留 DOM 语义、链接和表格，再清理导航、广告、脚本与重复页脚。
+2. 表格需要保留行列关系：将 table HTML 或结构化 JSON 作为 block 的附属字段，按“表格标题 + 表头 + 行”生成检索文本。
+```
+
+不建议把完整 HTML 原样直接作为 chunk。应先做 DOM 清洗和语义抽取：
+
+```text
+HTML
+-> 移除 script/style/nav/footer/广告/隐藏内容
+-> 保留 article、heading、p、li、table、pre、a、img
+-> 转为统一 block
+-> 生成面向检索的 text / table_text
+```
+
+Unstructured 的元素模型也体现了这一思路：文档先被拆成 `Title`、`NarrativeText`、`Table` 等元素，表格可附带 HTML 表示，而不是只返回一段扁平文本。[Unstructured partitioning 文档](https://docs.unstructured.io/concepts/partitioning)
+
+### 6.10 企业常用路由策略
+
+推荐先做“格式路由 + 页面级降级”，而不是把所有文档统一交给最重的模型。
+
+```text
+上传文件
+-> 安全检查、MIME 检测、文件 hash、病毒扫描
+-> 判断文件格式与来源
+-> 选择解析器
+-> 评估每页 / 每个 block 的解析质量
+-> 对异常页降级到 OCR、layout parser 或 Vision
+-> 统一 block
+-> 清洗、chunk、索引
+```
+
+一个可落地的初始路由表：
+
+| 文档类型 | 默认路径 | 异常或高价值路径 |
+| --- | --- | --- |
+| TXT / Markdown | 编码检测后直接解析标题和段落 | 修复乱码、规范标题层级 |
+| HTML / Wiki | DOM 清洗后按语义标签转 block | 保留表格 HTML、链接与附件关系 |
+| DOCX / PPTX | 原生结构解析，保留标题、表格、演讲者备注 | 复杂图文页补图像摘要或 VLM |
+| XLSX / CSV | 保留工作表、表头、行范围、公式结果 | 按业务主键或记录行构造 table chunk |
+| 有文本层 PDF | 先做文本层 + layout 分析 | 多栏、表格、公式、阅读顺序异常时切到高保真 PDF 解析 |
+| 扫描或混合 PDF | 按页判断文本层质量，再 OCR | 关键图片、图表、表单叠加 Vision 或字段抽取 |
+| 图片 | OCR + 图片 metadata | 对图表、流程图、现场照片生成视觉摘要并保留原图引用 |
+
+“按页混合”很重要：同一 PDF 可能前十页是电子文本、后两页是扫描附件，也可能文本充足但同时含有必须理解的流程图。不要因为整份文件被识别为 PDF，就只走一种处理方式。
+
+页面质量可先用简单规则判断：
+
+```python
+def choose_page_pipeline(page):
+    if page.text_char_count < 30 or page.text_garbled_ratio > 0.25:
+        return "ocr_or_layout"
+    if page.has_complex_table or page.reading_order_suspect:
+        return "high_fidelity_layout"
+    if page.has_meaningful_image:
+        return "text_plus_vision"
+    return "text_layer"
+```
+
+规则只负责初筛。高价值文档还应允许人工指定解析策略，例如“合同必须走表格和 OCR 增强”“技术手册必须保留代码块和图片”。
+
+### 6.11 解析、切分与索引的衔接
+
+解析后的 block 不等于最终 chunk。二者职责不同：
+
+```text
+block：忠实表达原文版面或结构元素
+chunk：为检索和 LLM 上下文设计的知识单元
+```
+
+推荐规则：
+
+```text
+标题 block：更新 heading_path，通常不单独索引
+短段落 block：与同章节相邻段落合并，直到达到目标 token 范围
+长段落 block：在句子或子标题边界继续切分
+列表 block：保留列表前的说明和层级
+表格 block：保留表题 + 表头；按行、按业务记录或按小表切分
+图片 block：保留 OCR 文本、caption、vision summary、原图 URI 和页码
+代码 block：不与普通段落混切，保留语言和文件/章节上下文
+```
+
+表格的两份表示通常都值得保留：
+
+```text
+table_html / table_json：用于前端预览、精确回源、后续结构化问答
+table_text：用于文本 embedding 和 hybrid retrieval
+```
+
+例如：
+
+```text
+表题：故障等级响应要求
+表头：等级 | 首次响应 | 升级规则
+检索文本：故障等级=P0；首次响应=15 分钟；升级规则=立即通知值班负责人。
+```
+
+### 6.12 解析质量评估、降级与运营
+
+解析器选型不能只看 Demo 效果。应建立一组有代表性的“金标文档集”：普通 PDF、多栏 PDF、扫描件、图文 PDF、复杂表格、DOCX、PPTX、XLSX、网页导出和内部模板。
+
+至少分三层评估：
+
+```text
+解析层：文字完整性、阅读顺序、标题层级、表格还原、页码/坐标、图片关联
+检索层：目标片段 Recall@K、表格和图片相关问题的命中率
+问答层：答案正确性、引用可回源性、无答案准确率、延迟与单页成本
+```
+
+建议保存以下可观测信息：
+
+```text
+parser_name / parser_version / model_version
+route_reason
+page_count / parsed_block_count / image_count / table_count
+ocr_used / vision_used / fallback_used
+parse_duration / index_duration / error_reason
+raw_artifact_uri（Markdown、JSON 或 HTML 原始解析产物）
+```
+
+生产上还要有明确的失败策略：
+
+```text
+解析失败：文档状态标为 FAILED，保留失败原因，可重试
+部分页失败：索引成功页，同时标记不完整范围，避免伪装成完整知识
+高成本增强失败：降级为基础文本索引，并让运营人员可见
+解析器升级：按 parser_version 筛选受影响文档，异步重建而不是覆盖原产物
+```
+
+### 6.13 企业选型原则
+
+选解析方案时，优先回答这些问题，而不是先问“哪个库最强”：
+
+```text
+文档主要来自哪里，格式和模板是否稳定？
+是否有扫描件、多栏、表格、公式、图表或图片问答需求？
+数据是否允许出网？是否要求私有化部署？
+需要每页坐标、表格单元格、原图回源，还是只需要正文问答？
+日均页数、峰值吞吐、可接受的入库延迟和 GPU 成本是多少？
+是否需要保留旧解析结果并支持重新解析？
+许可证是否允许商业使用，模型和依赖是否可审计？
+```
+
+一个务实的演进路线通常是：
+
+```text
+第一步：原生轻量解析覆盖 TXT / Markdown / DOCX / XLSX / HTML
+第二步：为 PDF 接入 layout-aware 解析器，并保留按页 OCR 降级
+第三步：对图表、扫描附件和高价值页面引入 Vision / 文档智能服务
+第四步：用真实评估集决定哪些格式值得走高成本解析，而不是全量默认开启
+```
+
+核心原则是：解析器是可替换的上游能力；统一 block、版本治理、质量评估和回源 metadata 才是企业知识库长期可控的基础。
+
 ## 7. 清洗与规范化
 
 ### 7.1 目标
