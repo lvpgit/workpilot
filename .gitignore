@@ -19,3 +19,10 @@ data/
 ai-service/checkpoints
 ai-service/fine_tuning/outputs
 ai-service/wandb/offline-run-20260625_170738-4ulkxvoi
+output/resume
+/tmp
+
+# Local project notes and handoff material
+/docs/
+/HANDOFF.md
+/PROJECT_OVERVIEW.md
