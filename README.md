@@ -100,3 +100,7 @@ npm run dev
 - 前端类型检查与构建：在 `web/` 运行 `npm run build`。
 - 检索评估：在 `ai-service/` 运行 `python -m evaluation.evaluate_rag`，需提前导入[评估用例](ai-service/evaluation/rag_cases.json)对应的知识文档。
 - [模型微调脚本](ai-service/fine_tuning/)包含重排序与文本向量模型的训练示例，不是启动应用的前置步骤。
+
+## 作者与维护者
+
+[lvpin (@lvpgit)](https://github.com/lvpgit)
