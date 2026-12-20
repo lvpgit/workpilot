@@ -255,7 +255,7 @@ public class VectorStoreServiceImpl implements VectorStoreService {
                                         )
                                 ),
                                 "sparse_vectors", Map.of(
-                                        SPARSE_VECTOR_NAME, Map.of()
+                                        SPARSE_VECTOR_NAME, Map.of("modifier", "idf")
                                 )
                         ))
                         .retrieve()

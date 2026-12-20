@@ -1,6 +1,8 @@
 from functools import lru_cache
 import logging
+import re
 from time import perf_counter
+from unicodedata import normalize
 
 from fastembed import SparseTextEmbedding
 from langchain.embeddings import init_embeddings
@@ -49,16 +51,36 @@ def get_sparse_embedding_model() -> SparseTextEmbedding:
     功能描述：加载 FastEmbed sparse embedding 模型。
     返回值描述：返回可复用的 sparse embedding 模型实例。
     """
+    # 默认英文停用词和词干处理会误删 IT 等业务缩写。
+    options = {"disable_stemmer": True} if config.sparse_embedding_model.lower() == "qdrant/bm25" else {}
     return SparseTextEmbedding(
         model_name=config.sparse_embedding_model,
         specific_model_path=config.sparse_embedding_model_path,
+        **options,
     )
 
 
-def embed_sparse_text(text: str) -> SparseEmbeddingVector:
+def tokenize_bm25(text: str) -> str:
+    """将文档或查询切成空格分隔的 BM25 词项，保留缩写、数字和完整错误码。"""
+    import jieba
+
+    # 只切中文，避免把紧邻中文的 VPN、S2 等标识符拆开。
+    parts = re.split(r"([\u3400-\u9fff]+)", normalize("NFKC", text).lower())
+    tokens = []
+    for index, part in enumerate(parts):
+        if index % 2:
+            tokens.extend(jieba.cut_for_search(part, HMM=False))
+        else:
+            # FastEmbed 会按连字符拆词；额外保留 pur_301，兼顾整码和分段匹配。
+            tokens.extend(re.findall(r"\w+", part))
+            tokens.extend(code.replace("-", "_") for code in re.findall(r"\w+(?:-\w+)+", part))
+    return " ".join(tokens)
+
+
+def embed_sparse_text(text: str, *, is_document: bool = False) -> SparseEmbeddingVector:
     """
     功能描述：将文本转换为 Qdrant sparse vector 需要的 indices 和 values。
-    参数描述：text 为待向量化文本。
+    参数描述：text 为原文，默认编码查询，入库或重建索引时指定 is_document=True。
     返回值描述：返回稀疏向量结构。
     """
     normalized_text = text.strip()
@@ -66,7 +88,12 @@ def embed_sparse_text(text: str) -> SparseEmbeddingVector:
         raise ValueError("稀疏向量化文本不能为空")
 
     started_at = perf_counter()
-    sparse_vector = next(get_sparse_embedding_model().embed([normalized_text]))
+    if config.sparse_embedding_model.lower() == "qdrant/bm25":
+        normalized_text = tokenize_bm25(normalized_text)
+    model = get_sparse_embedding_model()
+    # BM25 文档侧计算词频与长度权重；查询侧只编码词项，IDF 由 Qdrant 计算。
+    encode = model.embed if is_document else model.query_embed
+    sparse_vector = next(encode([normalized_text]))
     elapsed_ms = round((perf_counter() - started_at) * 1000)
     indices = sparse_vector.indices.tolist()
     values = sparse_vector.values.tolist()
@@ -87,4 +114,4 @@ def embed_knowledge_text(text: str) -> tuple[list[float], SparseEmbeddingVector]
     参数描述：text 为知识片段索引文本。
     返回值描述：返回 dense 向量和 sparse 向量。
     """
-    return embed_text(text), embed_sparse_text(text)
+    return embed_text(text), embed_sparse_text(text, is_document=True)

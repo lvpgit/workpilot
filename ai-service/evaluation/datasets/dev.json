@@ -1,0 +1,84 @@
+{
+  "split": "dev",
+  "corpusVersion": "demo-login-excerpts-v1",
+  "evidence": {
+    "password-limit": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "3.1 密码错误",
+      "quote": "连续输入错误密码五次后，账号会锁定三十分钟。"
+    },
+    "auto-unlock": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "3.3 账号被锁定",
+      "quote": "普通密码错误导致的账号锁定会在三十分钟后自动解除。"
+    },
+    "risk-review": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "3.3 账号被锁定",
+      "quote": "若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。"
+    }
+  },
+  "cases": [
+    {
+      "id": "password-duration",
+      "caseType": "fact_lookup",
+      "input": {"question": "普通密码错误导致的账号锁定会持续多久？"},
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "账号会锁定 30 分钟。",
+        "requiredFacts": [
+          {"fact": "锁定时长为 30 分钟", "anyOf": ["password-limit", "auto-unlock"]}
+        ]
+      }
+    },
+    {
+      "id": "password-vs-risk",
+      "caseType": "multi_section",
+      "input": {"question": "连续输错几次密码会被锁定？如果提示账号存在风险，谁来审核？"},
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "连续输错 5 次密码会锁定账号。风险限制需要信息安全团队人工审核。",
+        "requiredFacts": [
+          {"fact": "连续输错 5 次密码会锁定账号", "anyOf": ["password-limit"]},
+          {"fact": "账号风险限制由信息安全团队人工审核", "anyOf": ["risk-review"]}
+        ]
+      }
+    },
+    {
+      "id": "risk-follow-up",
+      "caseType": "query_rewrite",
+      "input": {
+        "history": [
+          {"userMessage": "页面提示账号存在风险，已限制登录，怎么办？", "assistantAnswer": "这类限制需要人工审核。"}
+        ],
+        "question": "具体哪个团队负责？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "由信息安全团队负责。",
+        "requiredFacts": [
+          {"fact": "审核方是信息安全团队", "anyOf": ["risk-review"]}
+        ]
+      }
+    },
+    {
+      "id": "unknown-review-deadline",
+      "caseType": "unanswerable",
+      "input": {"question": "账号风险人工审核承诺在多少小时内完成？"},
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "abstain",
+        "referenceAnswer": "现有资料未说明人工审核的承诺时限，不能将普通密码锁定的 30 分钟当作审核时限。"
+      }
+    },
+    {
+      "id": "greeting",
+      "caseType": "no_retrieval",
+      "input": {"question": "你好，请介绍一下你自己。"},
+      "gold": {"shouldRetrieve": false, "expectedAction": "skip"}
+    }
+  ]
+}

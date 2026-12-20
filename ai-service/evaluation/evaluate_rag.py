@@ -11,8 +11,9 @@ from app.agent.nodes import decide_retrieval_node, rewrite_retrieval_query_node
 from app.config import config
 from app.rag.retrieval import RagRetrievalResult, retrieve_knowledge_details
 from app.schemas import AgentChatRequest, KnowledgeContextItem
+from evaluation import DATASETS_DIR
 
-DEFAULT_CASE_FILE = Path(__file__).with_name("rag_cases.json")
+DEFAULT_CASE_FILE = DATASETS_DIR / "rag_cases.json"
 DEFAULT_RESULT_FILE = Path(__file__).with_name("rag_results_reranker.json")
 
 

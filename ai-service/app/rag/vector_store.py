@@ -64,6 +64,31 @@ def search_similar_chunks(query_embedding: list[float], top_k: int = 5) -> list[
     return [to_knowledge_context(item.payload or {}, item.score) for item in search_result]
 
 
+def search_sparse_chunks(
+    query_sparse_embedding: SparseEmbeddingVector, top_k: int = 5,
+) -> list[KnowledgeContextItem]:
+    """用 BM25 稀疏查询向量单独检索 Qdrant，按得分返回最多 top_k 个生效片段。"""
+    from qdrant_client import models
+
+    if not query_sparse_embedding.indices or not query_sparse_embedding.values:
+        raise ValueError("稀疏查询向量不能为空")
+    if top_k <= 0:
+        raise ValueError("检索数量必须大于 0")
+
+    # 与 RRF 的稀疏分支共用向量字段和版本过滤条件，不套用稠密向量的相似度阈值。
+    points = get_qdrant_client().query_points(
+        collection_name=config.qdrant_collection,
+        query=models.SparseVector(
+            indices=query_sparse_embedding.indices, values=query_sparse_embedding.values,
+        ),
+        using="sparse",
+        query_filter=active_knowledge_filter(),
+        with_payload=True,
+        limit=top_k,
+    ).points
+    return [to_knowledge_context(point.payload or {}, point.score) for point in points]
+
+
 def search_hybrid_chunks(
     query_embedding: list[float],
     query_sparse_embedding: SparseEmbeddingVector,

@@ -12,11 +12,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class RagRetrievalResult:
-    """功能描述：保存 RAG 原始召回、向量阈值过滤和最终精排结果。"""
+    """保存原始召回、过滤和最终排名，标明是否因重排异常使用了回退结果。"""
 
     raw_results: list[KnowledgeContextItem]
     filtered_results: list[KnowledgeContextItem]
     final_results: list[KnowledgeContextItem]
+    rerank_fallback: bool = False
 
 
 def retrieve_knowledge(query: str, top_k: int | None = None) -> list[KnowledgeContextItem]:
@@ -33,9 +34,9 @@ def retrieve_knowledge_details(
     top_k: int | None = None,
 ) -> RagRetrievalResult:
     """
-    功能描述：对用户问题执行向量检索，并同时返回原始召回结果和阈值过滤后的知识片段。
+    功能描述：执行知识库检索，保留各阶段的片段顺序和重排回退状态。
     参数描述：query 为用户问题，top_k 为可选的最大召回数量。
-    返回值描述：返回包含原始召回结果和过滤后结果的 RAG 检索详情。
+    返回值描述：返回原始召回、过滤、最终结果及重排是否发生回退。
     """
     normalized_query = query.strip()
     if not normalized_query:
@@ -63,6 +64,7 @@ def retrieve_knowledge_details(
         else filter_by_score_threshold(results, config.rag_score_threshold)
     )
     final_results = filtered_results
+    rerank_fallback = False
 
     # 开启重排序时，对原始 TopK 候选进行精排，避免固定向量阈值提前丢弃有效片段。
     if config.rag_rerank_enabled:
@@ -79,6 +81,7 @@ def retrieve_knowledge_details(
                 config.rag_rerank_score_threshold,
             )
         except Exception as error:
+            rerank_fallback = True
             logger.exception(
                 "RAG 重排序失败，降级为使用向量阈值过滤结果，异常类型=%s",
                 type(error).__name__,
@@ -98,6 +101,7 @@ def retrieve_knowledge_details(
         raw_results=results,
         filtered_results=filtered_results,
         final_results=final_results,
+        rerank_fallback=rerank_fallback,
     )
 
 

@@ -59,6 +59,7 @@ class RetrievalTest(TestCase):
             item.content for item in result.filtered_results
         ])
         self.assertEqual(result.filtered_results, result.final_results)
+        self.assertFalse(result.rerank_fallback)
 
     @patch("app.rag.retrieval.rerank_knowledge")
     @patch("app.rag.retrieval.config.rag_rerank_provider", "llm")
@@ -111,14 +112,16 @@ class RetrievalTest(TestCase):
     @patch("app.rag.retrieval.search_similar_chunks")
     @patch("app.rag.retrieval.embed_text", return_value=[0.1, 0.2])
     def test_retrieve_knowledge_falls_back_when_rerank_fails(self, _, search_similar_chunks, __):
+        """重排异常时使用过滤后的片段，同时让采集程序能识别这次回退。"""
         search_similar_chunks.return_value = [
             KnowledgeContextItem(content="高相关片段", score=0.91),
             KnowledgeContextItem(content="低相关片段", score=0.12),
         ]
 
-        result = retrieve_knowledge("支付失败怎么处理？")
+        result = retrieve_knowledge_details("支付失败怎么处理？")
 
-        self.assertEqual(["高相关片段"], [item.content for item in result])
+        self.assertEqual(["高相关片段"], [item.content for item in result.final_results])
+        self.assertTrue(result.rerank_fallback)
 
     @patch("app.rag.retrieval.config.rag_rerank_enabled", False)
     @patch("app.rag.retrieval.config.rag_hybrid_enabled", True)
