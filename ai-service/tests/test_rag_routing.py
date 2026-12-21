@@ -51,6 +51,56 @@ class RoutingTest(TestCase):
         skipped = Record(id="x", question="你好", expected=RouteGold(route="direct"), actual=None)
         self.assertIn("覆盖 0/1", build_report([skipped], "rules"))
 
+    @patch("app.agent.nodes.get_llm_model")
+    def test_ambiguous_intents_do_not_short_circuit(self, model):
+        """制度与图片、工单查询发生冲突时不抢答，单纯找图和查工单仍可走规则。"""
+        for question in (
+            "请根据之前发的截图和差旅规定核对报销金额。",
+            "上次上传的截图中 VPN 访问失败，应该怎么办？",
+            "按公司规范，工单处理有哪些前置条件？",
+            "把工单 42 的状态改成已解决。",
+        ):
+            with self.subTest(question=question):
+                self.assertIsNone(predict(RouteInput(question=question), "rules"))
+        self.assertEqual(predict(RouteInput(question="之前上传的截图里有什么？"), "rules").route, "multimodal")
+        self.assertEqual(predict(RouteInput(question="查一下最近的工单"), "rules").tool_hint, "search_tickets")
+        model.assert_not_called()
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_mixed_question_reaches_router(self, model):
+        """双路题在完整评测中由模型选来源，而不是由规则先后顺序决定。"""
+        invoke = model.return_value.with_structured_output.return_value.invoke
+        invoke.return_value = SourceRouteDecision(route="both", reason="读取图片并对照制度")
+        for case in self.cases.values():
+            if case.gold.route == "both":
+                with self.subTest(case=case.id):
+                    result = predict(case.input, "baseline")
+                    self.assertEqual((result.origin, result.route, result.should_retrieve), ("llm", "both", True))
+
+    @patch.object(config, "rag_context_reuse_enabled", True)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_recent_evidence_reaches_router_even_for_policy_keywords(self, model):
+        """同一个制度问题需要将不同片段交给模型判断，不能凭关键词强制重新检索。"""
+        invoke = model.return_value.with_structured_output.return_value.invoke
+        for case_id, route in (("reuse-refund", "reuse_recent"), ("insufficient-refund", "rag")):
+            item = self.cases[case_id].input
+            self.assertIsNone(predict(item, "rules"))
+            invoke.return_value = SourceRouteDecision(route=route, reason="检查片段是否包含下一步操作")
+            prediction = predict(item, "baseline")
+            self.assertEqual((prediction.origin, prediction.route), ("llm", route))
+            self.assertIn(item.recent_knowledge[0].content, invoke.call_args.args[0][-1]["content"])
+        self.assertEqual(invoke.call_count, 2)
+
+    @patch.object(config, "rag_context_reuse_enabled", False)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_disabled_reuse_keeps_policy_rule(self, model):
+        """关闭复用时，规则评测和完整路由都不应为旧片段额外请求模型。"""
+        item = self.cases["reuse-refund"].input
+        for mode in ("rules", "baseline"):
+            prediction = predict(item, mode)
+            self.assertEqual((prediction.origin, prediction.route), ("rule", "rag"))
+        model.assert_not_called()
+
     @patch.object(config, "rag_context_reuse_enabled", True)
     @patch("app.agent.nodes.get_llm_model")
     def test_history_and_evidence_without_labels(self, model):

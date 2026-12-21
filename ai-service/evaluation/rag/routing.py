@@ -109,7 +109,7 @@ class Record(DatasetModel):
 def predict(item: RouteInput, mode: Mode) -> Prediction | None:
     """重建路由节点输入；规则模式在未命中时停止，其余模式走线上同一决策逻辑。"""
     if mode == "rules":
-        result = match_route_rule(item.question)
+        result = match_route_rule(item.question, has_recent_knowledge=bool(item.recent_knowledge))
         if result is None:
             return None
     else:

@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command
 
 from app.agent import workflow
+from app.agent.nodes import QueryRewriteResult, SourceRouteDecision
 from app.agent.workflow import (
     delete_agent_checkpoint,
     run_agent,
@@ -119,6 +120,26 @@ class ResumeStreamingAgent:
         }})
 
 
+def _routing_model(router_llm, bound_model, follow_up_query: str | None = None) -> Mock:
+    """组合路由和回答模拟器，返回按输出类型独立处理查询改写的模型。"""
+    def rewrite(messages):
+        """单轮保留原话，带历史的改写请求返回用例指定的独立检索词。"""
+        prompt = messages[-1]["content"]
+        query = follow_up_query if follow_up_query and "最近对话历史：" in prompt else prompt
+        return QueryRewriteResult(query=query, reason="模拟检索词改写")
+
+    # 首轮也可能改写，不能让改写调用消耗下一轮的路由判断。
+    rewriter = Mock()
+    rewriter.invoke.side_effect = rewrite
+    model = Mock()
+    model.with_structured_output.side_effect = {
+        SourceRouteDecision: router_llm,
+        QueryRewriteResult: rewriter,
+    }.__getitem__
+    model.bind_tools.return_value = bound_model
+    return model
+
+
 class WorkflowTest(TestCase):
     def setUp(self):
         self.checkpointer_provider_patcher = patch.object(
@@ -145,7 +166,6 @@ class WorkflowTest(TestCase):
 
     def create_model(self, *responses, should_retrieve=True):
         """创建带结构化路由和工具绑定能力的 LLM mock。"""
-        model = Mock()
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(
             should_retrieve=should_retrieve,
@@ -154,9 +174,7 @@ class WorkflowTest(TestCase):
         )
         bound_model = Mock()
         bound_model.invoke.side_effect = responses
-        model.with_structured_output.return_value = router_llm
-        model.bind_tools.return_value = bound_model
-        return model, bound_model
+        return _routing_model(router_llm, bound_model), bound_model
 
     @patch("app.agent.nodes.retrieve_knowledge")
     @patch("app.agent.nodes.get_llm_model")
@@ -295,26 +313,19 @@ class WorkflowTest(TestCase):
         get_llm_model,
         retrieve_knowledge,
     ):
+        """验证首轮按原话检索，第二轮用补全后的问题再次检索。"""
         router_llm = Mock()
         router_llm.invoke.return_value = Mock(
             should_retrieve=True,
             should_reuse_recent_context=False,
             reason="追问涉及企业制度且最近片段不足",
         )
-        rewrite_llm = Mock()
-        rewrite_llm.invoke.return_value = Mock(
-            query="临时权限最长可以申请多少天？",
-            reason="补充省略的临时权限主题",
-        )
         bound_model = Mock()
         bound_model.invoke.side_effect = [
             AIMessage(content="请在权限平台提交申请。"),
             AIMessage(content="最长可以申请 30 天。"),
         ]
-        model = Mock()
-        model.with_structured_output.side_effect = [router_llm, rewrite_llm]
-        model.bind_tools.return_value = bound_model
-        get_llm_model.return_value = model
+        get_llm_model.return_value = _routing_model(router_llm, bound_model, "临时权限最长可以申请多少天？")
         retrieve_knowledge.side_effect = [
             [KnowledgeContextItem(content="权限申请说明")],
             [],
@@ -330,6 +341,7 @@ class WorkflowTest(TestCase):
             message="最长可以申请几天？",
         ))
 
+        self.assertEqual("临时权限怎么申请？", retrieve_knowledge.call_args_list[0].args[0])
         self.assertEqual(
             "临时权限最长可以申请多少天？",
             retrieve_knowledge.call_args_list[1].args[0],
@@ -344,6 +356,7 @@ class WorkflowTest(TestCase):
         get_llm_model,
         retrieve_knowledge,
     ):
+        """验证复用足够的历史片段时不再查库，回答仍保留引用。"""
         context = KnowledgeContextItem(
             document_id=7,
             document_title="权限申请说明",
@@ -364,10 +377,7 @@ class WorkflowTest(TestCase):
             AIMessage(content="临时权限最长可以申请 30 天。"),
             AIMessage(content="最长可以申请 30 天。"),
         ]
-        model = Mock()
-        model.with_structured_output.return_value = router_llm
-        model.bind_tools.return_value = bound_model
-        get_llm_model.return_value = model
+        get_llm_model.return_value = _routing_model(router_llm, bound_model)
         retrieve_knowledge.return_value = [context]
         conversation_id = "conv-reuse-recent-knowledge"
 
@@ -393,6 +403,7 @@ class WorkflowTest(TestCase):
         get_llm_model,
         retrieve_knowledge,
     ):
+        """验证普通追问可看到前一轮对话，但不会继承上轮的知识引用。"""
         router_llm = Mock()
         router_llm.invoke.side_effect = [
             Mock(
@@ -411,10 +422,7 @@ class WorkflowTest(TestCase):
             AIMessage(content="第一轮回答"),
             AIMessage(content="第二轮回答"),
         ]
-        model = Mock()
-        model.with_structured_output.return_value = router_llm
-        model.bind_tools.return_value = bound_model
-        get_llm_model.return_value = model
+        get_llm_model.return_value = _routing_model(router_llm, bound_model)
         retrieve_knowledge.return_value = [self.context]
         conversation_id = "conv-memory"
 

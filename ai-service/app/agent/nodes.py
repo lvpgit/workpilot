@@ -93,12 +93,6 @@ _TICKET_QUERY_INTENT_KEYWORDS = [
     "有哪些",
     "有没有",
     "最近",
-    "状态",
-    "优先级",
-    "高优先级",
-    "处理中",
-    "已解决",
-    "已关闭",
 ]
 _WEB_SEARCH_SIGNAL_KEYWORDS = [
     "最近",
@@ -187,6 +181,8 @@ _MULTIMODAL_ASSET_KEYWORDS = [
     "视频里",
     "图里",
     "截图里",
+    "图中",
+    "图上",
 ]
 _MULTIMODAL_ASSET_HISTORY_KEYWORDS = [
     "之前",
@@ -199,6 +195,11 @@ _MULTIMODAL_ASSET_HISTORY_KEYWORDS = [
     "查找",
     "包含",
 ]
+# 这些词只表示可能需要额外判断，不能仅凭它们强制选知识库或双路。
+_POLICY_OR_COMPARISON_KEYWORDS = (
+    "制度", "规范", "规定", "政策", "规则", "标准", "流程", "手册", "合规",
+    "结合", "对照", "对比", "依据", "判断", "审批", "要求",
+)
 
 
 class SourceRouteDecision(BaseModel):
@@ -269,10 +270,13 @@ def decide_retrieval_node(state: AgentState) -> dict:
     return route_with_details(state).update
 
 
-def match_route_rule(message: str) -> RouteResult | None:
-    """仅检查当前问题是否命中确定性规则，未命中返回 None，不调用模型。"""
+def match_route_rule(message: str, *, has_recent_knowledge: bool = False) -> RouteResult | None:
+    """根据本轮问题和历史片段是否存在匹配规则，需检查证据或意图时返回 None。"""
     decision = _classify_high_confidence_source_route(message.strip())
     if decision is None:
+        return None
+    # 规则只识别主题，无法判断上一轮片段是否已经足够回答本轮问题。
+    if decision.route == "rag" and config.rag_context_reuse_enabled and has_recent_knowledge:
         return None
     logger.info("LangGraph 命中路由规则，route=%s，reason=%s", decision.route, decision.reason)
     return RouteResult(_build_source_route_state(decision, []), "rule", decision)
@@ -287,59 +291,37 @@ def route_with_details(
     if not normalized_message:
         raise ValueError("用户问题不能为空")
 
-    rule = match_route_rule(normalized_message)
+    recent_knowledge_context = state.get("recent_knowledge_context", []) if config.rag_context_reuse_enabled else []
+    rule = match_route_rule(normalized_message, has_recent_knowledge=bool(recent_knowledge_context))
     if rule is not None:
         return rule
 
     try:
-        recent_knowledge_context = (
-            state.get("recent_knowledge_context", [])
-            if config.rag_context_reuse_enabled
-            else []
-        )
         router_llm = get_llm_model().with_structured_output(decision_type)
         decision = router_llm.invoke([
             {
                 "role": "system",
-                "content": f"""你负责判断当前用户问题应该使用哪一种信息来源。
+                "content": f"""为本轮问题选择一个信息来源 route，不回答问题，不执行工具。
+历史对话只用来理解指代和用户说过的事，不能当作企业知识片段。
 
-可选 route：
-- rag：需要检索企业内部知识库。适用于企业内部制度、流程、操作手册、业务规则、产品使用方式、故障排查、内部知识问答。
-- multimodal：需要检索历史图片、截图、PDF 页面图或视频关键帧。适用于询问“之前上传的图片/截图/视频画面/页面图里有什么”。
-- both：同时需要企业知识库和历史视觉资源。适用于需要结合制度文档与历史图片、截图、视频帧共同回答的问题。
-- reuse_recent：同一会话最近知识片段已经足够回答当前问题。
-- tool：问题应交给工具处理，例如工单查询、联网搜索、当前时间等。
-- direct：问候、闲聊、通用常识、无需企业知识库和工具即可回答的问题。
+- direct：问候、通用知识、普通写作或只需回忆对话内容（如用户自己的偏好）。
+- tool：需要实时数据或实际操作。查询、创建、修改工单状态分别建议 search_tickets、
+  create_ticket、update_ticket_status；查询外部最新消息建议 web_search。询问办理规范不属于操作。
 
-route=rag：
-- 企业内部制度、流程、操作手册、业务规则。
-- 产品使用方式、故障排查、内部知识问答。
-- 需要根据企业文档才能准确回答的问题。
+其余问题分别判断两件事：是否需要查看历史视觉材料？是否需要企业知识？
+- 视觉材料包括以前上传的图片、截图、PDF 页面图和视频画面，可能由上文指代。
+  仅提到系统页面、支付失败等现象，不要假设存在截图。
+- 企业知识包括内部制度、业务规则、操作流程和故障排查手册。
+- 两者都需要选 both。例如需从图中读取事实，再依据企业标准作判断，不能只查其中一路。
+- 只需查找或读取历史画面选 multimodal。只需企业知识默认选 rag。
 
-route=multimodal：
-- 用户询问之前上传过的图片、截图、照片、PDF 页面图、视频画面或关键帧。
-- 用户要求查找包含某个视觉元素、页面、报错弹窗、证件、界面的历史附件。
-- 问题重点是历史视觉资源本身，而不是企业制度知识。
-
-route=both：
-- 既需要检索企业知识库，又需要查找历史视觉资源。
-- 例如根据历史截图判断某个内部系统问题，并结合企业排障流程给出建议。
-
-route=tool：
-- 查询工单、工单状态、工单优先级、最近工单、指定工单等业务数据时，tool_hint=search_tickets。
-- 涉及外部互联网、最新消息、新闻资讯、公开产品动态的问题，tool_hint=web_search。
-- 修改工单状态、关闭工单、解决工单、重新打开工单等写操作时，tool_hint=update_ticket_status。
-- 时间、天气等应通过专用工具获取的实时问题，使用最合适的可用工具。
-
-route=direct：
-- 问候、闲聊。
-- 通用知识问题。
-- 与企业内部知识无关的问题。
+仅当不需要其他来源，且“最近知识片段”正文明确覆盖全部所问事实时，才将 rag 改为 reuse_recent。
+逐项核对对象、适用条件、时间所指的环节和所有子问题。标题相同、话题相关或只回答一部分都不够。
+例如片段只给出申请截止时间，不能据此推断审批完成时间。缺少依据或不确定时选 rag。
+选 reuse_recent 时在 reason 中简述片段编号和支持复用的事实，其他情况简述所需来源。
 
 可用工具：
-{_format_available_tools_for_router()}
-
-只判断信息来源，不要回答用户问题。""",
+{_format_available_tools_for_router()}""",
             },
             {
                 "role": "user",
@@ -377,7 +359,7 @@ route=direct：
 
 
 def _is_ticket_business_query(message: str) -> bool:
-    """判断用户问题是否属于工单业务数据查询，命中时应跳过 RAG 并交给工具选择阶段。"""
+    """检查问题是否有工单查询意图，单独提及状态或优先级不代表要查询。"""
     lowered = message.lower()
     has_ticket_keyword = any(keyword in lowered for keyword in _TICKET_QUERY_KEYWORDS)
     has_query_intent = any(keyword in lowered for keyword in _TICKET_QUERY_INTENT_KEYWORDS)
@@ -411,28 +393,35 @@ def _is_refund_policy_query(message: str) -> bool:
     return has_refund_subject and has_policy_signal
 
 
-def _is_multimodal_asset_query(message: str) -> bool:
-    """判断用户问题是否在查找或追问历史视觉附件资源。"""
-    lowered = message.lower()
-    has_visual_subject = any(keyword in lowered for keyword in _MULTIMODAL_ASSET_KEYWORDS)
-    has_history_signal = any(keyword in lowered for keyword in _MULTIMODAL_ASSET_HISTORY_KEYWORDS)
-    return has_visual_subject and has_history_signal
-
-
 def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision | None:
-    """对低误伤的高置信场景做确定性信息来源路由，避免常见工具查询误入 RAG。"""
-    if _is_ticket_business_query(message):
+    """只为本轮意图明确的问题返回快捷路由，多个来源可能同时适用时交给模型。"""
+    visual = any(keyword in message for keyword in _MULTIMODAL_ASSET_KEYWORDS)
+    ticket = _is_ticket_business_query(message)
+    access = _is_internal_access_policy_query(message)
+    refund = _is_refund_policy_query(message)
+    if (visual or ticket) and any(keyword in message for keyword in _POLICY_OR_COMPARISON_KEYWORDS):
+        return None
+    if visual:
+        # 先排除与业务查询、内部知识的冲突，不能由规则的排列顺序决定只查哪一路。
+        refers_to_history = any(word in message for word in _MULTIMODAL_ASSET_HISTORY_KEYWORDS)
+        if ticket or access or refund or not refers_to_history:
+            return None
+        return SourceRouteDecision(
+            route="multimodal",
+            reason="问题在查找或追问历史视觉附件资源",
+        )
+    if ticket:
         return SourceRouteDecision(
             route="tool",
             tool_hint="search_tickets",
             reason="问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具",
         )
-    if _is_internal_access_policy_query(message):
+    if access:
         return SourceRouteDecision(
             route="rag",
             reason="问题涉及企业账号登录、VPN、工作台访问或权限制度，应检索企业内部知识库",
         )
-    if _is_refund_policy_query(message):
+    if refund:
         return SourceRouteDecision(
             route="rag",
             reason="问题涉及企业退款或售后处理规范，应检索企业内部知识库",
@@ -442,11 +431,6 @@ def _classify_high_confidence_source_route(message: str) -> SourceRouteDecision 
             route="tool",
             tool_hint="web_search",
             reason="问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具",
-        )
-    if _is_multimodal_asset_query(message):
-        return SourceRouteDecision(
-            route="multimodal",
-            reason="问题在查找或追问历史图片、截图、PDF 页面图或视频帧，应检索多模态附件资源",
         )
     return None
 
@@ -1702,7 +1686,7 @@ def _build_retrieval_decision_prompt(
 最近知识片段：
 {_format_recent_knowledge_context(recent_knowledge_context)}
 
-请判断当前问题是否需要新的知识库检索，或者是否可以直接复用最近知识片段。"""
+请选择能满足本轮问题全部需求的信息来源。"""
 
 
 def _format_conversation_history(conversation_history: list[ConversationTurn]) -> str:
