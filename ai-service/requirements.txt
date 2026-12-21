@@ -3,6 +3,7 @@ uvicorn[standard]
 pydantic-settings
 python-dotenv
 PyMySQL[rsa]
+scikit-learn
 langchain
 langchain-openai
 langchain-tavily

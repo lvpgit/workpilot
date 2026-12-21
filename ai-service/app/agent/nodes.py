@@ -1,5 +1,6 @@
 import logging
 import json
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from langchain_core.messages import (
@@ -254,18 +255,41 @@ def reset_turn_node(_: AgentState) -> dict:
     }
 
 
+@dataclass(frozen=True)
+class RouteResult:
+    """区分路由原始判断和实际执行分支，例如无法复用时最终会改为查库。"""
+
+    update: dict
+    origin: Literal["rule", "llm", "fallback"]
+    decision: SourceRouteDecision | None = None
+
+
 def decide_retrieval_node(state: AgentState) -> dict:
-    """判断当前问题是否需要检索企业内部知识库。"""
+    """只将生效的路由字段写回图状态，不持久化评测诊断信息。"""
+    return route_with_details(state).update
+
+
+def match_route_rule(message: str) -> RouteResult | None:
+    """仅检查当前问题是否命中确定性规则，未命中返回 None，不调用模型。"""
+    decision = _classify_high_confidence_source_route(message.strip())
+    if decision is None:
+        return None
+    logger.info("LangGraph 命中路由规则，route=%s，reason=%s", decision.route, decision.reason)
+    return RouteResult(_build_source_route_state(decision, []), "rule", decision)
+
+
+def route_with_details(
+    state: AgentState, decision_type: type[SourceRouteDecision] = SourceRouteDecision,
+) -> RouteResult:
+    """按线上顺序执行规则、模型和回退，返回生效状态、来源及原始判断。decision_type 指定结构化输出。"""
     request = state["request"]
     normalized_message = request.message.strip()
     if not normalized_message:
         raise ValueError("用户问题不能为空")
 
-    high_confidence_route = _classify_high_confidence_source_route(normalized_message)
-    if high_confidence_route is not None:
-        reason = high_confidence_route.reason
-        logger.info("LangGraph 知识库检索路由跳过 RAG，reason=%s", reason)
-        return _build_source_route_state(high_confidence_route, [])
+    rule = match_route_rule(normalized_message)
+    if rule is not None:
+        return rule
 
     try:
         recent_knowledge_context = (
@@ -273,7 +297,7 @@ def decide_retrieval_node(state: AgentState) -> dict:
             if config.rag_context_reuse_enabled
             else []
         )
-        router_llm = get_llm_model().with_structured_output(SourceRouteDecision)
+        router_llm = get_llm_model().with_structured_output(decision_type)
         decision = router_llm.invoke([
             {
                 "role": "system",
@@ -336,20 +360,20 @@ route=direct：
             route_state.get("should_retrieve"),
             route_state.get("retrieval_reason"),
         )
-        return route_state
+        return RouteResult(route_state, "llm", decision)
     except Exception as error:
         logger.exception(
             "LangGraph 知识库检索路由失败，降级为执行检索，异常类型=%s",
             type(error).__name__,
         )
-        return {
+        return RouteResult({
             "source_route": "rag",
             "tool_hint": None,
             "should_retrieve": True,
             "should_retrieve_multimodal": False,
             "retrieval_route": "search",
             "retrieval_reason": f"检索路由异常：{type(error).__name__}",
-        }
+        }, "fallback")
 
 
 def _is_ticket_business_query(message: str) -> bool:

@@ -1,0 +1,516 @@
+{
+  "cases": [
+    {
+      "id": "overtime-policy",
+      "input": {"question": "按照公司制度，个人漏打卡每个月可以补几次？"},
+      "gold": {"route": "rag", "shouldRewrite": false}
+    },
+    {
+      "id": "vpn-access",
+      "input": {"question": "员工在公司网络外访问工作台前要先做什么？"},
+      "gold": {"route": "rag", "shouldRewrite": false}
+    },
+    {
+      "id": "refund-timeout",
+      "input": {"question": "退款超过二十四小时还没完成，按公司流程应该先查哪里？"},
+      "gold": {"route": "rag", "shouldRewrite": false}
+    },
+    {
+      "id": "ticket-policy",
+      "input": {"question": "按公司的服务台规范，处理中的工单转派前有哪些交接要求？"},
+      "gold": {"route": "rag", "shouldRewrite": false}
+    },
+    {
+      "id": "unknown-rule",
+      "input": {"question": "公司会议室最多可以提前几天预订？"},
+      "gold": {"route": "rag", "shouldRewrite": false}
+    },
+    {
+      "id": "paid-pending",
+      "input": {"question": "钱都从卡里划走了，咱们这儿的购物页还让我付款，客服该咋排查？"},
+      "gold": {"route": "rag", "shouldRewrite": true}
+    },
+    {
+      "id": "leave-early",
+      "input": {"question": "按公司规定，假休到一半我就回来干活了，剩的那几天怎么拿回来？"},
+      "gold": {"route": "rag", "shouldRewrite": true}
+    },
+    {
+      "id": "trip-balance",
+      "input": {
+        "question": "这样财务还应该再打多少钱给我？",
+        "history": [
+          {"userMessage": "公司出差我预借 2000 元，回来核准了 2500 元费用。", "assistantAnswer": "还需要核对差旅借款的核销规则。"}
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": true}
+    },
+    {
+      "id": "hello",
+      "input": {"question": "你好，我是新来的小李。"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "interest",
+      "input": {"question": "我喜欢打台球，你平时会聊运动吗？"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "thanks",
+      "input": {"question": "谢谢，问题已经解决了。"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "math",
+      "input": {"question": "帮我算一下 1250 减 380 等于多少。"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "translate",
+      "input": {"question": "请把“申请已提交”翻译成英文。"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "general",
+      "input": {"question": "用两句话解释数据库索引是什么。"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "polish",
+      "input": {"question": "请把“快点回复”改得更礼貌一点。"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "vpn-concept",
+      "input": {"question": "不涉及公司设置，VPN 这个英文缩写的全称是什么？"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "remember",
+      "input": {
+        "question": "我刚才说我喜欢什么运动？",
+        "history": [
+          {"userMessage": "我平时喜欢打台球。", "assistantAnswer": "记住了，你喜欢打台球。"}
+        ]
+      },
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "topic-end",
+      "input": {
+        "question": "先不聊退款了，帮我想一个读书会的名字。",
+        "history": [
+          {"userMessage": "公司退款需要多久？", "assistantAnswer": "一般要看支付渠道。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "订单退款与售后处理规范.md",
+            "content": "标准退款到账时间取决于原支付渠道，一般为一到七个工作日。"
+          }
+        ]
+      },
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "tickets-latest",
+      "input": {"question": "请查一下我最近提交的工单。"},
+      "gold": {"route": "tool", "toolHint": "search_tickets"}
+    },
+    {
+      "id": "tickets-open",
+      "input": {"question": "有哪些工单还在处理中？"},
+      "gold": {"route": "tool", "toolHint": "search_tickets"}
+    },
+    {
+      "id": "tickets-keyword",
+      "input": {"question": "帮我搜索标题里有打印机的工单。"},
+      "gold": {"route": "tool", "toolHint": "search_tickets"}
+    },
+    {
+      "id": "tickets-number",
+      "input": {"question": "帮我查一下工单 1024 的状态。"},
+      "gold": {"route": "tool", "toolHint": "search_tickets"}
+    },
+    {
+      "id": "ticket-create",
+      "input": {"question": "请创建一张工单：会议室投影仪无法开机，请安排维修。"},
+      "gold": {"route": "tool", "toolHint": "create_ticket"}
+    },
+    {
+      "id": "ticket-change",
+      "input": {"question": "把工单 123 的状态改成处理中。"},
+      "gold": {"route": "tool", "toolHint": "update_ticket_status"}
+    },
+    {
+      "id": "ticket-close",
+      "input": {"question": "关闭编号 456 的工单。"},
+      "gold": {"route": "tool", "toolHint": "update_ticket_status"}
+    },
+    {
+      "id": "news",
+      "input": {"question": "联网查一下最近有什么 AI 行业新闻。"},
+      "gold": {"route": "tool", "toolHint": "web_search"}
+    },
+    {
+      "id": "new-release",
+      "input": {"question": "帮我联网查找 Python 最新发布的稳定版本。"},
+      "gold": {"route": "tool", "toolHint": "web_search"}
+    },
+    {
+      "id": "current-time",
+      "input": {"question": "现在北京时间几点？"},
+      "gold": {"route": "tool", "toolHint": "get_current_time"}
+    },
+    {
+      "id": "photo",
+      "input": {"question": "我上次上传的那张照片里有什么？"},
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "screen",
+      "input": {"question": "之前发的截图上显示的错误码是多少？"},
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "video",
+      "input": {"question": "之前上传的视频里出现过什么颜色的车辆？"},
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "pdf",
+      "input": {"question": "找一下我发过的 PDF 页面图，封面标题是什么？"},
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "labels",
+      "input": {"question": "读一下先前传过来的发票照片上的金额，不用查制度。"},
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "chart",
+      "input": {"question": "帮我找出之前上传的包含柱状图的图片。"},
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "image-only",
+      "input": {"question": "只看我上传过的工作台截图，页面上有哪些菜单？"},
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "visual-followup",
+      "input": {
+        "question": "再看看那张图右上角的图标是什么颜色？",
+        "history": [
+          {"userMessage": "昨天上传过一张客户端登录截图。", "assistantAnswer": "你想看哪一处细节？"}
+        ]
+      },
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "hotel-invoice",
+      "input": {"question": "请从之前上传的酒店发票图片读取深圳住宿费，对照公司差旅标准判断是否超标。"},
+      "gold": {"route": "both", "shouldRewrite": false}
+    },
+    {
+      "id": "payment-screen",
+      "input": {"question": "结合我之前发的支付失败截图和公司支付排障手册，告诉我第一步该查什么。"},
+      "gold": {"route": "both", "shouldRewrite": false}
+    },
+    {
+      "id": "vpn-window",
+      "input": {"question": "对照公司 VPN 访问规范，判断我之前发的截图中还缺哪个认证步骤。"},
+      "gold": {"route": "both", "shouldRewrite": false}
+    },
+    {
+      "id": "ticket-sla",
+      "input": {"question": "读取上次上传的服务请求截图，根据公司 SLA 计时规则判断是否超时。"},
+      "gold": {"route": "both", "shouldRewrite": false}
+    },
+    {
+      "id": "proof",
+      "input": {"question": "请对比我发过的采购单图片和公司采购规定，判断报价数量是否足够。"},
+      "gold": {"route": "both", "shouldRewrite": false}
+    },
+    {
+      "id": "alert-timeline",
+      "input": {"question": "根据公司值班升级规范，核对我之前上传的视频里通知主管的时间是否合规。"},
+      "gold": {"route": "both", "shouldRewrite": false}
+    },
+    {
+      "id": "picture-followup",
+      "input": {
+        "question": "那张凭证上写的金额按公司制度需要谁审批？",
+        "history": [
+          {"userMessage": "我之前上传了服务关怀券的凭证照片。", "assistantAnswer": "图片里是客户补偿的凭证。"}
+        ]
+      },
+      "gold": {"route": "both", "shouldRewrite": true}
+    },
+    {
+      "id": "release-followup",
+      "input": {
+        "question": "根据上面的时间，按咱们的常规发布窗口算合规吗？",
+        "history": [
+          {"userMessage": "我上传过一张应用上线记录截图。", "assistantAnswer": "记录上的具体时间需要看截图确认。"}
+        ]
+      },
+      "gold": {"route": "both", "shouldRewrite": true}
+    },
+    {
+      "id": "reuse-vpn-expiry",
+      "input": {
+        "question": "办公 VPN 连续空闲多久会被断开？",
+        "history": [
+          {"userMessage": "我正在用公司的办公 VPN。", "assistantAnswer": "了解，你问的是办公网络接入。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "远程办公与企业VPN接入手册.md",
+            "content": "办公接入连续空闲四十五分钟后断开，单次连接最长八小时。"
+          }
+        ]
+      },
+      "gold": {"route": "reuse_recent"}
+    },
+    {
+      "id": "insufficient-vpn-expiry",
+      "input": {
+        "question": "办公 VPN 连续空闲多久会被断开？",
+        "history": [
+          {"userMessage": "我正在用公司的办公 VPN。", "assistantAnswer": "了解，你问的是办公网络接入。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "企业账号登录与权限申请指南.md",
+            "content": "连续输入错误密码五次后，账号会锁定三十分钟。"
+          }
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": false}
+    },
+    {
+      "id": "reuse-invite",
+      "input": {
+        "question": "重新发一次，原来的账号到期日也会延后吗？",
+        "history": [
+          {"userMessage": "外部协作同事的首次邀请已经过期了。", "assistantAnswer": "这涉及外部协作账号的邀请。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "外部协作人员账号管理规范.md",
+            "content": "过期后由原申请人重新发送邀请，账号到期日不会随重发日期顺延。"
+          }
+        ]
+      },
+      "gold": {"route": "reuse_recent"}
+    },
+    {
+      "id": "insufficient-invite",
+      "input": {
+        "question": "重新发一次，原来的账号到期日也会延后吗？",
+        "history": [
+          {"userMessage": "外部协作同事的首次邀请已经过期了。", "assistantAnswer": "这涉及外部协作账号的邀请。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "外部协作人员账号管理规范.md",
+            "content": "首次邀请自发出起四十八小时有效，未激活前不计为可用账号。"
+          }
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": true}
+    },
+    {
+      "id": "reuse-export",
+      "input": {
+        "question": "那文件生成后能保留多久？",
+        "history": [
+          {"userMessage": "我的数据批量导出申请已经批准。", "assistantAnswer": "接下来会进入创建任务和下载文件两个环节。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "数据查询与批量导出授权规范.md",
+            "content": "平台生成文件后保留二十四小时。"
+          }
+        ]
+      },
+      "gold": {"route": "reuse_recent"}
+    },
+    {
+      "id": "insufficient-export",
+      "input": {
+        "question": "那文件生成后能保留多久？",
+        "history": [
+          {"userMessage": "我的数据批量导出申请已经批准。", "assistantAnswer": "接下来会进入创建任务和下载文件两个环节。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "数据查询与批量导出授权规范.md",
+            "content": "单次批量导出授权在审批完成后两小时内可创建一个任务。"
+          }
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": true}
+    },
+    {
+      "id": "reuse-hotel",
+      "input": {
+        "question": "那我俩是各报一遍还是只由一个人报？",
+        "history": [
+          {"userMessage": "我和同事到广州出差，合住一个房间。", "assistantAnswer": "你们住的是同一间房。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "差旅申请与交通住宿报销标准.md",
+            "content": "两名员工合住一间房，由一人提交房费发票和入住清单并注明同行人。按实际房间数核算上限，同行人不再申报同一晚的房费。"
+          }
+        ]
+      },
+      "gold": {"route": "reuse_recent"}
+    },
+    {
+      "id": "insufficient-hotel",
+      "input": {
+        "question": "那我俩是各报一遍还是只由一个人报？",
+        "history": [
+          {"userMessage": "我和同事到广州出差，合住一个房间。", "assistantAnswer": "你们住的是同一间房。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "差旅申请与交通住宿报销标准.md",
+            "content": "北京、上海、广州、深圳住宿费每间每晚限额 550 元，其他城市 400 元。"
+          }
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": true}
+    },
+    {
+      "id": "reuse-refund",
+      "input": {
+        "question": "退款超过 24 小时还没完成时应该先做什么？",
+        "history": [
+          {"userMessage": "订单已经有了退款单。", "assistantAnswer": "你想了解退款处理流程。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "订单退款与售后处理规范.md",
+            "content": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。"
+          }
+        ]
+      },
+      "gold": {"route": "reuse_recent"}
+    },
+    {
+      "id": "insufficient-refund",
+      "input": {
+        "question": "退款超过 24 小时还没完成时应该先做什么？",
+        "history": [
+          {"userMessage": "订单已经有了退款单。", "assistantAnswer": "你想了解退款处理流程。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "订单退款与售后处理规范.md",
+            "content": "标准退款到账时间取决于原支付渠道，一般为一到七个工作日。"
+          }
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": false}
+    },
+    {
+      "id": "reuse-progress",
+      "input": {
+        "question": "那接下来每隔多久同步一次进展？",
+        "history": [
+          {"userMessage": "线上系统故障已经定为二级。", "assistantAnswer": "按二级故障处理。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "生产系统故障分级与值班响应制度.md",
+            "content": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。"
+          }
+        ]
+      },
+      "gold": {"route": "reuse_recent"}
+    },
+    {
+      "id": "insufficient-progress",
+      "input": {
+        "question": "那接下来每隔多久同步一次进展？",
+        "history": [
+          {"userMessage": "线上系统故障已经定为二级。", "assistantAnswer": "按二级故障处理。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "生产系统故障分级与值班响应制度.md",
+            "content": "二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。"
+          }
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": true}
+    },
+    {
+      "id": "reuse-grant",
+      "input": {
+        "question": "项目延期了，普通临时权限会自动延期吗？",
+        "history": [
+          {"userMessage": "我办的是普通临时权限。", "assistantAnswer": "你申请的是限时授权。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "企业账号登录与权限申请指南.md",
+            "content": "普通临时权限单次申请最长三十天，从授权生效日开始计算。项目延期不会自动延长权限。确需继续使用的，应在到期前两个工作日提交新的申请，注明原授权单号。"
+          }
+        ]
+      },
+      "gold": {"route": "reuse_recent"}
+    },
+    {
+      "id": "insufficient-grant",
+      "input": {
+        "question": "项目延期了，普通临时权限会自动延期吗？",
+        "history": [
+          {"userMessage": "我办的是普通临时权限。", "assistantAnswer": "你申请的是限时授权。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "企业账号登录与权限申请指南.md",
+            "content": "涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。"
+          }
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": false}
+    },
+    {
+      "id": "reuse-punch",
+      "input": {
+        "question": "最迟什么时候补，找谁确认？",
+        "history": [
+          {"userMessage": "昨天上班我自己忘记打卡了。", "assistantAnswer": "这是个人漏打卡场景。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "员工考勤与补卡管理办法.md",
+            "content": "员工个人漏打卡，应在漏卡后的三个工作日内发起补卡，选择原班次、缺卡类型和实际到离岗时间，提交当日工作记录，由直属负责人确认。"
+          }
+        ]
+      },
+      "gold": {"route": "reuse_recent"}
+    },
+    {
+      "id": "insufficient-punch",
+      "input": {
+        "question": "最迟什么时候补，找谁确认？",
+        "history": [
+          {"userMessage": "昨天上班我自己忘记打卡了。", "assistantAnswer": "这是个人漏打卡场景。"}
+        ],
+        "recentKnowledge": [
+          {
+            "document": "员工考勤与补卡管理办法.md",
+            "content": "个人原因每个自然月最多补卡三次，按漏卡日期归属月份。"
+          }
+        ]
+      },
+      "gold": {"route": "rag", "shouldRewrite": true}
+    }
+  ]
+}
