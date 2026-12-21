@@ -8,8 +8,9 @@ from pydantic import ValidationError
 from app.agent.nodes import SourceRouteDecision
 from app.config import config
 from evaluation.rag.routing import (
-    DEFAULT_DATASET, ProbeDecision, Record, RouteCase, RouteGold, RouteInput,
-    RoutingDataset, binary_report, build_report, predict,
+    DEFAULT_DATASET, REWRITE_PROBE_INSTRUCTIONS, Prediction, ProbeDecision, Record,
+    RouteCase, RouteGold, RouteInput, RoutingDataset, binary_report, build_report,
+    compare_rewrite_probes, predict,
 )
 
 
@@ -155,3 +156,47 @@ class RoutingTest(TestCase):
         self.assertIn("TP=1，FN=2，FP=1，TN=1", binary_report(
             [True, True, True, False, False], [True, False, False, True, False],
         ))
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_probe_v2_only_extends_system_prompt(self, model):
+        """仅新版实验增加系统指令；两版模型看到相同输入，且每题只调用一次。"""
+        item = self.cases["trip-balance"].input
+        structured = model.return_value.with_structured_output
+        invoke = structured.return_value.invoke
+        invoke.side_effect = [
+            SourceRouteDecision(route="rag", reason="查制度"),
+            ProbeDecision(route="rag", reason="查制度", should_rewrite=False),
+            ProbeDecision(route="rag", reason="查制度", should_rewrite=True),
+        ]
+        results = [predict(item, mode) for mode in ("baseline", "probe", "probe-v2")]
+        self.assertEqual([result.should_rewrite for result in results], [None, False, True])
+        self.assertEqual([call.args[0] for call in structured.call_args_list],
+                         [SourceRouteDecision, ProbeDecision, ProbeDecision])
+        baseline, old, new = [call.args[0] for call in invoke.call_args_list]
+        self.assertEqual(baseline, old)
+        self.assertNotIn(REWRITE_PROBE_INSTRUCTIONS, old[0]["content"])
+        self.assertEqual(new[0]["content"], old[0]["content"] + "\n\n" + REWRITE_PROBE_INSTRUCTIONS)
+        self.assertEqual(new[1:], old[1:])
+
+    def test_probe_comparison_matches_ids_and_excludes_unjudged_cases(self):
+        """用交集比较新旧判断和历史基线，不把漏查、缺失预测或标注变化当成收益。"""
+        cases = [self.cases[key] for key in ("trip-balance", "unknown-rule", "leave-early", "paid-pending")]
+        dataset = RoutingDataset(cases=cases)
+
+        def record(case, rewrite):
+            """按题目和模拟预测生成记录，None 代表路由跳过文本检索。"""
+            actual = Prediction(
+                origin="llm", raw_route=case.gold.route, route="direct" if rewrite is None else "rag",
+                should_retrieve=rewrite is not None, tool_hint=None, reason="测试", should_rewrite=rewrite,
+            )
+            return Record(id=case.id, question=case.input.question, expected=case.gold, actual=actual)
+
+        old = [record(case, value) for case, value in zip(cases, [False, False, None, True])]
+        new = [record(case, value) for case, value in zip(cases, [True, True, True, None])]
+        report = compare_rewrite_probes(dataset, old[::-1], new)
+        self.assertIn("共同有效 2 题，其中应改写 1 题", report)
+        self.assertIn("旧版字段说明：TP=0，FN=1，FP=0，TN=1", report)
+        self.assertIn("新版系统指令：TP=1，FN=0，FP=1，TN=0", report)
+        self.assertIn("有历史就改写：TP=1，FN=0，FP=0，TN=1", report)
+        old[0].question = "已修改原话"
+        self.assertIn("已跳过跨版本对比", compare_rewrite_probes(dataset, old, new))

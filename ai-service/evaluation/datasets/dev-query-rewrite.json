@@ -1,0 +1,1217 @@
+{
+  "split": "dev",
+  "corpusVersion": "workpilot-knowledge-26-v1",
+  "evidence": {
+    "password-lock": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "3.1 密码错误",
+      "quote": "连续输入错误密码五次后，账号会锁定三十分钟。"
+    },
+    "password-release": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "3.3 账号被锁定",
+      "quote": "普通密码错误导致的账号锁定会在三十分钟后自动解除。"
+    },
+    "vpn-idle": {
+      "document": "远程办公与企业VPN接入手册.md",
+      "section": "会话到期",
+      "quote": "办公接入连续空闲四十五分钟后断开，单次连接最长八小时。"
+    },
+    "invite-validity": {
+      "document": "外部协作人员账号管理规范.md",
+      "section": "邀请链接失效",
+      "quote": "首次邀请自发出起四十八小时有效，未激活前不计为可用账号。"
+    },
+    "export-file-retention": {
+      "document": "数据查询与批量导出授权规范.md",
+      "section": "文件提取",
+      "quote": "平台生成文件后保留二十四小时。"
+    },
+    "refund-review": {
+      "document": "订单退款与售后处理规范.md",
+      "section": "6. 审批与审计",
+      "quote": "单笔退款金额超过两万元时，需要财务复核。"
+    },
+    "return-tracking": {
+      "document": "退货换货与质检判定细则.md",
+      "section": "寄回时限",
+      "quote": "普通实物退货审核通过后七个自然日内应填写退回运单号。"
+    },
+    "settlement-date": {
+      "document": "支付日终对账与差错处理规范.md",
+      "section": "对账周期",
+      "quote": "支付日切采用北京时间零点。按渠道记账日归属交易批次，不按用户提交订单的时间归属。"
+    },
+    "invoice-email": {
+      "document": "发票申请与财务报销操作说明.md",
+      "section": "2. 企业客户开票",
+      "quote": "电子普通发票通常会在三个工作日内发送到申请邮箱。"
+    },
+    "hotel-limit": {
+      "document": "差旅申请与交通住宿报销标准.md",
+      "section": "3.1 每晚限额",
+      "quote": "北京、上海、广州、深圳住宿费每间每晚限额 550 元，其他城市 400 元。"
+    },
+    "punch-quota": {
+      "document": "员工考勤与补卡管理办法.md",
+      "section": "3.2 次数上限",
+      "quote": "个人原因每个自然月最多补卡三次，按漏卡日期归属月份。"
+    },
+    "complaint-contact": {
+      "document": "客户投诉与服务补偿标准.md",
+      "section": "2.2 首次联系",
+      "quote": "普通投诉须在受理后的一个工作日内由投诉专员首次联系，告知受理编号和下次反馈安排。"
+    },
+    "dispatch-arbitration": {
+      "document": "服务台工单分类与派单规范.md",
+      "section": "4.1 退回误派",
+      "quote": "已连续转派两次仍有争议时，交服务台主管裁定，不允许在原两组间反复退回。"
+    },
+    "release-window": {
+      "document": "生产变更发布与回滚规范.md",
+      "section": "2.1 常规窗口",
+      "quote": "常规应用发布安排在周二、周四 20:00 至 22:00。"
+    },
+    "backup-retention": {
+      "document": "数据备份与恢复演练规范.md",
+      "section": "2.1 全量备份",
+      "quote": "订单主库每天 02:00 启动全量备份，成功后保留三十个自然日。"
+    },
+    "pur-mismatch": {
+      "document": "采购申请与供应商付款流程.md",
+      "section": "5.2 三单核对",
+      "quote": "常规到货付款核对采购订单、验收单和供应商发票的主体、数量与金额。出现 PUR-301 表示三单不一致，先定位差异来源，再退回对应环节更正。"
+    },
+    "privilege-approval": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "4.1 权限申请流程",
+      "quote": "涉及财务、客户数据、生产环境或批量导出能力的权限，需要额外经过系统负责人审批。"
+    },
+    "temp-expiry": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "4.2 临时权限期限",
+      "quote": "普通临时权限单次申请最长三十天，从授权生效日开始计算。项目延期不会自动延长权限。确需继续使用的，应在到期前两个工作日提交新的申请，注明原授权单号。"
+    },
+    "export-grant": {
+      "document": "数据查询与批量导出授权规范.md",
+      "section": "导出任务有效期",
+      "quote": "单次批量导出授权在审批完成后两小时内可创建一个任务。"
+    },
+    "refund-window": {
+      "document": "订单退款与售后处理规范.md",
+      "section": "2. 退款申请条件",
+      "quote": "标准退款到账时间取决于原支付渠道，一般为一到七个工作日。"
+    },
+    "refund-wait": {
+      "document": "订单退款与售后处理规范.md",
+      "section": "5.1 退款长时间处理中",
+      "quote": "退款单超过二十四小时仍未完成时，应先查询第三方支付渠道状态。"
+    },
+    "coupon-full": {
+      "document": "优惠券积分与组合支付退款规则.md",
+      "section": "整单取消",
+      "quote": "未发货整单取消成功后，未过期且允许退回的普通优惠券恢复到原账户，保留原有效期。"
+    },
+    "coupon-partial": {
+      "document": "优惠券积分与组合支付退款规则.md",
+      "section": "部分退货",
+      "quote": "部分退款只退所退商品分摊后的实付金额，原订单优惠券不整张退回。"
+    },
+    "hotel-sharing": {
+      "document": "差旅申请与交通住宿报销标准.md",
+      "section": "3.2 两人合住",
+      "quote": "两名员工合住一间房，由一人提交房费发票和入住清单并注明同行人。按实际房间数核算上限，同行人不再申报同一晚的房费。"
+    },
+    "annual-advance": {
+      "document": "请假销假与调休办理指南.md",
+      "section": "2.1 年假申请",
+      "quote": "连续请假不满三个工作日，至少提前一个工作日提交；连续请假达到三个工作日，至少提前五个工作日提交，并指定工作交接人。"
+    },
+    "leave-approver": {
+      "document": "请假销假与调休办理指南.md",
+      "section": "2.2 审批层级",
+      "quote": "休假不超过三个工作日由直属负责人审批，超过三个工作日增加部门负责人审批。"
+    },
+    "rollout-first": {
+      "document": "生产变更发布与回滚规范.md",
+      "section": "4.1 灰度范围",
+      "quote": "首批只接入 5% 的业务流量，观察至少十分钟。"
+    },
+    "rollout-stop": {
+      "document": "生产变更发布与回滚规范.md",
+      "section": "4.2 暂停条件",
+      "quote": "灰度组错误率比稳定组高出至少两个百分点且持续三分钟，应停止扩大流量。若发现订单金额错误或重复写入，无需等待三分钟，直接切回稳定版本并登记故障。"
+    },
+    "p2-response": {
+      "document": "生产系统故障分级与值班响应制度.md",
+      "section": "2.2 二级故障",
+      "quote": "二级故障要求值班人员在十分钟内响应，三十分钟内给出初步处理方案。"
+    },
+    "incident-updates": {
+      "document": "生产系统故障分级与值班响应制度.md",
+      "section": "4. 沟通要求",
+      "quote": "一级故障每十五分钟同步一次进度，二级故障每三十分钟同步一次进度。"
+    },
+    "ticket-auto-close": {
+      "document": "工单解决关闭与重新打开指南.md",
+      "section": "3.3 无反馈自动关闭",
+      "quote": "普通服务请求提交解决后，连续三个工作日未收到用户反馈，系统在提醒后自动关闭。生产故障、客户投诉和要求书面验收的交付单不使用此自动关闭规则。"
+    },
+    "ticket-reopen": {
+      "document": "工单解决关闭与重新打开指南.md",
+      "section": "4.1 重开期限",
+      "quote": "普通服务请求从关闭后的次日起七个自然日内，同一问题再次出现，请求人可在原单点击“重新打开”，填写复现时间和现象。自动关闭的服务请求同样适用。"
+    },
+    "remote-portal": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "2.1 登录入口",
+      "quote": "员工在公司网络外访问工作台，应先连接企业 VPN，再从门户打开工作台，不要使用收藏夹中的临时跳转地址。"
+    },
+    "remote-attendance": {
+      "document": "员工考勤与补卡管理办法.md",
+      "section": "2.4 居家办公",
+      "quote": "远程办公安排经直属负责人确认后，使用居家签到入口登记开始和结束时间。连接企业 VPN 只记录网络访问，不能替代考勤打卡。"
+    },
+    "menu-check": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "3.4 已登录但无菜单",
+      "quote": "如果首页能正常加载，只有项目菜单不可见，应检查角色授权范围和失效时间。在“我的权限”中选择目标系统查看授权明细；角色仍然有效时，退出该系统重新进入，保留缺失菜单的名称和截图。"
+    },
+    "login-dispatch": {
+      "document": "服务台工单分类与派单规范.md",
+      "section": "3.1 登录与访问",
+      "quote": "无法通过统一身份认证，派身份管理组；已登录但业务菜单不可见，派对应应用权限组；只有公司网络外无法访问，先派网络支持组检查远程接入链路。"
+    },
+    "advance-review": {
+      "document": "员工借款与费用核销办法.md",
+      "section": "2.2 额度与复核",
+      "quote": "单笔借款不超过已批预算，金额达到一万元时增加部门负责人复核。这里的门槛包含一万元整，与普通费用报销的复核条件不同。"
+    },
+    "expense-review": {
+      "document": "发票申请与财务报销操作说明.md",
+      "section": "5. 审批流程",
+      "quote": "普通费用首先由直属负责人审批，再由财务审核。单笔金额超过一万元时，需要部门负责人复核。"
+    },
+    "payment-review": {
+      "document": "支付失败排查与应急处理手册.md",
+      "section": "6. 复盘要求",
+      "quote": "一级和二级支付故障必须在两个工作日内完成支付专项复盘。复盘附交易时间线、影响笔数、损失核算进度及措施负责人。专项复盘与全公司故障复盘分别登记，不能以其中一份代替另一份。"
+    },
+    "incident-review": {
+      "document": "生产系统故障分级与值班响应制度.md",
+      "section": "6. 复盘要求",
+      "quote": "一级故障必须在两个工作日内完成复盘，二级故障必须在五个工作日内完成复盘。"
+    },
+    "quality-dispute": {
+      "document": "退货换货与质检判定细则.md",
+      "section": "质检异议",
+      "quote": "用户对质检结论有异议，可以在结果通知后三个工作日内申请复核。由另一名质检员比对出库照片、开箱记录和商品序列号，原质检员不能单独撤销争议。"
+    },
+    "order-dispatch": {
+      "document": "服务台工单分类与派单规范.md",
+      "section": "3.2 交易与售后",
+      "quote": "用户反馈已扣款但订单未支付，派支付支持组核对交易。已有退款单且渠道已确认退款成功、用户仍未收到款项的，派渠道协查组。退货商品质检争议派售后质检组。"
+    },
+    "paid-cancellation": {
+      "document": "订单取消与仓库拦截操作规程.md",
+      "section": "未下发仓库",
+      "quote": "订单已收款但尚未分配出库任务时，可直接提交整单取消。取消成功后系统释放预占库存并进入标准退款流程，取消成功时间并非退款到账时间。"
+    },
+    "invoice-after-refund": {
+      "document": "发票申请与财务报销操作说明.md",
+      "section": "3.4 开票后发生退款",
+      "quote": "退款后的实付金额低于已开票净额时，开票专员关联原发票和退款单办理差额冲红。整单全退则冲销全部已开金额，不再补开零元发票。"
+    },
+    "advance-due": {
+      "document": "员工借款与费用核销办法.md",
+      "section": "3.1 核销期限",
+      "quote": "借款人应在出差返程或活动结束后十个工作日内提交核销材料。"
+    },
+    "expense-due": {
+      "document": "发票申请与财务报销操作说明.md",
+      "section": "4. 员工费用报销",
+      "quote": "员工应在费用发生后的三十天内提交报销申请。"
+    },
+    "compensation-separate": {
+      "document": "客户投诉与服务补偿标准.md",
+      "section": "3.2 补偿与退款",
+      "quote": "服务补偿是对已确认服务问题的额外处理，不得以发券替代应退的订单款项。需要同时退款时，关联退款单并分别审批，两笔记录独立核算。"
+    },
+    "refund-manager": {
+      "document": "订单退款与售后处理规范.md",
+      "section": "6. 审批与审计",
+      "quote": "单笔退款金额超过五千元时，需要主管审批。"
+    },
+    "internal-wait": {
+      "document": "服务请求SLA计时与升级规则.md",
+      "section": "3.4 内部等待与转派",
+      "quote": "等待部门审批、其他团队协助或供应商反馈均不视为等待用户。重新派单和更换经办人不改变原受理时间，解决计时继续累计。"
+    },
+    "export-trigger": {
+      "document": "数据查询与批量导出授权规范.md",
+      "section": "批量下载",
+      "quote": "一次下载超过一千行，或所选字段包含客户联系方式，均按批量导出申请。正好一千行且不含联系方式时，仍需普通下载角色，但不因行数触发批量审批。"
+    },
+    "quote-threshold": {
+      "document": "采购申请与供应商付款流程.md",
+      "section": "2.1 比价起点",
+      "quote": "同一项目同一批次采购含税总额达到 5000 元时，采购员至少收集三家有效报价。低于 5000 元的采购保留一家有效报价及选用理由。"
+    },
+    "care-authority": {
+      "document": "客户投诉与服务补偿标准.md",
+      "section": "4.1 授权额度",
+      "quote": "单次券面金额不超过 30 元由投诉专员确认，超过 30 元至 100 元由客服主管审批。超过 100 元不适用标准关怀券流程，须提交专项处理方案，不能拆成多张券规避审批。"
+    },
+    "points-return": {
+      "document": "优惠券积分与组合支付退款规则.md",
+      "section": "积分抵扣",
+      "quote": "使用积分抵扣的商品退货时，积分抵扣部分按商品分摊记录退回积分账户，不折算成现金。"
+    },
+    "points-award": {
+      "document": "优惠券积分与组合支付退款规则.md",
+      "section": "赠送积分",
+      "quote": "订单退回后按退货商品撤销相应奖励积分；已经使用导致余额不足时，转权益组核对后续抵扣记录。"
+    },
+    "statement-missing": {
+      "document": "支付日终对账与差错处理规范.md",
+      "section": "REC-02：内部有账，渠道无账",
+      "quote": "优先核查渠道文件是否齐全、是否存在跨日处理及商户号变更。查单结果不明时冻结该笔差错的自动结算，不得仅凭文件缺行把业务单改为失败。"
+    },
+    "ticket-reject": {
+      "document": "工单解决关闭与重新打开指南.md",
+      "section": "3.2 拒绝解决",
+      "quote": "处于“已解决”时，用户点击“仍未解决”并补充现象，原工单退回处理中，由原责任组继续跟进。此时尚未关闭，不需要新建请求或申请重开。"
+    },
+    "sla-wait": {
+      "document": "服务请求SLA计时与升级规则.md",
+      "section": "3.3 等待用户补充",
+      "quote": "已首次响应的 S2、S3 请求确需用户补充资料时，向用户列明缺失项并转为“待用户补充”，可暂停解决计时。用户回复后恢复计时，暂停前已用时间保留。S1 不适用该暂停规则。"
+    },
+    "card-investigation": {
+      "document": "银行卡退款到账与渠道协查指南.md",
+      "section": "发起条件",
+      "quote": "自渠道确认退款成功起满七个工作日仍无法在原卡核对到账时，受理银行卡到账协查。工作日从成功后的首个工作日算起，不能从用户首次咨询或售后审核时间起算。"
+    },
+    "charged-status": {
+      "document": "支付失败排查与应急处理手册.md",
+      "section": "3.2 用户已扣款但订单仍未支付",
+      "quote": "用户反馈已扣款、订单状态仍为未支付时，先用订单号查支付网关的支付单，再按渠道流水号向第三方查单。"
+    },
+    "charged-once": {
+      "document": "支付失败排查与应急处理手册.md",
+      "section": "3.2 用户已扣款但订单仍未支付",
+      "quote": "不要引导用户再付一笔。"
+    },
+    "laptop-vpn": {
+      "document": "远程办公与企业VPN接入手册.md",
+      "section": "个人设备",
+      "quote": "个人设备不能直接加入办公 VPN。短期远程协作应由项目负责人申请托管桌面，选择项目空间及到期日。"
+    },
+    "invoice-fix": {
+      "document": "发票申请与财务报销操作说明.md",
+      "section": "3.1 发票信息填写错误",
+      "quote": "发票已经开具时，需要先申请红冲，再重新开具。客服人员不得直接修改已开具发票的信息。抬头、税号填错均按此规则处理。"
+    },
+    "return-missing": {
+      "document": "退货换货与质检判定细则.md",
+      "section": "已签收未入库",
+      "quote": "物流显示签收只说明仓库收到了包裹。仓库应在签收后两个工作日内完成开箱检验和入库登记；超过时限在仓储系统按运单号发起查件。"
+    },
+    "leave-early": {
+      "document": "请假销假与调休办理指南.md",
+      "section": "4.2 提前返岗",
+      "quote": "休假已经开始但提前返岗，在原请假单点击销假，填写实际返岗时间。直属负责人确认后，系统仅返还未休时段，已经使用的时间仍扣除。"
+    },
+    "risk-human": {
+      "document": "企业账号登录与权限申请指南.md",
+      "section": "3.3 账号被锁定",
+      "quote": "若页面提示“账号存在风险，已限制登录”，说明安全系统检测到异常登录地点或高频访问行为，需要由信息安全团队人工审核。"
+    },
+    "invite-resend": {
+      "document": "外部协作人员账号管理规范.md",
+      "section": "邀请链接失效",
+      "quote": "过期后由原申请人重新发送邀请，账号到期日不会随重发日期顺延。"
+    },
+    "refund-child": {
+      "document": "优惠券积分与组合支付退款规则.md",
+      "section": "一笔子退款失败",
+      "quote": "组合退款显示“部分成功”时，只处理失败的子流水。已经成功的余额部分不重复退回。对仍在处理的银行卡子单，应向渠道确认状态后再决定是否补偿。"
+    },
+    "trip-overage": {
+      "document": "员工借款与费用核销办法.md",
+      "section": "3.4 费用大于借款",
+      "quote": "核准费用超过借款余额时，先全额抵扣借款，再由财务支付差额。"
+    },
+    "secondary-alert": {
+      "document": "监控告警与值班交接手册.md",
+      "section": "3.1 无人认领",
+      "quote": "电话告警发出后三分钟仍无人认领，系统通知备值班；从首次通知起满六分钟仍无人认领，再通知值班主管。告警认领时限与确认生产故障后的响应时限分别记录。"
+    }
+  },
+  "cases": [
+    {
+      "id": "rewrite-wrong-password-duration",
+      "caseType": "colloquial",
+      "input": {
+        "question": "公司账号密码老输错，这下给锁了。普通员工啥时候能自己解开，不用找人？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "普通密码锁定会在 30 分钟后解除。",
+        "requiredFacts": [
+          {"fact": "普通密码锁定时长为 30 分钟。", "anyOf": ["password-lock","password-release"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-missed-punch-monthly-limit",
+      "caseType": "colloquial",
+      "input": {
+        "question": "这月上班又忘了刷卡，这种自己漏刷的一个月最多让补几回？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "每个自然月最多补 3 次。",
+        "requiredFacts": [
+          {"fact": "个人原因补卡每个自然月最多 3 次。", "anyOf": ["punch-quota"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-ticket-owner-dispute",
+      "caseType": "colloquial",
+      "input": {
+        "question": "同一张工单已经被转手两次了，俩组还互相推，最后谁拍板归谁？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "交服务台主管裁定。",
+        "requiredFacts": [
+          {"fact": "两次转派后仍有归属争议，由服务台主管裁定。", "anyOf": ["dispatch-arbitration"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-resolved-not-closed",
+      "caseType": "colloquial",
+      "input": {
+        "question": "工单上写着解决了，单子还没关，可毛病压根没好。我点重开、另开一张还是点别的？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "在原单点“仍未解决”并补充现象，原单退回处理中；不必重开或新建。",
+        "requiredFacts": [
+          {"fact": "未关闭时选择“仍未解决”并补充现象，不用重开或新建。", "anyOf": ["ticket-reject"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-money-gone-checkout-open",
+      "caseType": "colloquial",
+      "input": {
+        "question": "卡上的钱扣走了，下单那页还让我付款。客服先查啥，我还得再付一次吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "先凭订单号查网关支付单，再拿渠道流水号向第三方查单。不要让用户重复付款。",
+        "requiredFacts": [
+          {"fact": "先用订单号查网关支付单，再按渠道流水向第三方查单。", "anyOf": ["charged-status"]},
+          {"fact": "不要让用户再付一笔。", "anyOf": ["charged-once"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-personal-laptop-away",
+      "caseType": "colloquial",
+      "input": {
+        "question": "在家给项目帮两天忙，只有我自己的电脑。能直接上办公 VPN 不？不行找谁办啥？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "个人电脑不能直接接入办公 VPN，短期协作由项目负责人申请托管桌面。",
+        "requiredFacts": [
+          {"fact": "个人设备不能直接加入办公 VPN。", "anyOf": ["laptop-vpn"]},
+          {"fact": "由项目负责人申请托管桌面。", "anyOf": ["laptop-vpn"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-wrong-name-on-issued-bill",
+      "caseType": "colloquial",
+      "input": {
+        "question": "发票都开好了，公司名字有个字不对，客服能直接帮我改掉不？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "不行，已开发票的抬头不能直接改，要先申请红冲再重新开具。",
+        "requiredFacts": [
+          {"fact": "已开发票的抬头不能直接改，须先红冲再重开。", "anyOf": ["invoice-fix"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-return-delivered-stuck",
+      "caseType": "colloquial",
+      "input": {
+        "question": "退的货快递说签收都三个工作日了，售后还说仓库没收到。拿啥去哪个系统查？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "签收不等于入库。已超过签收后两个工作日的处理时限，应在仓储系统按运单号查件。",
+        "requiredFacts": [
+          {"fact": "仓库签收后应在 2 个工作日内完成检验和入库。", "anyOf": ["return-missing"]},
+          {"fact": "超时后在仓储系统按运单号发起查件。", "anyOf": ["return-missing"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-back-at-work-early",
+      "caseType": "colloquial",
+      "input": {
+        "question": "我请的假还没休完就回来干活了，没休的几天咋要回来？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "在原请假单点销假，填写实际返岗时间。直属负责人确认后只返还没休的时段。",
+        "requiredFacts": [
+          {"fact": "在原请假单申请销假并填写实际返岗时间。", "anyOf": ["leave-early"]},
+          {"fact": "直属负责人确认后返还未休时段。", "anyOf": ["leave-early"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-missing-menu-dispatch",
+      "caseType": "colloquial",
+      "input": {
+        "question": "工作台是进得去，项目那栏却没了，先看看哪些权限？要派单的话归哪个组？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "先核对目标系统的角色授权范围和失效时间，派给对应应用权限组。",
+        "requiredFacts": [
+          {"fact": "核对角色授权范围和失效时间。", "anyOf": ["menu-check"]},
+          {"fact": "已登录但菜单缺失派对应应用权限组。", "anyOf": ["login-dispatch"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-payment-booking-date",
+      "caseType": "terminology",
+      "input": {
+        "question": "晚上做支付对账，有笔钱的单子和付款跨了午夜，算哪天那一拨？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "按渠道记账日归批，不按下单日期。",
+        "requiredFacts": [
+          {"fact": "交易批次按渠道记账日确定。", "anyOf": ["settlement-date"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-orders-backup-duration",
+      "caseType": "terminology",
+      "input": {
+        "question": "存订单的主数据库，每次成功把整个库备下来的那份能留几天？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "保留 30 个自然日。",
+        "requiredFacts": [
+          {"fact": "订单主库全量备份保留 30 个自然日。", "anyOf": ["backup-retention"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-points-in-both-directions",
+      "caseType": "terminology",
+      "input": {
+        "question": "买这件东西时用积分当钱花，买完又送了积分。现在把它退了，用掉和送的分都归我吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "抵扣的部分按分摊记录退回积分账户，不折现；因购买该商品获得的奖励积分要撤销。",
+        "requiredFacts": [
+          {"fact": "抵扣积分按分摊记录退回账户，不折现金。", "anyOf": ["points-return"]},
+          {"fact": "退货商品对应的奖励积分要撤销。", "anyOf": ["points-award"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-rec02-not-failed",
+      "caseType": "terminology",
+      "input": {
+        "question": "我们账上有这笔钱，渠道给的对账文件里找不到，单独查也没准信。能当作没付成吗，款还照结吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "不能仅因渠道缺行判交易失败。查单未明时应冻结该笔差错的自动结算。",
+        "requiredFacts": [
+          {"fact": "不能仅凭渠道缺行改为失败。", "anyOf": ["statement-missing"]},
+          {"fact": "结果不明时冻结该笔差错的自动结算。", "anyOf": ["statement-missing"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-return-waybill-limit",
+      "caseType": "terminology",
+      "input": {
+        "question": "普通实物退货已经批了，寄回去那个快递单号最迟哪天得填上去？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "审核通过后 7 个自然日内。",
+        "requiredFacts": [
+          {"fact": "退回运单号须在审核通过后 7 个自然日内填写。", "anyOf": ["return-tracking"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-refund-finance-threshold",
+      "caseType": "verbose",
+      "input": {
+        "question": "想请你帮忙确认一下，我问的是一笔退款，不是好几笔合计。单笔金额超过多少，才需要再让财务复核？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "超过 2 万元才需要财务复核。",
+        "requiredFacts": [
+          {"fact": "财务复核门槛是单笔退款严格超过 2 万元。", "anyOf": ["refund-review"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-ordinary-invoice-delivery",
+      "caseType": "verbose",
+      "input": {
+        "question": "你好，打扰一下，我这边是企业客户，申请的是电子普通发票。想知道正常从申请到邮箱里收到要多久，谢谢。"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "通常在 3 个工作日内发送到申请邮箱。",
+        "requiredFacts": [
+          {"fact": "电子普通发票通常在 3 个工作日内发送。", "anyOf": ["invoice-email"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-complaint-first-contact",
+      "caseType": "verbose",
+      "input": {
+        "question": "能不能帮我看一下规定？普通投诉已经受理，我想问的不是最终解决时间，是投诉专员最迟什么时候得第一次联系客户？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "受理后 1 个工作日内。",
+        "requiredFacts": [
+          {"fact": "首次联系时限为受理后 1 个工作日。", "anyOf": ["complaint-contact"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-routine-release-window",
+      "caseType": "verbose",
+      "input": {
+        "question": "我想提前排一下下周的事情，问的是常规应用发版，不是紧急发布。正常一周里哪几天、什么时段安排上线啊？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "周二、周四的 20:00 至 22:00。",
+        "requiredFacts": [
+          {"fact": "常规窗口是周二和周四 20:00 至 22:00。", "anyOf": ["release-window"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-purchase-error-meaning",
+      "caseType": "verbose",
+      "input": {
+        "question": "麻烦帮忙看一下，采购那边到货付款审核时页面弹了个提示，写的是 PUR-301，想确认一下这个码到底是什么意思？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "采购订单、验收单和供应商发票三单不一致。",
+        "requiredFacts": [
+          {"fact": "PUR-301 表示三单核对不一致。", "anyOf": ["pur-mismatch"]}
+        ]
+      }
+    },
+    {
+      "id": "follow-up-risk-owner",
+      "caseType": "followup",
+      "input": {
+        "history": [
+          {"userMessage": "工作台显示“账号存在风险，已限制登录”，等半小时能解决吗？", "assistantAnswer": "这与普通输错密码被锁不同，需要人工审核。"}
+        ],
+        "question": "具体由哪个团队负责审核？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "由信息安全团队人工审核。",
+        "requiredFacts": [
+          {"fact": "风险限制登录归信息安全团队审核。", "anyOf": ["risk-human"]}
+        ]
+      }
+    },
+    {
+      "id": "follow-up-invitation-date",
+      "caseType": "followup",
+      "input": {
+        "history": [
+          {"userMessage": "外部协作同事错过首次邀请的有效期，该怎么办？", "assistantAnswer": "请原申请人重新发送邀请。"}
+        ],
+        "question": "那原来定的结束日期会跟着往后推吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "不会，重发邀请不会顺延协作账号的到期日。",
+        "requiredFacts": [
+          {"fact": "重发邀请不改变协作账号到期日。", "anyOf": ["invite-resend"]}
+        ]
+      }
+    },
+    {
+      "id": "follow-up-partial-success",
+      "caseType": "followup",
+      "input": {
+        "history": [
+          {"userMessage": "订单用余额和银行卡一起付的。退款时余额已经退回、银行卡失败，为什么页面写部分成功？", "assistantAnswer": "两种支付方式分别有自己的退款流水，目前只有其中一笔成功。"}
+        ],
+        "question": "那已经成功的那一笔也要再退一遍吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "不需要。余额部分不重复退，只处理失败的银行卡子流水。",
+        "requiredFacts": [
+          {"fact": "组合退款部分成功时只处理失败的子流水，不重复退已成功部分。", "anyOf": ["refund-child"]}
+        ]
+      }
+    },
+    {
+      "id": "follow-up-trip-difference",
+      "caseType": "followup",
+      "input": {
+        "history": [
+          {"userMessage": "我因公出差预借了 2000 元，回来后财务核准了 2500 元费用，借款还没冲销。", "assistantAnswer": "这笔报销需要和对应的出差借款一起核销。"}
+        ],
+        "question": "最后还应该打给我多少钱？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "先抵扣 2000 元借款，财务补付 500 元。",
+        "requiredFacts": [
+          {"fact": "核准费用超过借款，先抵扣借款，仅支付差额 500 元。", "anyOf": ["trip-overage"]}
+        ]
+      }
+    },
+    {
+      "id": "follow-up-no-ack",
+      "caseType": "followup",
+      "input": {
+        "history": [
+          {"userMessage": "主值班没认领电话告警，系统已经通知备值班了。", "assistantAnswer": "首次通知后 3 分钟仍无人认领，会通知备值班。"}
+        ],
+        "question": "再没人接，什么时候会通知主管？从哪次算起？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "从首次电话告警通知起满 6 分钟仍无人认领，就通知值班主管。",
+        "requiredFacts": [
+          {"fact": "升级到值班主管的时间是首次通知后满 6 分钟，而非通知备值班后再等 6 分钟。", "anyOf": ["secondary-alert"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-temp-production-access",
+      "caseType": "multi_turn",
+      "input": {
+        "history": [
+          {"userMessage": "我要临时开通系统访问权限。", "assistantAnswer": "需要确认目标环境和权限类型。"},
+          {"userMessage": "生产环境，普通临时权限，不是紧急授权。", "assistantAnswer": "这里讨论的是常规临时生产权限申请。"}
+        ],
+        "question": "那额外还要谁批？一次最长开多久？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "还需系统负责人审批；普通临时权限单次最长 30 天。",
+        "requiredFacts": [
+          {"fact": "生产环境权限需系统负责人额外审批。", "anyOf": ["privilege-approval"]},
+          {"fact": "普通临时权限单次最长 30 天。", "anyOf": ["temp-expiry"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-export-two-clocks",
+      "caseType": "multi_turn",
+      "input": {
+        "history": [
+          {"userMessage": "我申请了批量导出数据。", "assistantAnswer": "目前审批到哪一步了？"},
+          {"userMessage": "刚批下来，任务还没建，文件也还没生成。", "assistantAnswer": "创建任务和下载生成的文件是两个环节。"}
+        ],
+        "question": "前一个最迟多久建，后一个出来以后给多久下载？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "审批完成后 2 小时内建任务，文件生成后保留 24 小时。",
+        "requiredFacts": [
+          {"fact": "创建任务的窗口是审批后 2 小时。", "anyOf": ["export-grant"]},
+          {"fact": "文件生成后保留 24 小时。", "anyOf": ["export-file-retention"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-return-vs-cancel-coupon",
+      "caseType": "multi_turn",
+      "input": {
+        "history": [
+          {"userMessage": "用了一张普通优惠券，还没过期，规则上允许退券。", "assistantAnswer": "要区分整单取消和部分退货。"},
+          {"userMessage": "一种是没发货就取消整个订单，另一种是只退订单里的一个商品。", "assistantAnswer": "明白，比较的是两种不同的售后操作。"}
+        ],
+        "question": "那这两种情况下券分别怎么处理？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "整单取消成功会退回原账户，沿用原有效期；部分退货不整张退券。",
+        "requiredFacts": [
+          {"fact": "未发货整单取消后，符合条件的券退回原账户并保留原有效期。", "anyOf": ["coupon-full"]},
+          {"fact": "部分退货不退整张券。", "anyOf": ["coupon-partial"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-auto-close-then-reopen",
+      "caseType": "multi_turn",
+      "input": {
+        "history": [
+          {"userMessage": "我提交的是普通服务请求。", "assistantAnswer": "目前工单处于哪个环节？"},
+          {"userMessage": "昨天服务台点了提交解决，用户一直没回复。", "assistantAnswer": "目前还没有收到用户的确认或异议。"}
+        ],
+        "question": "这样多久自动关单？关单后同一问题重开的期限又从哪天算？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "连续 3 个工作日无反馈，提醒后自动关闭。自关闭次日起 7 个自然日内，同一问题可在原单重开。",
+        "requiredFacts": [
+          {"fact": "连续 3 个工作日无反馈，提醒后自动关闭。", "anyOf": ["ticket-auto-close"]},
+          {"fact": "同一问题可在关闭次日起 7 个自然日内重开。", "anyOf": ["ticket-reopen"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-trip-two-deadlines",
+      "caseType": "multi_turn",
+      "input": {
+        "history": [
+          {"userMessage": "出差前我向公司借了一笔备用金。", "assistantAnswer": "这笔借款需要办理核销。"},
+          {"userMessage": "这趟出差我还自己垫了一部分钱，准备一起处理。", "assistantAnswer": "还有个人垫付费用的报销。"}
+        ],
+        "question": "这两种单据分别从什么时候开始算，各自多久内要交？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "借款核销从出差返程后算 10 个工作日；费用报销从费用发生后算 30 天。",
+        "requiredFacts": [
+          {"fact": "出差借款核销材料应在返程后 10 个工作日内提交。", "anyOf": ["advance-due"]},
+          {"fact": "员工报销申请应在费用发生后 30 天内提交。", "anyOf": ["expense-due"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-travel-hotel-shenzhen",
+      "caseType": "correction",
+      "input": {
+        "history": [
+          {"userMessage": "下个月打算去北京出差，想了解正常住宿标准。", "assistantAnswer": "先确认一下最终的出差地点。"}
+        ],
+        "question": "行程改到深圳了，不去北京。那一间房一晚最多能报多少？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "深圳每间每晚上限为 550 元。",
+        "requiredFacts": [
+          {"fact": "深圳住宿上限为每间每晚 550 元。", "anyOf": ["hotel-limit"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-three-days-annual-leave",
+      "caseType": "correction",
+      "input": {
+        "history": [
+          {"userMessage": "我准备连续请 2 个工作日的年假。", "assistantAnswer": "年假的申请要求与连续休假天数有关。"}
+        ],
+        "question": "改成连续休正好 3 个工作日了。得提前多久交，要指定交接人吗，谁来批？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "至少提前 5 个工作日提交并指定交接人。正好 3 个工作日由直属负责人审批，无需加签部门负责人。",
+        "requiredFacts": [
+          {"fact": "连续 3 个工作日的年假至少提前 5 个工作日提交。", "anyOf": ["annual-advance"]},
+          {"fact": "正好 3 个工作日仅需直属负责人审批。", "anyOf": ["leave-approver"]},
+          {"fact": "连续请假达到 3 个工作日应指定工作交接人。", "anyOf": ["annual-advance"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-p2-response-and-updates",
+      "caseType": "correction",
+      "input": {
+        "history": [
+          {"userMessage": "生产故障初判 P1，想查响应要求。", "assistantAnswer": "要按确认后的生产故障级别查。"}
+        ],
+        "question": "更正，级别改成 P2 了。首次响应要多快，后面多久同步一次进度？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "10 分钟内响应，此后每 30 分钟同步一次进度。",
+        "requiredFacts": [
+          {"fact": "二级故障须在 10 分钟内响应。", "anyOf": ["p2-response"]},
+          {"fact": "二级故障每 30 分钟同步一次进度。", "anyOf": ["incident-updates"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-quotes-exactly-five-thousand",
+      "caseType": "correction",
+      "input": {
+        "history": [
+          {"userMessage": "普通采购，同一个项目同一批次，含税合计 4800 元。", "assistantAnswer": "需要根据这批采购的价税合计确定报价要求。"}
+        ],
+        "question": "刚才算错了，含税合计刚好 5000 元。没有例外审批，只拿到一家有效报价能过吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "不行，达到 5000 元就至少需要三家有效报价。",
+        "requiredFacts": [
+          {"fact": "5000 元整已达到至少三家有效报价的门槛。", "anyOf": ["quote-threshold"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-care-at-upper-limit",
+      "caseType": "correction",
+      "input": {
+        "history": [
+          {"userMessage": "客户投诉准备给一张 120 元的服务关怀券。", "assistantAnswer": "要确认单张关怀券的最终面值。"}
+        ],
+        "question": "说错了，是一张刚好 100 元的，投诉专员能直接发吗？要不要走专项方案？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "不能由专员直接确认。100 元仍在标准范围内，由客服主管审批；超过 100 元才需专项方案。",
+        "requiredFacts": [
+          {"fact": "100 元属于客服主管审批区间。", "anyOf": ["care-authority"]},
+          {"fact": "100 元不需要走超过 100 元的专项流程。", "anyOf": ["care-authority"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-shared-room-claim",
+      "caseType": "distractor",
+      "input": {
+        "history": [
+          {"userMessage": "我和一位同事出差去广州，打算合住一间房。", "assistantAnswer": "两人共用同一间客房。"},
+          {"userMessage": "另外，上海的同事一个人住的是别的酒店。", "assistantAnswer": "他是另一趟行程，住宿单独处理。"}
+        ],
+        "question": "回到我俩合住这件事，一晚合计上限多少？我们俩分别怎么申报？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "一间房每晚上限共 550 元，由一人提交发票和入住清单并注明同行人，另一人不再报同一晚的房费。",
+        "requiredFacts": [
+          {"fact": "广州每间房每晚的上限是 550 元。", "anyOf": ["hotel-limit"]},
+          {"fact": "合住按一间核算，由一人提交发票及入住清单注明同行人，另一人不重复申报。", "anyOf": ["hotel-sharing"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-remote-login-attendance",
+      "caseType": "distractor",
+      "input": {
+        "history": [
+          {"userMessage": "我的居家办公申请已经通过了。", "assistantAnswer": "接下来要确认远程接入和考勤方式。"},
+          {"userMessage": "外部协作人员也能进工作台吗？", "assistantAnswer": "外部人员需要单独确认账号和授权。"}
+        ],
+        "question": "先说我在家办公的事，在公司网络外进工作台前要连什么？连上就算打卡了吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "先连接企业 VPN，再从内部门户进入工作台。VPN 不算考勤，要在居家签到入口登记起止时间。",
+        "requiredFacts": [
+          {"fact": "公司网络外访问工作台应先连企业 VPN。", "anyOf": ["remote-portal"]},
+          {"fact": "VPN 不能替代打卡，居家办公需单独登记起止时间。", "anyOf": ["remote-attendance"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-quality-objection-routing",
+      "caseType": "distractor",
+      "input": {
+        "history": [
+          {"userMessage": "客户不同意退回商品的质检结论。", "assistantAnswer": "他对质检结果本身有异议。"},
+          {"userMessage": "他另有一笔银行卡退款还没到账。", "assistantAnswer": "到账协查是另一件事。"}
+        ],
+        "question": "我问的是前面那笔退货的质检异议，服务台派给谁？从结果通知起多久能申请复核？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "派售后质检组，客户可在结果通知后 3 个工作日内申请复核。",
+        "requiredFacts": [
+          {"fact": "质检争议派售后质检组。", "anyOf": ["order-dispatch"]},
+          {"fact": "复核申请期限为结果通知后 3 个工作日。", "anyOf": ["quality-dispute"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-cancel-invoiced-order",
+      "caseType": "distractor",
+      "input": {
+        "history": [
+          {"userMessage": "第一单已收款、全额开票，还没有分配出库任务。", "assistantAnswer": "第一单未进入出库任务。"},
+          {"userMessage": "第二单已经发货，也没有开票。", "assistantAnswer": "两单的履约和开票状态都不同。"}
+        ],
+        "question": "还是第一单。能直接申请整单取消吗？全额退款后原发票怎么办？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "可以直接申请整单取消。全额退款后冲销全部已开金额，不补开零元发票。",
+        "requiredFacts": [
+          {"fact": "收款后尚未分配出库任务可直接申请整单取消。", "anyOf": ["paid-cancellation"]},
+          {"fact": "全退需冲销全部已开金额，不补开零元发票。", "anyOf": ["invoice-after-refund"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-sla-customer-vs-vendor",
+      "caseType": "distractor",
+      "input": {
+        "history": [
+          {"userMessage": "两张 S2 请求都已首次回复，第一张在等用户补交材料，第二张在等外部供应商回复。", "assistantAnswer": "要分别判断两种等待原因。"},
+          {"userMessage": "第三张是 S1，在等内部审批。", "assistantAnswer": "第三张的优先级和等待原因都不同。"}
+        ],
+        "question": "只比较前两张，这两张都能暂停解决计时吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "不能。前者列明缺失项并转为待用户补充后可以暂停；等供应商不算等用户，继续计时。",
+        "requiredFacts": [
+          {"fact": "S2 首次响应后，列明缺失项并转为待用户补充可以暂停。", "anyOf": ["sla-wait"]},
+          {"fact": "等待供应商不属于等待用户，不能停表。", "anyOf": ["internal-wait"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-vpn-inactivity",
+      "caseType": "keep_original",
+      "input": {
+        "question": "办公 VPN 连接一直没有操作，连续空闲多久会断开？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "连续空闲 45 分钟会断开。",
+        "requiredFacts": [
+          {"fact": "空闲断开阈值为 45 分钟。", "anyOf": ["vpn-idle"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-first-invite-expiry",
+      "caseType": "keep_original",
+      "input": {
+        "question": "首次发给外部协作人员的邀请链接能用多久？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "从发出时起有效 48 小时。",
+        "requiredFacts": [
+          {"fact": "首次邀请自发出起 48 小时有效。", "anyOf": ["invite-validity"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-export-file-lifetime",
+      "caseType": "keep_original",
+      "input": {
+        "question": "批量导出的文件生成后，平台会保存多长时间？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "从文件生成起保留 24 小时。",
+        "requiredFacts": [
+          {"fact": "导出文件的保留期是生成后 24 小时。", "anyOf": ["export-file-retention"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-refund-delay-first-check",
+      "caseType": "keep_original",
+      "input": {
+        "question": "标准退款的通常到账周期是多少？退款单 26 小时还没完成应该先查哪里？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "通常为 1 到 7 个工作日；超过 24 小时仍未完成，先向第三方支付渠道查状态。",
+        "requiredFacts": [
+          {"fact": "标准退款通常需 1 到 7 个工作日。", "anyOf": ["refund-window"]},
+          {"fact": "超过 24 小时未完成，先查第三方支付渠道状态。", "anyOf": ["refund-wait"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-canary-incorrect-amount",
+      "caseType": "keep_original",
+      "input": {
+        "question": "首批灰度应放多少流量、通常观察多久？刚上线就发现订单金额写错了，还要等吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "首批放 5%，正常至少观察 10 分钟。订单金额错误应立即切回稳定版本并登记故障，不等观察期结束。",
+        "requiredFacts": [
+          {"fact": "首批流量为 5%，通常至少观察 10 分钟。", "anyOf": ["rollout-first"]},
+          {"fact": "金额错误要立即回切稳定版本并登记故障。", "anyOf": ["rollout-stop"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-advance-vs-expense-at-10000",
+      "caseType": "topic_switch",
+      "input": {
+        "history": [
+          {"userMessage": "办公 VPN 多久会断线？", "assistantAnswer": "需要区分空闲和网络故障。"}
+        ],
+        "question": "同一员工分别提交正好 1 万元的因公借款和正好 1 万元的普通费用报销。只看金额，哪一笔要增加部门负责人复核？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "只有借款要加签。借款达到 1 万元就要复核，普通报销必须超过 1 万元才触发。",
+        "requiredFacts": [
+          {"fact": "因公借款的复核条件包含 1 万元整。", "anyOf": ["advance-review"]},
+          {"fact": "普通报销须超过 1 万元，恰好 1 万元不触发。", "anyOf": ["expense-review"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-two-p2-reviews",
+      "caseType": "topic_switch",
+      "input": {
+        "history": [
+          {"userMessage": "我想核对一张差旅报销单的金额。", "assistantAnswer": "请核对行程和实际支出。"}
+        ],
+        "question": "支付系统发生 P2 故障，支付专项复盘和公司故障复盘分别要在几个工作日内完成？能只交一份吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "支付专项复盘限 2 个工作日，公司二级故障复盘限 5 个工作日。两份分别登记，不能相互替代。",
+        "requiredFacts": [
+          {"fact": "二级支付故障专项复盘限 2 个工作日。", "anyOf": ["payment-review"]},
+          {"fact": "公司二级故障复盘限 5 个工作日。", "anyOf": ["incident-review"]},
+          {"fact": "两种复盘分别登记且不能相互替代。", "anyOf": ["payment-review"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-refund-and-service-recovery",
+      "caseType": "topic_switch",
+      "input": {
+        "history": [
+          {"userMessage": "工单关单后怎么重开？", "assistantAnswer": "要看原工单的关闭时间。"}
+        ],
+        "question": "客户有一笔 6000 元的应退订单款，同时符合服务补偿条件。能用关怀券抵掉退款吗？如两项都办，怎么审批和核算？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "不能用券代替退款。应关联退款单，分别审批、独立核算。6000 元超过 5000 元，退款需要主管审批。",
+        "requiredFacts": [
+          {"fact": "不能以服务补偿替代应退订单款，两项分别审批并独立核算。", "anyOf": ["compensation-separate"]},
+          {"fact": "6000 元单笔退款超过主管审批门槛。", "anyOf": ["refund-manager"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-export-contact-exception",
+      "caseType": "topic_switch",
+      "input": {
+        "history": [
+          {"userMessage": "我下周想休年假。", "assistantAnswer": "休假要根据连续工作日数办理。"}
+        ],
+        "question": "甲要下载正好 1000 行、不含联系方式；乙只下载 50 行，但有客户手机号。谁得走批量导出审批？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "乙要走批量审批，因为含客户联系方式。甲不因行数触发批量审批，但仍需普通下载角色。",
+        "requiredFacts": [
+          {"fact": "正好 1000 行且不含联系方式不触发行数规则，仍需普通下载角色。", "anyOf": ["export-trigger"]},
+          {"fact": "即使只有 50 行，含客户手机号也按批量导出申请。", "anyOf": ["export-trigger"]}
+        ]
+      }
+    },
+    {
+      "id": "rewrite-bank-clock-not-request",
+      "caseType": "topic_switch",
+      "input": {
+        "history": [
+          {"userMessage": "退回包裹对方已经签收了。", "assistantAnswer": "签收不等于仓库已入库。"}
+        ],
+        "question": "银行卡退款申请距今已有 10 个工作日，但渠道昨天才确认成功，还没在原卡看到入账。够受理到账协查的时限了吗？"
+      },
+      "gold": {
+        "shouldRetrieve": true,
+        "expectedAction": "answer",
+        "referenceAnswer": "还不够。应从渠道成功后的首个工作日起算，满 7 个工作日仍无法在原卡核对到账才受理，不从申请日算。",
+        "requiredFacts": [
+          {"fact": "到账协查从渠道成功后的首个工作日起算，不按申请日期算。", "anyOf": ["card-investigation"]},
+          {"fact": "未满 7 个工作日，不满足到账协查受理时限。", "anyOf": ["card-investigation"]}
+        ]
+      }
+    }
+  ]
+}

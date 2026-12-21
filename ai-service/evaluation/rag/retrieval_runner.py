@@ -16,11 +16,14 @@ if TYPE_CHECKING:
 
 
 class RetrievalRecord(DatasetModel):
-    """记录一道题实际送入检索器的问题、三份有序片段 ID 和整次检索耗时。"""
+    """保留原题、三阶段排名和检索耗时；改写实验另记实际检索词与改写耗时。"""
 
     case_id: str
     case_type: str
     query: str
+    # query 始终与题集原文对齐。未启用改写时，原文就是实际检索词。
+    retrieval_query: str | None = None
+    rewrite_ms: float | None = None
     raw_ranking: list[int]
     filtered_ranking: list[int]
     final_ranking: list[int]

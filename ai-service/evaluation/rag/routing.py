@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Literal, get_args
 
-from pydantic import Field, StrictBool, model_validator
+from pydantic import Field, StrictBool, TypeAdapter, ValidationError, model_validator
 from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support
 
 from app.agent.nodes import SourceRouteDecision, match_route_rule, route_with_details
@@ -20,7 +20,20 @@ DEFAULT_DATASET = DATASETS_DIR / "dev-routing.json"
 Route = Literal["rag", "multimodal", "both", "reuse_recent", "tool", "direct"]
 ROUTES = get_args(Route)
 SEARCH = ("rag", "both")
-Mode = Literal["rules", "baseline", "probe"]
+Mode = Literal["rules", "baseline", "probe", "probe-v2"]
+
+# 只改变系统指令，沿用第一轮的结构化输出、路由规则和题目。
+REWRITE_PROBE_INSTRUCTIONS = """先按上面的规则选 route，再独立判断 should_rewrite，不要实际改写。
+只有 rag 和 both 需要判断文本检索词，其他路由填 false。
+
+如果不改写，文本检索器只能看到本轮原话，看不到对话历史、最近知识片段或你的路由理由。
+请暂时遮住上文，只读本轮问题：能否明确要查的业务对象、动作和必要条件？
+- true：需要从上文补回对象、指代、比较项或关键条件；或者口语太模糊，需要转为明确的业务术语。
+- false：原话已能独立检索，包括切换到一个清晰的新话题。仅有历史、涉及图片或需要对照制度，不构成改写理由。
+不要把“结合上文能理解”当成“原话能独立检索”，也不要猜测上文没有提供的事实。
+
+例如，上文谈设备送修，本轮问“过保了还免费吗？”应填 true，因为缺少维修对象和事项。
+同样的上文，本轮问“过保的办公电脑送修由谁付费？”应填 false，因为问题已完整。"""
 
 
 class Snippet(DatasetModel):
@@ -105,6 +118,14 @@ class Record(DatasetModel):
     expected: RouteGold
     actual: Prediction | None
 
+    @property
+    def can_score_rewrite(self) -> bool:
+        """仅当有改写标注、实际要查文本库且模型给出判断时，才将本题纳入改写评分。"""
+        return (
+            self.expected.should_rewrite is not None and self.actual is not None
+            and self.actual.should_retrieve and self.actual.should_rewrite is not None
+        )
+
 
 def predict(item: RouteInput, mode: Mode) -> Prediction | None:
     """重建路由节点输入；规则模式在未命中时停止，其余模式走线上同一决策逻辑。"""
@@ -118,11 +139,15 @@ def predict(item: RouteInput, mode: Mode) -> Prediction | None:
             KnowledgeContextItem(document_title=s.document.removesuffix(".md"), file_name=s.document, content=s.content)
             for s in item.recent_knowledge
         ]
-        result = route_with_details({
-            "request": AgentChatRequest(conversation_id="routing-evaluation", message=item.question),
-            "conversation_history": history,
-            "recent_knowledge_context": snippets,
-        }, ProbeDecision if mode == "probe" else SourceRouteDecision)
+        result = route_with_details(
+            {
+                "request": AgentChatRequest(conversation_id="routing-evaluation", message=item.question),
+                "conversation_history": history,
+                "recent_knowledge_context": snippets,
+            },
+            decision_type=ProbeDecision if mode in ("probe", "probe-v2") else SourceRouteDecision,
+            extra_instructions=REWRITE_PROBE_INSTRUCTIONS if mode == "probe-v2" else "",
+        )
 
     decision, state = result.decision, result.update
     if result.origin == "llm" and decision is None:
@@ -143,6 +168,32 @@ def binary_report(expected: list[bool], actual: list[bool]) -> str:
     p, r, f1, _ = precision_recall_fscore_support(expected, actual, average="binary", zero_division=0)
     return (f"TP={tp}，FN={fn}，FP={fp}，TN={tn}。"
             f"Precision={p:.1%}，Recall={r:.1%}，F1={f1:.1%}。")
+
+
+def compare_rewrite_probes(dataset: RoutingDataset, previous: list[Record], current: list[Record]) -> str:
+    """按题号对齐两轮结果，在共同有效的题上比较两版预测和有历史就改写的规则。"""
+    old = {row.id: row for row in previous}
+    new = {row.id: row for row in current}
+    lines = ["## 改写判断对照（共同有效题）", ""]
+    # 旧报告不含完整历史，至少校验可核对的题号、原话和标签，不能按文件行号直接配对。
+    for group, index in ((previous, old), (current, new)):
+        if len(group) != len(dataset.cases) or any(
+            case.id not in index or index[case.id].question != case.input.question
+            or index[case.id].expected != case.gold for case in dataset.cases
+        ):
+            return "\n".join(lines + ["题号、问题或标注不一致，已跳过跨版本对比。"])
+
+    shared = [case for case in dataset.cases if old[case.id].can_score_rewrite and new[case.id].can_score_rewrite]
+    if not shared:
+        return "\n".join(lines + ["两轮没有共同有效的改写判断。"])
+    expected = [case.gold.should_rewrite for case in shared]
+    lines.append(f"共同有效 {len(shared)} 题，其中应改写 {sum(expected)} 题。")
+    for label, index in (("旧版字段说明", old), ("新版系统指令", new)):
+        predictions = [index[case.id].actual.should_rewrite for case in shared]
+        lines.append(f"- {label}：{binary_report(expected, predictions)}")
+    history = [bool(case.input.history) for case in shared]
+    lines.append(f"- 有历史就改写：{binary_report(expected, history)}")
+    return "\n".join(lines)
 
 
 def build_report(records: list[Record], mode: Mode) -> str:
@@ -186,8 +237,8 @@ def build_report(records: list[Record], mode: Mode) -> str:
 
     # 规则命中、异常回退、错分到不查库的题均无可用改写判断，不拿 False 填充。
     labeled = [row for row in rows if row.expected.should_rewrite is not None]
-    judged = [row for row in labeled if row.actual.should_retrieve and row.actual.should_rewrite is not None]
-    if mode == "probe":
+    judged = [row for row in labeled if row.can_score_rewrite]
+    if mode in ("probe", "probe-v2"):
         lines.extend([
             "", "## 是否建议改写", "", f"有效判断 {len(judged)}/{len(labeled)}。",
             binary_report([row.expected.should_rewrite for row in judged], [row.actual.should_rewrite for row in judged]),
@@ -200,7 +251,7 @@ def build_report(records: list[Record], mode: Mode) -> str:
             issues.append(f"{gold.route} → {pred.route}")
         if gold.route == pred.route == "tool" and gold.tool_hint != pred.tool_hint:
             issues.append(f"{gold.tool_hint} → {pred.tool_hint}")
-        if row in judged and gold.should_rewrite != pred.should_rewrite:
+        if row.can_score_rewrite and gold.should_rewrite != pred.should_rewrite:
             issues.append(f"改写 {gold.should_rewrite} → {pred.should_rewrite}")
         if pred.origin == "fallback":
             issues.append(pred.reason)
@@ -213,12 +264,15 @@ def main() -> None:
     """运行一组路由实验，按模式分别保存逐题结果和可读报告。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
-    parser.add_argument("--output-dir", type=Path, help="实验根目录，下分 rules、baseline、probe")
+    parser.add_argument("--output-dir", type=Path, help="实验根目录，各模式分别写入子目录")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--rules-only", action="store_true", help="只跑规则，不访问模型")
-    group.add_argument("--probe-rewrite", action="store_true", help="额外预测是否需要改写，不执行改写")
+    parser.set_defaults(mode="baseline")
+    group.add_argument("--rules-only", dest="mode", action="store_const", const="rules", help="只跑规则，不访问模型")
+    group.add_argument("--probe-rewrite", dest="mode", action="store_const", const="probe", help="仅用字段说明判断是否改写")
+    group.add_argument("--probe-rewrite-v2", dest="mode", action="store_const", const="probe-v2",
+                       help="增加独立检索判断指令，与同目录的 probe 结果对照")
     args = parser.parse_args()
-    mode = "rules" if args.rules_only else "probe" if args.probe_rewrite else "baseline"
+    mode = args.mode
     dataset = RoutingDataset.model_validate_json(args.dataset.read_text(encoding="utf-8"))
     records = []
     for index, case in enumerate(dataset.cases, 1):
@@ -233,6 +287,14 @@ def main() -> None:
     report = build_report(records, mode)
     details = [row.model_dump(by_alias=True) for row in records]
     (output / "results.json").write_text(json.dumps(details, ensure_ascii=False, indent=2), encoding="utf-8")
+    if mode == "probe-v2":
+        previous_path = root / "probe" / "results.json"
+        try:
+            previous = TypeAdapter(list[Record]).validate_json(previous_path.read_bytes())
+        except (OSError, ValidationError) as error:
+            report += f"\n\n无法读取 probe/results.json（{type(error).__name__}），已跳过跨版本对比。"
+        else:
+            report += "\n\n" + compare_rewrite_probes(dataset, previous, records)
     (output / "report.md").write_text(report + "\n", encoding="utf-8")
     print(f"{report}\n\n报告位置：{output}")
 

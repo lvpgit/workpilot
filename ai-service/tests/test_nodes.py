@@ -249,15 +249,29 @@ class NodesTest(TestCase):
             route_after_retrieval_decision({"should_retrieve": True}),
         )
 
-    def test_rewrite_retrieval_query_node_uses_original_message_without_history(self):
-        result = rewrite_retrieval_query_node({
-            "request": AgentChatRequest(
-                conversation_id="conv-1",
-                message=" 临时权限怎么申请？ ",
-            ),
-        })
+    @patch("app.agent.nodes.get_llm_model")
+    def test_rewrite_retrieval_query_node_accepts_single_turn(self, get_llm_model):
+        """没有历史也能规范口语表达，只改检索词，不改发给回答模型的用户原话。"""
+        rewrite_llm = get_llm_model.return_value.with_structured_output.return_value
+        rewrite_llm.invoke.return_value = Mock(query="已扣款但订单仍显示待支付，如何排查？")
+        request = AgentChatRequest(conversation_id="conv-1", message="钱扣了怎么还叫我付？")
+        result = rewrite_retrieval_query_node({"request": request, "should_retrieve": True})
+        self.assertEqual("已扣款但订单仍显示待支付，如何排查？", result["retrieval_query"])
+        self.assertEqual("钱扣了怎么还叫我付？", request.message)
+        rewrite_llm.invoke.assert_called_once()
+        messages = rewrite_llm.invoke.call_args.args[0]
+        self.assertEqual(messages[1], {"role": "user", "content": request.message})
 
-        self.assertEqual("临时权限怎么申请？", result["retrieval_query"])
+    @patch("app.agent.nodes.get_llm_model")
+    def test_rewrite_retrieval_query_node_preserves_visual_search_without_history(self, get_llm_model):
+        """单独搜图时不为首次查询增加知识库改写请求。"""
+        result = rewrite_retrieval_query_node({
+            "request": AgentChatRequest(conversation_id="conv-1", message=" 找一张红色封面的图片 "),
+            "should_retrieve": False,
+            "should_retrieve_multimodal": True,
+        })
+        self.assertEqual("找一张红色封面的图片", result["retrieval_query"])
+        get_llm_model.assert_not_called()
 
     @patch("app.agent.nodes.get_llm_model")
     def test_rewrite_retrieval_query_node_uses_history(self, get_llm_model):
