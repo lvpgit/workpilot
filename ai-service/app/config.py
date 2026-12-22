@@ -33,13 +33,13 @@ class Config(BaseSettings):
 
     backend_base_url: str = "http://localhost:8080/api"
     backend_request_timeout_seconds: int = Field(default=10, ge=1)
-    agent_tool_internal_token: str = "dev-agent-tool-token"
+    agent_tool_internal_token: str = ""
 
     db_name: str = "workpilot"
     db_host: str = "localhost"
     db_port: int = 3306
-    db_user: str = "lvpin"
-    db_password: str = "123456"
+    db_user: str = ""
+    db_password: str = ""
 
     rag_top_k: int = 5
     rag_score_threshold: float = 0.65
@@ -59,7 +59,7 @@ class Config(BaseSettings):
     rag_context_reuse_enabled: bool = True
 
     checkpointer_provider: Literal["memory", "redis"] = "memory"
-    checkpoint_redis_url: str = "redis://:123456@localhost:6380"
+    checkpoint_redis_url: str = ""
     checkpoint_ttl_minutes: int = Field(default=10080, ge=1) # 过期时间： 7 days
     checkpoint_refresh_on_read: bool = True # 读取时刷新TTL，保持活跃会话不过期
 

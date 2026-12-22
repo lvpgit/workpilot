@@ -33,7 +33,7 @@ class AuthServiceTest {
     void loginReturnsCurrentUserWhenPasswordMatches() {
         CurrentUser user = CurrentUser.builder()
                 .username("admin")
-                .password("admin123")
+                .password("mock-login-password")
                 .displayName("System Admin")
                 .roleCode("ADMIN")
                 .build();
@@ -45,7 +45,7 @@ class AuthServiceTest {
                 "ADMIN"
         ));
 
-        LoginResponse response = authService.login(new LoginRequest("admin", "admin123"));
+        LoginResponse response = authService.login(new LoginRequest("admin", "mock-login-password"));
 
         assertThat(response.sessionId()).isEqualTo("session-1");
         assertThat(response.username()).isEqualTo("admin");
@@ -57,7 +57,7 @@ class AuthServiceTest {
     void loginRejectsInvalidPassword() {
         CurrentUser user = CurrentUser.builder()
                 .username("admin")
-                .password("admin123")
+                .password("mock-login-password")
                 .displayName("System Admin")
                 .roleCode("ADMIN")
                 .build();

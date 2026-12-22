@@ -59,6 +59,9 @@ def open_configured_checkpointer() -> Iterator[BaseCheckpointSaver]:
         yield create_memory_checkpointer()  # 执行到这里会将yield后面内容返回
         return
 
+    if not config.checkpoint_redis_url.strip():
+        raise ValueError("使用 Redis 保存会话时必须配置 CHECKPOINT_REDIS_URL")
+
     ttl = {
         "default_ttl": config.checkpoint_ttl_minutes,
         "refresh_on_read": config.checkpoint_refresh_on_read,

@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS users
 );
 
 ALTER TABLE users
-    ADD COLUMN IF NOT EXISTS password VARCHAR (128) NOT NULL DEFAULT 'admin123' AFTER username;
+    ADD COLUMN IF NOT EXISTS password VARCHAR (128) NOT NULL DEFAULT '' AFTER username;
 
 CREATE TABLE IF NOT EXISTS knowledge_documents
 (
@@ -245,10 +245,10 @@ ALTER TABLE knowledge_chunks
     ADD COLUMN IF NOT EXISTS next_chunk_index INT AFTER prev_chunk_index;
 
 
+-- 每个新账号独立生成随机密码。重复执行时保留已有账号的密码。
 INSERT INTO users (username, password, display_name, role_code)
-VALUES ('admin', 'admin123', 'System Admin', 'ADMIN'),
-       ('operator', 'operator123', 'Operator', 'OPERATOR'),
-       ('viewer', 'viewer123', 'Viewer', 'VIEWER')
-ON DUPLICATE KEY UPDATE password     = VALUES(password),
-                        display_name = VALUES(display_name),
+VALUES ('admin', HEX(RANDOM_BYTES(24)), 'System Admin', 'ADMIN'),
+       ('operator', HEX(RANDOM_BYTES(24)), 'Operator', 'OPERATOR'),
+       ('viewer', HEX(RANDOM_BYTES(24)), 'Viewer', 'VIEWER')
+ON DUPLICATE KEY UPDATE display_name = VALUES(display_name),
                         role_code    = VALUES(role_code);

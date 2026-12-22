@@ -8,6 +8,7 @@ from app.tools.request_create_ticket import create_ticket
 class RequestCreateTicketToolTest(TestCase):
     """create_ticket 工具测试：验证后端内部接口调用、参数归一化和错误降级。"""
 
+    @patch("app.config.config.agent_tool_internal_token", "mock-internal-token")
     def test_create_ticket_posts_to_backend_and_returns_created_ticket(self):
         response = Mock()
         response.read.return_value = json.dumps({
@@ -27,7 +28,7 @@ class RequestCreateTicketToolTest(TestCase):
         request = urlopen_mock.call_args.args[0]
         body = json.loads(request.data.decode("utf-8"))
         self.assertEqual("http://localhost:8080/api/internal/agent-tools/tickets", request.full_url)
-        self.assertEqual("dev-agent-tool-token", request.get_header("X-internal-agent-token"))
+        self.assertEqual("mock-internal-token", request.get_header("X-internal-agent-token"))
         self.assertEqual("application/json", request.get_header("Content-type"))
         self.assertEqual({
             "title": "支付失败",

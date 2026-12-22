@@ -18,6 +18,14 @@ class CheckpointerFactoryTest(TestCase):
         with open_configured_checkpointer() as checkpointer:
             self.assertIsInstance(checkpointer, InMemorySaver)
 
+    @patch.object(config, "checkpointer_provider", "redis")
+    @patch.object(config, "checkpoint_redis_url", "")
+    def test_redis_requires_connection_url(self):
+        """未设置连接地址时，不尝试使用默认 Redis 凭据。"""
+        with self.assertRaisesRegex(ValueError, "CHECKPOINT_REDIS_URL"):
+            with open_configured_checkpointer():
+                self.fail("缺少 Redis 地址时不应创建 checkpointer")
+
     @patch("app.agent.checkpointer_factory.RedisSaver.from_conn_string")
     @patch.object(config, "checkpoint_refresh_on_read", True)
     @patch.object(config, "checkpoint_ttl_minutes", 10080)

@@ -69,8 +69,8 @@ const currentUser = ref<CurrentUser | null>(null)
 const conversationId = ref(localStorage.getItem(CONVERSATION_ID_STORAGE_KEY) || '')
 const conversations = ref<AgentConversation[]>([])
 const loginForm = ref({
-  username: 'admin',
-  password: 'admin123'
+  username: '',
+  password: ''
 })
 const message = ref('')
 const agentAttachmentFiles = ref<File[]>([])

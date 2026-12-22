@@ -7,6 +7,7 @@ from app.tools.search_tickets import search_tickets
 
 
 class SearchTicketsToolTest(TestCase):
+    @patch("app.config.config.agent_tool_internal_token", "mock-internal-token")
     def test_search_tickets_calls_backend_and_returns_ticket_list(self):
         response = Mock()
         response.read.return_value = json.dumps({
@@ -38,7 +39,7 @@ class SearchTicketsToolTest(TestCase):
         self.assertIn("status=OPEN", request.full_url)
         self.assertIn("priority=HIGH", request.full_url)
         self.assertIn("limit=50", request.full_url)
-        self.assertEqual("dev-agent-tool-token", request.get_header("X-internal-agent-token"))
+        self.assertEqual("mock-internal-token", request.get_header("X-internal-agent-token"))
         self.assertEqual(1, result["count"])
         self.assertEqual("支付失败", result["tickets"][0]["title"])
 

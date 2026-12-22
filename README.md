@@ -38,7 +38,9 @@ Copy-Item ai-service/.env.example ai-service/.env
 
 - [根目录配置](.env.example) 供 Docker Compose 和业务后端读取；[AI 服务配置](ai-service/.env.example) 供 FastAPI 读取。
 - 在 `ai-service/.env` 中填写 `OPENAI_API_KEY`，确保所选服务支持配置的对话和文本向量模型。
-- 将两份配置的 `AGENT_TOOL_INTERNAL_TOKEN` 设为相同的随机值，保持 `QDRANT_COLLECTION` 一致。示例凭据仅限本地开发，不要提交密钥或将默认环境暴露到公网。
+- 在根目录 `.env` 填写 `MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`REDIS_PASSWORD`、`CHECKPOINT_REDIS_PASSWORD`、`MINIO_ROOT_USER` 和 `MINIO_ROOT_PASSWORD`。各服务使用不同的随机密码。运行 `docker compose config --quiet` 检查配置，不要分享展开后的配置。
+- 两份配置的 `AGENT_TOOL_INTERNAL_TOKEN` 必须是同一个随机令牌，`QDRANT_COLLECTION` 也要一致。离线评测使用的 `DB_USER`、`DB_PASSWORD` 对应 MySQL 应用账号。启用 Redis 会话存储时，在 `CHECKPOINT_REDIS_URL` 中使用独立的 Checkpoint 密码，特殊字符需做 URL 编码。
+- 真实凭据只写在本地 `.env` 或注入环境变量，不要提交到仓库。若用过旧版示例密码或令牌，请先在对应服务中更换，再同步两份本地配置。只修改 `.env` 不会更新已有 MySQL 数据卷里的密码。
 
 ### 2. 启动基础设施
 
@@ -78,7 +80,9 @@ npm ci
 npm run dev
 ```
 
-打开 [WorkPilot](http://localhost:5173)，全新初始化的本地数据库可使用示例管理员账号 `admin` / `admin123` 登录。可先上传一份 Markdown 文档，待索引完成后在新对话中提问。
+全新数据库会为三个演示账号分别生成随机密码。首次登录时，在本机 MySQL 客户端连接业务库，执行 `SELECT password FROM users WHERE username = 'admin';` 查看管理员的初始密码。请勿分享查询结果。已有数据库不会自动更换密码，请自行重置旧演示账号的密码。
+
+打开 [WorkPilot](http://localhost:5173)，使用本地账号登录。可先上传一份 Markdown 文档，待索引完成后在新对话中提问。
 
 - [业务后端 Swagger UI](http://localhost:8080/api/swagger-ui/index.html)
 - [AI 服务 API 文档](http://localhost:8001/docs) · [健康检查](http://localhost:8001/health)

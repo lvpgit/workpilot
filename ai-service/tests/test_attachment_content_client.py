@@ -11,6 +11,7 @@ from app.agent.attachment_content_client import (
 class AttachmentContentClientTest(TestCase):
     """附件内容客户端测试：验证 ai-service 通过 backend 内部接口下载附件字节。"""
 
+    @patch("app.config.config.agent_tool_internal_token", "mock-internal-token")
     def test_fetch_attachment_bytes_calls_backend_internal_endpoint(self):
         response = Mock()
         response.read.return_value = b"image-bytes"
@@ -25,7 +26,7 @@ class AttachmentContentClientTest(TestCase):
         self.assertIn("/internal/agent-tools/attachments/content?", request.full_url)
         self.assertIn("objectKey=agent-attachments%2F2026-07-01%2Fscreen.png", request.full_url)
         self.assertIn("contentType=image%2Fpng", request.full_url)
-        self.assertEqual("dev-agent-tool-token", request.get_header("X-internal-agent-token"))
+        self.assertEqual("mock-internal-token", request.get_header("X-internal-agent-token"))
 
     def test_build_data_url_encodes_content(self):
         self.assertEqual("data:image/png;base64,aGk=", build_data_url(b"hi", "image/png"))
