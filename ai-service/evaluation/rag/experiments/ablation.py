@@ -9,12 +9,12 @@ from typing import TypeVar
 
 from app.schemas import KnowledgeContextItem
 from evaluation import DATASETS_DIR
-from evaluation.rag.dataset import RagDataset, load_dataset
-from evaluation.rag.evaluator import evaluate_run
-from evaluation.rag.retrieval_runner import RetrievalRecord, RetrievalRun, chunk_ids
+from evaluation.rag import OUTPUTS_DIR
+from evaluation.rag.core.dataset import RagDataset, load_dataset
+from evaluation.rag.experiments import FINAL_K, TOP_K
+from evaluation.rag.retrieval.evaluator import evaluate_run
+from evaluation.rag.retrieval.runner import RetrievalRecord, RetrievalRun, chunk_ids
 
-TOP_K = 10
-FINAL_K = 3
 STRATEGIES = {
     "dense": "A 稠密",
     "sparse": "B 稀疏",
@@ -136,13 +136,13 @@ def main() -> None:
     parser.add_argument("path", nargs="?", type=Path, default=DATASETS_DIR / "dev-workpilot.json")
     parser.add_argument("--output-dir", type=Path, help="另存本次实验，不覆盖以往结果")
     args = parser.parse_args()
-    from evaluation.rag.corpus import load_corpus
+    from evaluation.rag.core.corpus import load_corpus
 
     dataset = load_dataset(args.path)
     corpus = load_corpus()
     runs = collect_runs(dataset)
     table = comparison_table(dataset, runs, corpus)
-    output = args.output_dir or Path(__file__).resolve().parent / "outputs" / f"{args.path.stem}-ablation"
+    output = args.output_dir or OUTPUTS_DIR / f"{args.path.stem}-ablation"
     output.mkdir(parents=True, exist_ok=True)
     for name, run in runs.items():
         (output / f"{name}.json").write_text(run.model_dump_json(by_alias=True, indent=2), encoding="utf-8")

@@ -11,11 +11,11 @@ from app.config import config
 from app.rag.vector_store import search_sparse_chunks
 from app.schemas import KnowledgeContextItem, SparseEmbeddingVector
 from evaluation import DATASETS_DIR
-from evaluation.rag.ablation import collect_runs, main
-from evaluation.rag.dataset import load_dataset
-from evaluation.rag.evaluator import evaluate_run
-from evaluation.rag.reporter import build_report, render_markdown
-from evaluation.rag.retrieval_runner import RetrievalRun
+from evaluation.rag.experiments.ablation import collect_runs, main
+from evaluation.rag.core.dataset import load_dataset
+from evaluation.rag.retrieval.evaluator import evaluate_run
+from evaluation.rag.retrieval.reporter import build_report, render_markdown
+from evaluation.rag.retrieval.runner import RetrievalRun
 
 
 class AblationTest(TestCase):
@@ -65,7 +65,7 @@ class AblationTest(TestCase):
         with TemporaryDirectory() as tmp:
             with (
                 patch("sys.argv", ["ablation", str(self.path), "--output-dir", tmp]),
-                patch("evaluation.rag.corpus.load_corpus", return_value=self.corpus),
+                patch("evaluation.rag.core.corpus.load_corpus", return_value=self.corpus),
                 patch("builtins.print"),
             ):
                 main()

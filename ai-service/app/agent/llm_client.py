@@ -21,12 +21,12 @@ SYSTEM_PROMPT = """你是企业内部知识库助手。
 """
 
 
-@lru_cache(maxsize=1)  # 缓存LLM模型实例，避免重复初始化
-def get_llm_model():
-    """初始化并返回LLM模型实例，使用lru_cache确保只创建一次。"""
+@lru_cache(maxsize=2)
+def get_llm_model(*, model: str | None = None):
+    """按模型名缓存并返回聊天客户端；不传 model 时沿用 Agent 配置，评测可单独指定型号。"""
     return init_chat_model(
         model_provider=config.llm_provider,
-        model=config.llm_model,
+        model=config.llm_model if model is None else model,
         api_key=config.openai_api_key,
         base_url=config.openai_base_url,
     )

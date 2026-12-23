@@ -103,7 +103,8 @@ npm run dev
 - 旧版知识库升级中文 BM25：暂停知识库读写，在 `ai-service/` 运行 `python -m scripts.reindex_sparse` 预检，再加 `--apply` 备份集合并重建稀疏索引。新建库无需执行。
 - 后端测试：在 `backend/` 运行 `mvn test`。
 - 前端类型检查与构建：在 `web/` 运行 `npm run build`。
-- 检索评估：在 `ai-service/` 运行 `python -m evaluation.evaluate_rag`，需提前导入[评估用例](ai-service/evaluation/datasets/rag_cases.json)对应的知识文档。
+- [RAG 评测](ai-service/evaluation/rag/)：在 `ai-service/` 运行 `python -m evaluation.rag.retrieval.metrics` 查看离线算分示例。真实检索和评分见[知识库导入与评测](knowledge-base/README.md#导入与评测)，对照实验见 [experiments/](ai-service/evaluation/rag/experiments/)。
+- 旧版检索评估：在 `ai-service/` 运行 `python -m evaluation.evaluate_rag`，需提前导入[评估用例](ai-service/evaluation/datasets/rag_cases.json)对应的知识文档。
 - [模型微调脚本](ai-service/fine_tuning/)包含重排序与文本向量模型的训练示例，不是启动应用的前置步骤。
 
 ## 作者与维护者

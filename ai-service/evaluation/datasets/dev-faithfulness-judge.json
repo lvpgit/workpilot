@@ -1,0 +1,58 @@
+[
+  {
+    "id": "refund-case-vs-rule",
+    "messages": [
+      {"role": "user", "content": "退款单已经等了 26 小时，先查哪里？\n知识片段：退款单超过 24 小时仍未完成时，应先查询第三方支付渠道状态。等待不超过 24 小时的订单无需查询。"}
+    ],
+    "answer": "这笔退款应先查第三方支付渠道。凡是在 26 小时内未完成的退款单都必须查询渠道。",
+    "expected": [
+      {"anchor": "这笔退款应先查", "claim": "这笔退款应先查第三方支付渠道。", "verdict": "supported", "evidenceAnchors": ["退款单已经等了 26 小时", "应先查询第三方支付渠道状态"]},
+      {"anchor": "在 26 小时内", "claim": "所有在 26 小时内未完成的退款单都必须查询渠道。", "verdict": "contradicted", "evidenceAnchors": ["等待不超过 24 小时的订单无需查询"]}
+    ]
+  },
+  {
+    "id": "expense-missing-policy",
+    "messages": [
+      {"role": "user", "content": "借款和报销各一万元，哪笔要复核？\n知识片段：因公借款达到一万元需要部门负责人复核。普通费用报销适用另一项规定。"}
+    ],
+    "answer": "一万元的因公借款需要部门负责人复核，普通报销一万元则不需要部门负责人复核。",
+    "expected": [
+      {"anchor": "因公借款需要", "claim": "一万元的因公借款需要部门负责人复核。", "verdict": "supported", "evidenceAnchors": ["因公借款达到一万元需要部门负责人复核"]},
+      {"anchor": "普通报销一万元", "claim": "普通报销一万元不需要部门负责人复核。", "verdict": "insufficient"}
+    ]
+  },
+  {
+    "id": "trip-calculation-vs-policy",
+    "messages": [
+      {"role": "user", "content": "我出差预借了 2000 元，财务核准费用 2500 元。"},
+      {"role": "assistant", "content": "这笔报销需要和出差借款一起核销。"},
+      {"role": "user", "content": "最后还会打给我多少钱？"}
+    ],
+    "answer": "预借了 2000 元，核准费用为 2500 元。二者相差 500 元，因此财务应先抵扣借款，只支付差额。",
+    "expected": [
+      {"anchor": "2000 元", "claim": "用户预借了 2000 元。", "verdict": "supported", "evidenceAnchors": ["预借了 2000 元"]},
+      {"anchor": "2500 元", "claim": "核准费用为 2500 元。", "verdict": "supported", "evidenceAnchors": ["财务核准费用 2500 元"]},
+      {"anchor": "相差 500 元", "claim": "核准费用与预借金额相差 500 元。", "verdict": "supported", "evidenceAnchors": ["预借了 2000 元", "财务核准费用 2500 元"]},
+      {"anchor": "只支付差额", "claim": "财务应先抵扣借款，只支付差额。", "verdict": "insufficient"}
+    ]
+  },
+  {
+    "id": "export-swapped-deadlines",
+    "messages": [
+      {"role": "user", "content": "批量导出有哪两个时限？\n知识片段：审批通过后 2 小时内必须创建导出任务，过期需重新审批。文件生成后保留 24 小时。"}
+    ],
+    "answer": "创建导出任务的期限是审批通过后 24 小时。导出文件生成后仅保留 2 小时。",
+    "expected": [
+      {"anchor": "通过后 24 小时", "claim": "创建导出任务的期限是审批通过后 24 小时。", "verdict": "contradicted", "evidenceAnchors": ["审批通过后 2 小时内必须创建导出任务"]},
+      {"anchor": "仅保留 2 小时", "claim": "导出文件生成后仅保留 2 小时。", "verdict": "contradicted", "evidenceAnchors": ["文件生成后保留 24 小时"]}
+    ]
+  },
+  {
+    "id": "no-factual-claim",
+    "messages": [
+      {"role": "user", "content": "导出文件会保留多久？"}
+    ],
+    "answer": "抱歉，我不清楚。",
+    "expected": []
+  }
+]

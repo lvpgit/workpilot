@@ -6,9 +6,9 @@ from unittest import TestCase
 
 from app.schemas import KnowledgeContextItem
 from evaluation import DATASETS_DIR
-from evaluation.rag.corpus import ACTIVE_CHUNKS_SQL
-from evaluation.rag.dataset import load_dataset
-from evaluation.rag.evidence_mapper import build_fact_groups, build_qrels, find_chunk_ids
+from evaluation.rag.core.corpus import ACTIVE_CHUNKS_SQL
+from evaluation.rag.core.dataset import load_dataset
+from evaluation.rag.core.evidence_mapper import build_fact_groups, build_qrels, find_chunk_ids
 
 DEV_FILE = DATASETS_DIR / "dev.json"
 

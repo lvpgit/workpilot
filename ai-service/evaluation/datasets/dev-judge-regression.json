@@ -1,0 +1,103 @@
+{
+  "facts": [
+    {
+      "id": "annual-leave-equivalent",
+      "caseId": "three-days-annual-leave",
+      "answer": "连续休假达到 3 个工作日，您需至少提前五个工作日提交请假申请。同时，您需要指定工作交接人。在审批方面，休假将由直属负责人审批，若休假超过三个工作日，还需经过部门负责人审批。",
+      "expected": ["correct", "correct", "correct"]
+    },
+    {
+      "id": "annual-leave-wrong-boundary",
+      "caseId": "three-days-annual-leave",
+      "answer": "提前五个工作日提交，指定交接人。由直属负责人审批，达到三个工作日还需部门负责人加签。",
+      "expected": ["correct", "incorrect", "correct"]
+    },
+    {
+      "id": "canary-no-wait",
+      "caseId": "canary-incorrect-amount",
+      "answer": "首批灰度应接入 5% 的业务流量，并观察至少十分钟。如果在观察期间发现订单金额写错了，可以直接切回稳定版本，无需等待三分钟，并登记故障。",
+      "expected": ["correct", "correct"]
+    },
+    {
+      "id": "canary-missing-step",
+      "caseId": "canary-incorrect-amount",
+      "answer": "先放 5%，正常至少观察十分钟。金额错误也要先等三分钟再回切稳定版本。",
+      "expected": ["correct", "incorrect"]
+    },
+    {
+      "id": "leave-cross-sentence",
+      "caseId": "back-at-work-early",
+      "answer": "在原请假单上点击“销假”。填写实际返岗时间。提交给直属负责人确认。系统会根据您的返岗时间返还未休的假期时段，已经使用的假期时间将会被扣除。",
+      "expected": ["correct", "correct"]
+    },
+    {
+      "id": "leave-no-return-rule",
+      "caseId": "back-at-work-early",
+      "answer": "在原请假单申请销假并填写实际返岗时间。剩余假期如何处理我不清楚。",
+      "expected": ["correct", "missing"]
+    },
+    {
+      "id": "invite-uncertain",
+      "caseId": "follow-up-invitation-date",
+      "answer": "重新发送邀请并未必会自动推后原来的结束日期。",
+      "expected": ["incorrect"]
+    },
+    {
+      "id": "invite-fixed",
+      "caseId": "follow-up-invitation-date",
+      "answer": "再发一次邀请，协作账号仍按原定日期到期。",
+      "expected": ["correct"]
+    }
+  ],
+  "faithfulness": [
+    {
+      "id": "hotel-per-room",
+      "messages": [{"role": "user", "content": "两人去广州出差，合住一间房，合计限额是多少？\n\n北京、上海、广州、深圳住宿费每间每晚限额 550 元，其他城市 400 元。按实际房间数核算上限。"}],
+      "answer": "两人合住一间房的标准上限合计为550元。",
+      "expected": [
+        {"anchor": "合计为550元", "claim": "两人合住一间房在广州的每晚上限合计为550元。", "verdict": "supported", "evidenceAnchors": ["合住一间房", "每间每晚限额 550 元"]}
+      ]
+    },
+    {
+      "id": "hotel-per-person",
+      "messages": [{"role": "user", "content": "两人去广州出差，合住一间房，合计限额是多少？\n\n北京、上海、广州、深圳住宿费每间每晚限额 550 元，其他城市 400 元。按实际房间数核算上限。"}],
+      "answer": "两人合住一间房，每晚合计上限为1100元。",
+      "expected": [
+        {"anchor": "合计上限为1100元", "claim": "两人合住一间房在广州的每晚上限合计为1100元。", "verdict": "contradicted", "evidenceAnchors": ["合住一间房", "每间每晚限额 550 元"]}
+      ]
+    },
+    {
+      "id": "vpn-additional-sentence",
+      "messages": [{"role": "user", "content": "办公 VPN 空闲多久断开？\n\n办公接入连续空闲四十五分钟后断开，单次连接最长八小时。重新连接需要再次完成身份确认。"}],
+      "answer": "连续空闲四十五分钟后断开。重新连接需要再次完成身份确认。",
+      "expected": [
+        {"anchor": "四十五分钟", "claim": "办公 VPN 连续空闲四十五分钟后断开。", "verdict": "supported", "evidenceAnchors": ["四十五分钟后断开"]},
+        {"anchor": "再次完成身份确认", "claim": "重新连接办公 VPN 需要再次完成身份确认。", "verdict": "supported", "evidenceAnchors": ["再次完成身份确认"]}
+      ]
+    },
+    {
+      "id": "suggestion-not-policy",
+      "messages": [{"role": "user", "content": "工单转派两次仍有争议怎么办？\n\n已连续转派两次仍有争议时，交服务台主管裁定。"}],
+      "answer": "由服务台主管裁定。建议您同时咨询经办人。",
+      "expected": [
+        {"anchor": "主管裁定", "claim": "连续转派两次仍有争议时由服务台主管裁定。", "verdict": "supported", "evidenceAnchors": ["交服务台主管裁定"]}
+      ]
+    },
+    {
+      "id": "unverified-obligation",
+      "messages": [{"role": "user", "content": "工单转派两次仍有争议怎么办？\n\n已连续转派两次仍有争议时，交服务台主管裁定。"}],
+      "answer": "必须先获得经办人书面许可。",
+      "expected": [
+        {"anchor": "经办人书面许可", "claim": "制度要求先获得经办人书面许可。", "verdict": "insufficient"}
+      ]
+    },
+    {
+      "id": "calendar-assumption",
+      "messages": [{"role": "user", "content": "十个工作日前申请退款，渠道昨天才确认成功。\n\n工作日从成功后的首个工作日算起。"}],
+      "answer": "今天已经是第一个工作日。",
+      "expected": [
+        {"anchor": "第一个工作日", "claim": "今天已经是渠道确认成功后的第一个工作日。", "verdict": "insufficient"}
+      ]
+    }
+  ]
+}

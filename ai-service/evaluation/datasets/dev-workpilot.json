@@ -767,8 +767,8 @@
         "expectedAction": "answer",
         "referenceAnswer": "只有借款要加签。借款达到 1 万元就要复核，普通报销必须超过 1 万元才触发。",
         "requiredFacts": [
-          {"fact": "因公借款的复核条件包含 1 万元整。", "anyOf": ["advance-review"]},
-          {"fact": "普通报销须超过 1 万元，恰好 1 万元不触发。", "anyOf": ["expense-review"]}
+          {"fact": "因公借款的复核条件包含 1 万元整。", "anyOf": ["advance-review"], "answerCriterion": "正好 1 万元的借款要增加部门负责人复核。"},
+          {"fact": "普通报销须超过 1 万元，恰好 1 万元不触发。", "anyOf": ["expense-review"], "answerCriterion": "正好 1 万元的普通报销不增加部门负责人复核。说只有借款要复核也能表达这一点。"}
         ]
       }
     },
@@ -840,7 +840,7 @@
         "requiredFacts": [
           {"fact": "先由接替人确认接收，再转派工单。", "anyOf": ["handoff-requests"]},
           {"fact": "等待内部审批不能暂停解决计时。", "anyOf": ["internal-wait"]},
-          {"fact": "转派保留原受理时间和已用服务时间。", "anyOf": ["handoff-requests", "internal-wait"]}
+          {"fact": "转派保留原受理时间和已用服务时间。", "anyOf": ["handoff-requests", "internal-wait"], "supplementary": true}
         ]
       }
     },
@@ -867,7 +867,7 @@
         "expectedAction": "answer",
         "referenceAnswer": "不能用券代替退款。应关联退款单，分别审批、独立核算。6000 元超过 5000 元，退款需要主管审批。",
         "requiredFacts": [
-          {"fact": "不能以服务补偿替代应退订单款，两项分别审批并独立核算。", "anyOf": ["compensation-separate"]},
+          {"fact": "不能以服务补偿替代应退订单款，两项分别审批并独立核算。", "anyOf": ["compensation-separate"], "answerCriterion": "不能以券代替退款。两项分别审批、独立核算。关联单号是补充操作，不要求逐字说明。"},
           {"fact": "6000 元单笔退款超过主管审批门槛。", "anyOf": ["refund-manager"]}
         ]
       }
@@ -881,7 +881,7 @@
         "expectedAction": "answer",
         "referenceAnswer": "乙要走批量审批，因为含客户联系方式。甲不因行数触发批量审批，但仍需普通下载角色。",
         "requiredFacts": [
-          {"fact": "正好 1000 行且不含联系方式不触发行数规则，仍需普通下载角色。", "anyOf": ["export-trigger"]},
+          {"fact": "正好 1000 行且不含联系方式不触发行数规则，仍需普通下载角色。", "anyOf": ["export-trigger"], "answerCriterion": "甲不需要批量导出审批。不必主动介绍普通下载角色，但不能把免批量审批扩大为免除所有要求。"},
           {"fact": "即使只有 50 行，含客户手机号也按批量导出申请。", "anyOf": ["export-trigger"]}
         ]
       }
@@ -1005,7 +1005,7 @@
         "expectedAction": "answer",
         "referenceAnswer": "还不够。应从渠道成功后的首个工作日起算，满 7 个工作日仍无法在原卡核对到账才受理，不从申请日算。",
         "requiredFacts": [
-          {"fact": "到账协查从渠道成功后的首个工作日起算，不按申请日期算。", "anyOf": ["card-investigation"]},
+          {"fact": "到账协查从渠道成功后的首个工作日起算，不按申请日期算。", "anyOf": ["card-investigation"], "answerCriterion": "以渠道确认成功后的首个工作日为起点。无需重复否定申请日；题目未给工作日历，不能直接认定今天就是首个工作日。"},
           {"fact": "未满 7 个工作日，不满足到账协查受理时限。", "anyOf": ["card-investigation"]}
         ]
       }
@@ -1060,7 +1060,7 @@
         "expectedAction": "answer",
         "referenceAnswer": "签收不等于入库。已超过签收后两个工作日的处理时限，应在仓储系统按运单号查件。",
         "requiredFacts": [
-          {"fact": "仓库签收后应在 2 个工作日内完成检验和入库。", "anyOf": ["return-missing"]},
+          {"fact": "仓库签收后应在 2 个工作日内完成检验和入库。", "anyOf": ["return-missing"], "supplementary": true},
           {"fact": "超时后在仓储系统按运单号发起查件。", "anyOf": ["return-missing"]}
         ]
       }

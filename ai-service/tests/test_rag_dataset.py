@@ -5,7 +5,7 @@ from unittest import TestCase
 from pydantic import ValidationError
 
 from evaluation import DATASETS_DIR
-from evaluation.rag.dataset import Gold, RagDataset, load_dataset
+from evaluation.rag.core.dataset import Gold, RagDataset, load_dataset
 
 DEV_FILE = DATASETS_DIR / "dev.json"
 

@@ -8,8 +8,8 @@ from unittest.mock import Mock, call, patch
 from app.rag.retrieval import RagRetrievalResult
 from app.schemas import KnowledgeContextItem
 from evaluation import DATASETS_DIR
-from evaluation.rag.dataset import load_dataset
-from evaluation.rag.retrieval_runner import RetrievalRun, collect_rankings, main
+from evaluation.rag.core.dataset import load_dataset
+from evaluation.rag.retrieval.runner import RetrievalRun, collect_rankings, main
 
 
 class RetrievalRunnerTest(TestCase):

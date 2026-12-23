@@ -8,12 +8,12 @@ from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from evaluation.rag.dataset import RagDataset
-from evaluation.rag.metrics import average_scores, top_k_ids
-from evaluation.rag.retrieval_runner import RetrievalRun
+from evaluation.rag.core.dataset import RagDataset
+from evaluation.rag.retrieval.metrics import average_scores, top_k_ids
+from evaluation.rag.retrieval.runner import RetrievalRun
 
 if TYPE_CHECKING:
-    from evaluation.rag.evaluator import EvaluationResult
+    from evaluation.rag.retrieval.evaluator import EvaluationResult
 
 
 def _review_reasons(case: dict, same_k: bool) -> list[str]:

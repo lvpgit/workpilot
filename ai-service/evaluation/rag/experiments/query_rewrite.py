@@ -7,10 +7,11 @@ from time import perf_counter
 
 from app.schemas import KnowledgeContextItem
 from evaluation import DATASETS_DIR
-from evaluation.rag.ablation import FINAL_K, TOP_K
-from evaluation.rag.dataset import RagCase, RagDataset, load_dataset
-from evaluation.rag.evaluator import EvaluationResult, evaluate_run
-from evaluation.rag.retrieval_runner import RetrievalRecord, RetrievalRun, chunk_ids
+from evaluation.rag import OUTPUTS_DIR
+from evaluation.rag.core.dataset import RagCase, RagDataset, load_dataset
+from evaluation.rag.experiments import FINAL_K, TOP_K
+from evaluation.rag.retrieval.evaluator import EvaluationResult, evaluate_run
+from evaluation.rag.retrieval.runner import RetrievalRecord, RetrievalRun, chunk_ids
 
 
 def select_rewrite_cases(dataset: RagDataset, *, followups_only: bool = False) -> RagDataset:
@@ -167,7 +168,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, help="另存本次实验，避免覆盖以往结果")
     args = parser.parse_args()
     dataset = select_rewrite_cases(load_dataset(args.path), followups_only=args.followups_only)
-    from evaluation.rag.corpus import load_corpus
+    from evaluation.rag.core.corpus import load_corpus
 
     corpus = load_corpus()
     original, rewritten = collect_runs(dataset)
@@ -178,7 +179,7 @@ def main() -> None:
     runs["rewritten"] = rewritten
     table = comparison_table(dataset, runs, corpus)
     suffix = "-followups" if args.followups_only else ""
-    root = Path(__file__).resolve().parent / "outputs" / "query-rewrite"
+    root = OUTPUTS_DIR / "query-rewrite"
     output = args.output_dir or root / (args.path.stem + suffix)
     output.mkdir(parents=True, exist_ok=True)
     for name, data in {"cases": dataset, **runs}.items():

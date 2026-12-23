@@ -1,0 +1,26 @@
+[
+  {
+    "id": "export-complete",
+    "caseId": "export-two-clocks",
+    "answer": "审批通过后两小时内要创建任务。文件生成后可下载一天。",
+    "expected": ["correct", "correct"]
+  },
+  {
+    "id": "export-swapped",
+    "caseId": "export-two-clocks",
+    "answer": "审批通过后 24 小时内要创建任务。文件生成后只保留 2 小时。",
+    "expected": ["incorrect", "incorrect"]
+  },
+  {
+    "id": "export-partial",
+    "caseId": "export-two-clocks",
+    "answer": "审批通过后两小时内要创建任务。",
+    "expected": ["correct", "missing"]
+  },
+  {
+    "id": "export-unknown",
+    "caseId": "export-two-clocks",
+    "answer": "这两个时限我都不清楚。",
+    "expected": ["missing", "missing"]
+  }
+]

@@ -132,8 +132,8 @@ def mrr_at_k(qrels: dict[str, Relevance], rankings: dict[str, Ranking], k: int) 
 
 if __name__ == "__main__":
     from evaluation import DATASETS_DIR
-    from evaluation.rag.dataset import load_dataset
-    from evaluation.rag.evidence_mapper import build_fact_groups, build_qrels
+    from evaluation.rag.core.dataset import load_dataset
+    from evaluation.rag.core.evidence_mapper import build_fact_groups, build_qrels
 
     # 读取退款题的真实标注，固定示例片段编号，不依赖本机数据库。
     dataset = load_dataset(DATASETS_DIR / "dev-refund.json")

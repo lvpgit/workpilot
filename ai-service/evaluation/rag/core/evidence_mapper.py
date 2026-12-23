@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from app.schemas import KnowledgeContextItem
-from evaluation.rag.dataset import DEFAULT_DATASET, Evidence, RagDataset, load_dataset
+from evaluation.rag.core.dataset import DEFAULT_DATASET, Evidence, RagDataset, load_dataset
 
 # 外层键为题号，内层键为片段 ID。只标已知正例，未出现的片段不代表人工判定无关。
 Qrels = dict[str, dict[str, int]]
@@ -100,7 +100,7 @@ def build_qrels(
 def main() -> None:
     """读取指定评测集与本机生效语料，打印证据映射、待复核项和可用的 Qrels。"""
     # 离线示例只需要映射逻辑，不加载数据库配置。
-    from evaluation.rag.corpus import load_corpus
+    from evaluation.rag.core.corpus import load_corpus
 
     parser = argparse.ArgumentParser(description="检查证据与当前知识库的对应关系，不调用模型")
     parser.add_argument("path", nargs="?", type=Path, default=DEFAULT_DATASET)

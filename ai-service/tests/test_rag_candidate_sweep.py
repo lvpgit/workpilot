@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 from app.schemas import KnowledgeContextItem
 from evaluation import DATASETS_DIR
-from evaluation.rag.candidate_sweep import collect_runs, main
-from evaluation.rag.dataset import load_dataset
-from evaluation.rag.retrieval_runner import RetrievalRun
+from evaluation.rag.experiments.candidate_sweep import collect_runs, main
+from evaluation.rag.core.dataset import load_dataset
+from evaluation.rag.retrieval.runner import RetrievalRun
 
 
 class CandidateSweepTest(TestCase):
@@ -40,7 +40,7 @@ class CandidateSweepTest(TestCase):
         )[:top_n]
         with TemporaryDirectory() as tmp:
             argv = ["sweep", str(self.path), "--output-dir", tmp]
-            with patch("sys.argv", argv), patch("evaluation.rag.corpus.load_corpus", return_value=self.pool), patch("builtins.print"):
+            with patch("sys.argv", argv), patch("evaluation.rag.core.corpus.load_corpus", return_value=self.pool), patch("builtins.print"):
                 main()
             for n in (5, 10, 20, 30):
                 run = RetrievalRun.model_validate_json((Path(tmp) / f"candidates-{n}.json").read_bytes())

@@ -5,12 +5,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.schemas import KnowledgeContextItem
-from evaluation.rag import metrics
-from evaluation.rag.dataset import DEFAULT_DATASET, RagDataset, load_dataset
-from evaluation.rag.evidence_mapper import (
+from evaluation.rag import OUTPUTS_DIR
+from evaluation.rag.core.dataset import DEFAULT_DATASET, RagDataset, load_dataset
+from evaluation.rag.core.evidence_mapper import (
     FactGroups, Qrels, build_fact_groups, find_chunk_ids, qrels_from_groups,
 )
-from evaluation.rag.retrieval_runner import RetrievalRun
+from evaluation.rag.retrieval import metrics
+from evaluation.rag.retrieval.runner import RetrievalRun
 
 
 @dataclass
@@ -32,22 +33,6 @@ class EvaluationResult:
     missing_rankings: list[str]
     fallback_cases: list[str]
     unknown_chunk_ids: list[int]
-
-
-def _check_run(dataset: RagDataset, run: RetrievalRun) -> None:
-    """核对题集与采集文件的版本和题目身份，防止把不同实验的排名当成同一批题评分。"""
-    if (run.split, run.corpus_version) != (dataset.split, dataset.corpus_version):
-        raise ValueError("采集文件的 split 或 corpusVersion 与评测集不一致")
-
-    cases = {case.id: case for case in dataset.cases}
-    seen = set()
-    for row in run.results:
-        if row.case_id in seen:
-            raise ValueError(f"采集文件中题号重复：{row.case_id}")
-        seen.add(row.case_id)
-        case = cases.get(row.case_id)
-        if not case or row.query != case.input.question or row.case_type != case.case_type:
-            raise ValueError(f"采集记录与评测集的题号、问题或题型不一致：{row.case_id}")
 
 
 def _score_stage(
@@ -74,7 +59,7 @@ def evaluate_run(
     dataset: RagDataset, run: RetrievalRun, corpus: list[KnowledgeContextItem], k: int | None = None
 ) -> EvaluationResult:
     """对照题集和生效语料评价已保存的排名；指定 k 时三个阶段统一截断，否则按采集上限评分。"""
-    _check_run(dataset, run)
+    records = run.records_by_case(dataset)
     final_limit = run.top_k
     if run.rerank_provider is not None:
         if run.rerank_top_n is None:
@@ -94,9 +79,9 @@ def evaluate_run(
 
     # 保留采集时的顺序和位置。当前语料查不到的片段必须提示，不能删除后让其他片段前移。
     rankings = {
-        "raw": {row.case_id: row.raw_ranking for row in run.results},
-        "filtered": {row.case_id: row.filtered_ranking for row in run.results},
-        "final": {row.case_id: row.final_ranking for row in run.results},
+        "raw": {key: row.raw_ranking for key, row in records.items()},
+        "filtered": {key: row.filtered_ranking for key, row in records.items()},
+        "final": {key: row.final_ranking for key, row in records.items()},
     }
     stages = {}
     ranked_ids = set()
@@ -118,18 +103,17 @@ def evaluate_run(
 
 def main() -> None:
     """按命令行指定的题集、排名文件和 K 打印得分，指定 --report 时同步保存评测报告。"""
-    root = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description="评估已保存的检索排名，不重新执行检索")
     parser.add_argument("path", type=Path, nargs="?", default=DEFAULT_DATASET, help="评测集 JSON")
     parser.add_argument("--run", type=Path, help="采集文件，默认读取 outputs 下对应的排名 JSON")
     parser.add_argument("--k", type=int, help="统一比较三个阶段的前 K 名，默认按各阶段上限计算")
     parser.add_argument("--report", action="store_true", help="在 outputs 目录生成 Markdown 和 JSON 报告")
     args = parser.parse_args()
-    path = args.run or root / "outputs" / f"{args.path.stem}-retrieval.json"
+    path = args.run or OUTPUTS_DIR / f"{args.path.stem}-retrieval.json"
     if not path.is_file():
         parser.error(f"未找到采集文件 {path}，请先运行 retrieval_runner 或通过 --run 指定文件")
 
-    from evaluation.rag.corpus import load_corpus
+    from evaluation.rag.core.corpus import load_corpus
 
     try:
         dataset = load_dataset(args.path)
@@ -154,10 +138,10 @@ def main() -> None:
             print(name, "  ".join(f"{key}={value:.3f}" for key, value in values.items()))
 
     if args.report:
-        from evaluation.rag.reporter import write_report
+        from evaluation.rag.retrieval.reporter import write_report
 
         # 报告复用本次评分的证据和排名，不再次读取数据库。
-        markdown, data = write_report(dataset, run, result, path, root / "outputs")
+        markdown, data = write_report(dataset, run, result, path, OUTPUTS_DIR)
         print(f"\n评测报告：{markdown}\n结构化结果：{data}")
 
 

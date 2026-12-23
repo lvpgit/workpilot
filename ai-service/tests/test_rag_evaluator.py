@@ -7,10 +7,10 @@ from unittest import TestCase
 
 from app.schemas import KnowledgeContextItem
 from evaluation import DATASETS_DIR
-from evaluation.rag.dataset import load_dataset
-from evaluation.rag.evaluator import evaluate_run
-from evaluation.rag.reporter import build_report, write_report
-from evaluation.rag.retrieval_runner import RetrievalRecord, RetrievalRun
+from evaluation.rag.core.dataset import load_dataset
+from evaluation.rag.retrieval.evaluator import evaluate_run
+from evaluation.rag.retrieval.reporter import build_report, write_report
+from evaluation.rag.retrieval.runner import RetrievalRecord, RetrievalRun
 
 
 class EvaluatorTest(TestCase):

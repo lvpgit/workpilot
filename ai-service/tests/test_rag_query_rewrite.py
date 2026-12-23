@@ -8,10 +8,10 @@ from unittest.mock import Mock, call, patch
 from app.config import config
 from app.schemas import KnowledgeContextItem
 from evaluation import DATASETS_DIR
-from evaluation.rag.dataset import load_dataset
-from evaluation.rag.evaluator import evaluate_run
-from evaluation.rag.query_rewrite import collect_runs, main, select_rewrite_cases
-from evaluation.rag.retrieval_runner import RetrievalRun
+from evaluation.rag.core.dataset import load_dataset
+from evaluation.rag.retrieval.evaluator import evaluate_run
+from evaluation.rag.experiments.query_rewrite import collect_runs, main, select_rewrite_cases
+from evaluation.rag.retrieval.runner import RetrievalRun
 
 
 class QueryRewriteTest(TestCase):
@@ -69,7 +69,7 @@ class QueryRewriteTest(TestCase):
         with (
             TemporaryDirectory() as tmp,
             patch("sys.argv", ["query_rewrite", str(self.path), "--followups-only", "--output-dir", tmp]),
-            patch("evaluation.rag.corpus.load_corpus", return_value=corpus),
+            patch("evaluation.rag.core.corpus.load_corpus", return_value=corpus),
             patch("builtins.print"),
         ):
             main()
@@ -145,7 +145,7 @@ class QueryRewriteTest(TestCase):
         with (
             TemporaryDirectory() as tmp,
             patch("sys.argv", ["query_rewrite", str(self.path), "--output-dir", tmp]),
-            patch("evaluation.rag.corpus.load_corpus", return_value=corpus),
+            patch("evaluation.rag.core.corpus.load_corpus", return_value=corpus),
             patch("builtins.print"),
         ):
             main()

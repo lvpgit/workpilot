@@ -25,10 +25,10 @@
 
 ```powershell
 # 映射证据到当前 MySQL 片段，不调用模型
-python -m evaluation.rag.evidence_mapper evaluation/datasets/dev-workpilot.json
+python -m evaluation.rag.core.evidence_mapper evaluation/datasets/dev-workpilot.json
 # 采集实际排名（调用模型），再生成报告
-python -m evaluation.rag.retrieval_runner evaluation/datasets/dev-workpilot.json
-python -m evaluation.rag.evaluator evaluation/datasets/dev-workpilot.json --k 3 --report
+python -m evaluation.rag.retrieval.runner evaluation/datasets/dev-workpilot.json
+python -m evaluation.rag.retrieval.evaluator evaluation/datasets/dev-workpilot.json --k 3 --report
 ```
 
 全部证据匹配时，55 道可回答题参与检索评分。5 道无答案题也查库，但不计入检索指标；扩充语料后要复核这些问题是否仍缺少依据。采集器只检索本轮原话，5 道追问衡量的是未使用历史时的表现。

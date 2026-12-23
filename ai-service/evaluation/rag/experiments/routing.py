@@ -14,7 +14,8 @@ from app.agent.state import add_conversation_turns
 from app.config import config
 from app.schemas import AgentChatRequest, KnowledgeContextItem
 from evaluation import DATASETS_DIR
-from evaluation.rag.dataset import DatasetModel, QueryInput, Text
+from evaluation.rag import OUTPUTS_DIR
+from evaluation.rag.core.dataset import DatasetModel, QueryInput, Text
 
 DEFAULT_DATASET = DATASETS_DIR / "dev-routing.json"
 Route = Literal["rag", "multimodal", "both", "reuse_recent", "tool", "direct"]
@@ -281,7 +282,7 @@ def main() -> None:
         if mode != "rules":
             print(f"[{index}/{len(dataset.cases)}] {case.id}: {actual.route} ({actual.origin})", flush=True)
 
-    root = args.output_dir or Path(__file__).parent / "outputs" / args.dataset.stem
+    root = args.output_dir or OUTPUTS_DIR / args.dataset.stem
     output = root / mode
     output.mkdir(parents=True, exist_ok=True)
     report = build_report(records, mode)

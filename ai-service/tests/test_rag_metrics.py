@@ -2,7 +2,7 @@
 
 from unittest import TestCase
 
-from evaluation.rag.metrics import (
+from evaluation.rag.retrieval.metrics import (
     evidence_coverage_at_k,
     hit_at_k,
     hit_rate_at_k,

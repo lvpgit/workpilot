@@ -1,0 +1,8 @@
+{
+  "wrong-password-duration": "单条规则：检查正常命中和正确作答",
+  "ticket-owner-dispute": "要点答对但原裁判判定忠实度为零",
+  "trip-two-deadlines": "没有召回提交期限，回答称资料不足",
+  "refund-and-service-recovery": "重排后丢失退款审批依据",
+  "care-at-upper-limit": "证据齐全，但回答混淆了金额边界",
+  "dr-one-target-missed": "判断结论正确，但遗漏一项验收指标"
+}

@@ -1,4 +1,4 @@
-"""读取并检查 RAG 评测集。在 ai-service 目录运行 python -m evaluation.rag.dataset。"""
+"""读取并检查 RAG 评测集。在 ai-service 目录运行 python -m evaluation.rag.core.dataset。"""
 
 import argparse
 from pathlib import Path
@@ -42,10 +42,12 @@ class Evidence(DatasetModel):
 
 
 class ReferenceFact(DatasetModel):
-    """描述一个必答要点；anyOf 中任意一条证据都能独立支持这个要点。"""
+    """保留检索标注；生成评测可单独限定作答要求，或把该项标为补充信息。"""
 
     fact: Text
     any_of: list[Text] = Field(min_length=1)
+    answer_criterion: Text | None = None
+    supplementary: StrictBool = False
 
 
 class Gold(DatasetModel):
@@ -67,6 +69,10 @@ class Gold(DatasetModel):
         if self.expected_action == "answer":
             if not self.reference_answer or not self.required_facts:
                 raise ValueError("可回答的问题必须提供参考答案和必答要点")
+            if all(point.supplementary for point in self.required_facts):
+                raise ValueError("可回答的问题至少要保留一个非补充要点")
+            if any(p.supplementary and p.answer_criterion for p in self.required_facts):
+                raise ValueError("补充要点不能同时设置必答要求")
         elif self.required_facts:
             raise ValueError("只有 answer 类型参与必答事实覆盖率评测")
         return self

@@ -6,12 +6,13 @@ from statistics import median
 from time import perf_counter
 
 from evaluation import DATASETS_DIR
-from evaluation.rag.dataset import RagDataset, load_dataset
-from evaluation.rag.evaluator import EvaluationResult, evaluate_run
-from evaluation.rag.retrieval_runner import RetrievalRecord, RetrievalRun, chunk_ids
+from evaluation.rag import OUTPUTS_DIR
+from evaluation.rag.core.dataset import RagDataset, load_dataset
+from evaluation.rag.experiments import FINAL_K
+from evaluation.rag.retrieval.evaluator import EvaluationResult, evaluate_run
+from evaluation.rag.retrieval.runner import RetrievalRecord, RetrievalRun, chunk_ids
 
 CANDIDATE_SIZES = (5, 10, 20, 30)
-FINAL_K = 3
 
 
 def collect_runs(dataset: RagDataset) -> tuple[dict[int, RetrievalRun], dict[int, list[float]]]:
@@ -103,7 +104,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, help="单独保存一组实验，避免覆盖同名实验结果")
     args = parser.parse_args()
     dataset = load_dataset(args.path)
-    from evaluation.rag.corpus import load_corpus
+    from evaluation.rag.core.corpus import load_corpus
 
     corpus = load_corpus()
     runs, times = collect_runs(dataset)
@@ -114,7 +115,7 @@ def main() -> None:
             raise ValueError(f"请先核对缺失证据 {result.pending} 和语料外片段 {result.unknown_chunk_ids}")
         results[n] = result
 
-    output = args.output_dir or Path(__file__).resolve().parent / "outputs" / f"{args.path.stem}-candidate-sweep"
+    output = args.output_dir or OUTPUTS_DIR / f"{args.path.stem}-candidate-sweep"
     output.mkdir(parents=True, exist_ok=True)
     for n, run in runs.items():
         path = output / f"candidates-{n}.json"

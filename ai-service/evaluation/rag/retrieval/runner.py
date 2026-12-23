@@ -9,7 +9,8 @@ from time import perf_counter
 from typing import TYPE_CHECKING
 
 from app.schemas import KnowledgeContextItem
-from evaluation.rag.dataset import DEFAULT_DATASET, DatasetModel, RagDataset, load_dataset
+from evaluation.rag import OUTPUTS_DIR
+from evaluation.rag.core.dataset import DEFAULT_DATASET, DatasetModel, RagDataset, load_dataset
 
 if TYPE_CHECKING:
     from app.rag.retrieval import RagRetrievalResult
@@ -44,6 +45,25 @@ class RetrievalRun(DatasetModel):
     rerank_provider: str | None
     rerank_top_n: int | None
     results: list[RetrievalRecord]
+
+    def records_by_case(self, dataset: RagDataset) -> dict[str, RetrievalRecord]:
+        """核对题集版本、题号和原始问题，返回按题号索引的检索记录。
+
+        缺少记录的题由调用方处理：检索评分计零分，生成评测则需复核。
+        """
+        if (self.split, self.corpus_version) != (dataset.split, dataset.corpus_version):
+            raise ValueError("采集文件的 split 或 corpusVersion 与评测集不一致")
+
+        cases = {case.id: case for case in dataset.cases}
+        records = {}
+        for row in self.results:
+            if row.case_id in records:
+                raise ValueError(f"采集文件中题号重复：{row.case_id}")
+            case = cases.get(row.case_id)
+            if not case or row.query != case.input.question or row.case_type != case.case_type:
+                raise ValueError(f"采集记录与评测集的题号、问题或题型不一致：{row.case_id}")
+            records[row.case_id] = row
+        return records
 
 
 def chunk_ids(items: list[KnowledgeContextItem]) -> list[int]:
@@ -91,12 +111,11 @@ def collect_rankings(
 
 def main() -> None:
     """从命令行读取题集和可选输出路径，调用正式检索链路并保存本次排名。"""
-    root = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description="采集知识库检索排名，不执行答案生成或评分")
     parser.add_argument("path", nargs="?", type=Path, default=DEFAULT_DATASET, help="评测集 JSON")
-    parser.add_argument("--output", type=Path, help="结果 JSON 路径，默认保存在模块的 outputs 目录")
+    parser.add_argument("--output", type=Path, help="结果 JSON 路径，默认保存在 evaluation/rag/outputs")
     args = parser.parse_args()
-    output = args.output or root / "outputs" / f"{args.path.stem}-retrieval.json"
+    output = args.output or OUTPUTS_DIR / f"{args.path.stem}-retrieval.json"
     if output.resolve() == args.path.resolve():
         parser.error("输出路径不能覆盖输入题集")
     dataset = load_dataset(args.path)
