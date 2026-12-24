@@ -1,13 +1,17 @@
 package com.workpilot.module.agent;
 
+import com.workpilot.pojo.vo.AuditActor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workpilot.mapper.AgentRunMapper;
+import com.workpilot.pojo.vo.AuthSession;
+import com.workpilot.service.impl.AgentToolGrantService;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.dto.AgentRunResumeRequest;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
+import com.workpilot.service.impl.AgentAttachmentPersistenceService;
 import com.workpilot.service.impl.AgentClient;
 import com.workpilot.service.impl.AgentClient.AgentStreamCompletedEvent;
 import com.workpilot.service.impl.AgentClient.AgentStreamDeltaEvent;
@@ -45,6 +49,9 @@ import static org.mockito.Mockito.when;
 class AgentRunServiceTest {
     @Mock
     private AgentRunMapper agentRunMapper;
+    @Mock
+    private AgentToolGrantService grants;
+    private final AuthSession actor = new AuthSession("session-1", 7L, "operator", "operator", null, java.util.List.of("OPERATOR"));
 
     @Mock
     private AgentConversationService conversationService;
@@ -55,15 +62,20 @@ class AgentRunServiceTest {
     @Mock
     private AuditLogService auditLogService;
 
+    @Mock
+    private AgentAttachmentPersistenceService attachmentPersistenceService;
+
     @Test
     void submitRunPersistsPendingRunAndCompletesInBackground() {
         AgentRunService service = new AgentRunService(
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -77,15 +89,17 @@ class AgentRunServiceTest {
             run.setId(12L);
             return null;
         }).when(agentRunMapper).insertPending(any(AgentRun.class));
+        when(grants.issue(12L, null)).thenReturn("scope");
         when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(AgentRun.builder()
                 .id(12L)
                 .conversationId("conv-001")
                 .ownerUsername("operator")
+                .ownerUserId(7L)
                 .userMessage("Payment failures increased")
                 .status("RUNNING")
                 .build());
         doAnswer(invocation -> {
-            AgentStreamEventHandler handler = invocation.getArgument(1);
+            AgentStreamEventHandler handler = invocation.getArgument(3);
             handler.onStep(new AgentStreamStepEvent("conv-001", "decide_retrieval", "step-1"));
             handler.onAnswerDelta(new AgentStreamDeltaEvent("conv-001", "Create a "));
             handler.onAnswerDelta(new AgentStreamDeltaEvent("conv-001", "high priority ticket."));
@@ -97,14 +111,15 @@ class AgentRunServiceTest {
                     true
             ));
             return null;
-        }).when(agentClient).streamChat(eq(request), any(AgentStreamEventHandler.class));
+        }).when(agentClient).streamChat(eq(request), eq("operator"), eq("scope"), any(AgentStreamEventHandler.class));
 
-        AgentRunSubmitResponse response = service.submitRun(request, "operator");
+        AgentRunSubmitResponse response = service.submitRun(request, actor);
 
         ArgumentCaptor<AgentRun> captor = ArgumentCaptor.forClass(AgentRun.class);
         verify(agentRunMapper).insertPending(captor.capture());
         AgentRun persisted = captor.getValue();
         assertThat(persisted.getConversationId()).isEqualTo("conv-001");
+        assertThat(persisted.getOwnerUserId()).isEqualTo(7L);
         assertThat(persisted.getOwnerUsername()).isEqualTo("operator");
         assertThat(persisted.getUserMessage()).isEqualTo("Payment failures increased");
         assertThat(persisted.getStatus()).isEqualTo("PENDING");
@@ -115,7 +130,7 @@ class AgentRunServiceTest {
         assertThat(response.status()).isEqualTo("PENDING");
         assertThat(response.sseToken()).isEqualTo(persisted.getSseToken());
         verify(agentRunMapper).markRunning(12L, "operator");
-        verify(agentClient).streamChat(eq(request), any(AgentStreamEventHandler.class));
+        verify(agentClient).streamChat(eq(request), eq("operator"), eq("scope"), any(AgentStreamEventHandler.class));
         verify(conversationService).touchConversation("conv-001", "operator");
         verify(agentRunMapper).markCompleted(
                 eq(12L),
@@ -126,12 +141,8 @@ class AgentRunServiceTest {
                 eq(true)
         );
         verify(conversationService).releaseRunLock(lock);
-        verify(auditLogService).record(
-                eq("提交 Agent 任务"),
-                eq("Agent 运行记录"),
-                eq("12"),
-                eq("提交 Agent 异步运行任务，会话 ID：conv-001")
-        );
+        verify(auditLogService).recordRun(new AuditActor(7L, "operator", 12L), "提交 Agent 任务", "PENDING");
+        verify(auditLogService).recordRun(new AuditActor(7L, "operator", 12L), "完成 Agent 任务", "COMPLETED");
     }
 
     @Test
@@ -140,9 +151,11 @@ class AgentRunServiceTest {
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -150,6 +163,7 @@ class AgentRunServiceTest {
                 .id(12L)
                 .conversationId("conv-001")
                 .ownerUsername("operator")
+                .ownerUserId(7L)
                 .status("COMPLETED")
                 .finalAnswer("Done")
                 .stepsJson("[\"step-1\",\"step-2\"]")
@@ -179,9 +193,11 @@ class AgentRunServiceTest {
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -198,9 +214,11 @@ class AgentRunServiceTest {
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -214,20 +232,24 @@ class AgentRunServiceTest {
             run.setId(12L);
             return null;
         }).when(agentRunMapper).insertPending(any(AgentRun.class));
+        when(grants.issue(12L, null)).thenReturn("scope");
         when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(AgentRun.builder()
                 .id(12L)
                 .conversationId("conv-001")
                 .ownerUsername("operator")
+                .ownerUserId(7L)
                 .userMessage("Payment failures increased")
                 .status("RUNNING")
                 .build());
         doThrow(new IllegalStateException("ai-service unavailable"))
                 .when(agentClient)
-                .streamChat(eq(request), any(AgentStreamEventHandler.class));
+                .streamChat(eq(request), eq("operator"), eq("scope"), any(AgentStreamEventHandler.class));
 
-        service.submitRun(request, "operator");
+        service.submitRun(request, actor);
 
+        verify(grants).revoke("scope");
         verify(agentRunMapper).markFailed(12L, "operator", "ai-service unavailable");
+        verify(auditLogService).recordRun(new AuditActor(7L, "operator", 12L), "Agent 任务失败", "FAILED");
         verify(conversationService).releaseRunLock(lock);
     }
 
@@ -237,9 +259,11 @@ class AgentRunServiceTest {
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -253,15 +277,17 @@ class AgentRunServiceTest {
             run.setId(12L);
             return null;
         }).when(agentRunMapper).insertPending(any(AgentRun.class));
+        when(grants.issue(12L, null)).thenReturn("scope");
         when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(AgentRun.builder()
                 .id(12L)
                 .conversationId("conv-001")
                 .ownerUsername("operator")
+                .ownerUserId(7L)
                 .userMessage("Create a ticket")
                 .status("RUNNING")
                 .build());
         doAnswer(invocation -> {
-            AgentStreamEventHandler handler = invocation.getArgument(1);
+            AgentStreamEventHandler handler = invocation.getArgument(3);
             handler.onStep(new AgentStreamStepEvent("conv-001", "human_approval", "等待人工确认"));
             handler.onHumanInterrupt(new AgentStreamHumanInterruptEvent(
                     "conv-001",
@@ -273,10 +299,12 @@ class AgentRunServiceTest {
                     java.util.List.of("approve", "reject", "edit")
             ));
             return null;
-        }).when(agentClient).streamChat(eq(request), any(AgentStreamEventHandler.class));
+        }).when(agentClient).streamChat(eq(request), eq("operator"), eq("scope"), any(AgentStreamEventHandler.class));
 
-        service.submitRun(request, "operator");
+        service.submitRun(request, actor);
 
+        verify(grants).remember(eq(new AuditActor(7L, "operator", 12L)), any(AgentStreamHumanInterruptEvent.class));
+        verify(grants).revoke("scope");
         verify(agentRunMapper).markWaitingForHuman(12L, "operator", "[\"等待人工确认\"]");
         verify(agentRunMapper, never()).markFailed(eq(12L), eq("operator"), any());
         verify(agentRunMapper, never()).markCompleted(eq(12L), eq("operator"), any(), any(), any(), eq(false));
@@ -289,9 +317,11 @@ class AgentRunServiceTest {
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -302,13 +332,13 @@ class AgentRunServiceTest {
         when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
         when(agentRunMapper.countWaitingForHuman("conv-001", "operator")).thenReturn(1);
 
-        assertThatThrownBy(() -> service.submitRun(request, "operator"))
+        assertThatThrownBy(() -> service.submitRun(request, actor))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("当前会话有待确认操作");
 
         verify(conversationService).releaseRunLock(lock);
         verify(agentRunMapper, never()).insertPending(any(AgentRun.class));
-        verify(agentClient, never()).streamChat(any(), any());
+        verify(agentClient, never()).streamChat(any(), any(), any(), any());
     }
 
     @Test
@@ -317,9 +347,11 @@ class AgentRunServiceTest {
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -327,6 +359,7 @@ class AgentRunServiceTest {
                 .id(12L)
                 .conversationId("conv-001")
                 .ownerUsername("operator")
+                .ownerUserId(7L)
                 .userMessage("Create a ticket")
                 .status("WAITING_FOR_HUMAN")
                 .stepsJson("[\"等待人工确认\"]")
@@ -335,15 +368,20 @@ class AgentRunServiceTest {
                 .id(12L)
                 .conversationId("conv-001")
                 .ownerUsername("operator")
+                .ownerUserId(7L)
                 .userMessage("Create a ticket")
                 .status("RUNNING")
                 .stepsJson("[\"等待人工确认\"]")
                 .build();
         when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(waitingRun, runningRun);
+        when(agentRunMapper.resumeWaiting(eq(waitingRun), any(), any())).thenReturn(1);
+        var approved = new AgentToolGrantService.Action("create_ticket", java.util.Map.of("title", "工单"));
+        when(grants.review(AuditActor.agent(waitingRun), java.util.Map.of("type", "approve"))).thenReturn(approved);
+        when(grants.issue(12L, approved)).thenReturn("resumed");
         AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
         when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
         doAnswer(invocation -> {
-            AgentStreamEventHandler handler = invocation.getArgument(2);
+            AgentStreamEventHandler handler = invocation.getArgument(3);
             handler.onStep(new AgentStreamStepEvent("conv-001", "execute_approved_action", "执行已确认操作"));
             handler.onAnswerDelta(new AgentStreamDeltaEvent("conv-001", "工单已创建。"));
             handler.onCompleted(new AgentStreamCompletedEvent(
@@ -354,20 +392,20 @@ class AgentRunServiceTest {
                     false
             ));
             return null;
-        }).when(agentClient).streamResume(eq("conv-001"), eq(java.util.Map.of("type", "approve")), any(AgentStreamEventHandler.class));
+        }).when(agentClient).streamResume(eq("conv-001"), eq(java.util.Map.of("type", "approve")), eq("resumed"), any(AgentStreamEventHandler.class));
 
         AgentRunSubmitResponse response = service.resumeRun(
                 12L,
                 new AgentRunResumeRequest("approve", null, null),
-                "operator"
+                actor
         );
 
         assertThat(response.runId()).isEqualTo(12L);
         assertThat(response.status()).isEqualTo("RUNNING");
         assertThat(response.sseToken()).isNotBlank();
-        verify(agentRunMapper).refreshSseToken(eq(12L), eq("operator"), eq(response.sseToken()), any(LocalDateTime.class));
-        verify(agentRunMapper).markRunning(12L, "operator");
-        verify(agentClient).streamResume(eq("conv-001"), eq(java.util.Map.of("type", "approve")), any(AgentStreamEventHandler.class));
+        verify(grants).revoke("resumed");
+        verify(agentRunMapper).resumeWaiting(eq(waitingRun), eq(response.sseToken()), any(LocalDateTime.class));
+        verify(agentClient).streamResume(eq("conv-001"), eq(java.util.Map.of("type", "approve")), eq("resumed"), any(AgentStreamEventHandler.class));
         verify(agentRunMapper).markCompleted(
                 eq(12L),
                 eq("operator"),
@@ -386,9 +424,11 @@ class AgentRunServiceTest {
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -396,6 +436,7 @@ class AgentRunServiceTest {
                 .id(12L)
                 .conversationId("conv-001")
                 .ownerUsername("operator")
+                .ownerUserId(7L)
                 .status("COMPLETED")
                 .finalAnswer("Done")
                 .stepsJson("[\"step-1\"]")
@@ -419,9 +460,11 @@ class AgentRunServiceTest {
                 agentRunMapper,
                 conversationService,
                 agentClient,
+                grants,
                 auditLogService,
                 new ObjectMapper(),
                 new AgentRunEventHub(),
+                attachmentPersistenceService,
                 new SyncTaskExecutor(),
                 new SyncTaskExecutor()
         );
@@ -429,6 +472,7 @@ class AgentRunServiceTest {
                 .id(12L)
                 .conversationId("conv-001")
                 .ownerUsername("operator")
+                .ownerUserId(7L)
                 .status("RUNNING")
                 .sseToken("token-1")
                 .sseTokenExpiresAt(LocalDateTime.now().minusSeconds(1))
@@ -438,6 +482,21 @@ class AgentRunServiceTest {
         assertThatThrownBy(() -> service.openRunEvents(12L, "token-1"))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("SSE 订阅 token 已过期");
+    }
+
+    /** 同名用户或无法核实归属的历史运行不能使用人工确认恢复。 */
+    @Test
+    void resumeRequiresStableOwnerId() {
+        AgentRunService service = new AgentRunService(agentRunMapper, conversationService, agentClient, grants,
+                auditLogService, new ObjectMapper(), new AgentRunEventHub(), attachmentPersistenceService,
+                new SyncTaskExecutor(), new SyncTaskExecutor());
+        for (Long ownerId : new Long[]{null, 99L}) {
+            AgentRun run = AgentRun.builder().ownerUserId(ownerId).ownerUsername("operator").status("WAITING_FOR_HUMAN").build();
+            when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(run);
+            assertThatThrownBy(() -> service.resumeRun(12L, new AgentRunResumeRequest("approve", null, null), actor))
+                    .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+        }
+        org.mockito.Mockito.verifyNoInteractions(grants, agentClient, conversationService);
     }
 
     private AgentConversation ownedConversation(String conversationId, String ownerUsername) {

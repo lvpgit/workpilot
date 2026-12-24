@@ -702,8 +702,9 @@ class NodesTest(TestCase):
         self.assertEqual({}, result)
         interrupt_mock.assert_not_called()
 
+    @patch("app.agent.nodes.is_tool_allowed", return_value=True)
     @patch("app.agent.nodes.create_ticket")
-    def test_execute_approved_action_node_creates_ticket_after_approval(self, create_ticket):
+    def test_execute_approved_action_node_creates_ticket_after_approval(self, create_ticket, _allowed):
         create_ticket.invoke.return_value = {
             "created": True,
             "ticket_id": 12,
@@ -744,8 +745,9 @@ class NodesTest(TestCase):
         self.assertIn("human_review_required=true", result["tool_observations"])
         self.assertIn("created_ticket_id=12", result["tool_observations"])
 
+    @patch("app.agent.nodes.is_tool_allowed", return_value=True)
     @patch("app.agent.nodes.create_ticket")
-    def test_execute_approved_action_node_uses_edited_payload(self, create_ticket):
+    def test_execute_approved_action_node_uses_edited_payload(self, create_ticket, _allowed):
         create_ticket.invoke.return_value = {
             "created": True,
             "ticket_id": 13,
@@ -805,8 +807,9 @@ class NodesTest(TestCase):
         self.assertIn("暂不需要创建工单", result["messages"][0].content)
         self.assertIn("human_action_cancelled=true", result["tool_observations"])
 
+    @patch("app.agent.nodes.is_tool_allowed", return_value=True)
     @patch("app.agent.nodes.HUMAN_APPROVAL_TOOL_CONFIGS")
-    def test_execute_approved_action_node_uses_registered_sensitive_tool_config(self, configs):
+    def test_execute_approved_action_node_uses_registered_sensitive_tool_config(self, configs, _allowed):
         fake_tool = Mock()
         fake_tool.invoke.return_value = {
             "done": True,

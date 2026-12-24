@@ -31,19 +31,19 @@ class AgentControllerTest {
                 List.of(),
                 false
         );
-        when(agentService.chat(request, "operator")).thenReturn(response);
+        when(agentService.chat(request, (AuthSession) httpRequest.getAttribute(RoleInterceptor.CURRENT_SESSION_ATTRIBUTE))).thenReturn(response);
 
         AgentChatResponse result = controller.chat(request, httpRequest).data();
 
         assertThat(result.answer()).isEqualTo("hello");
-        verify(agentService).chat(request, "operator");
+        verify(agentService).chat(request, (AuthSession) httpRequest.getAttribute(RoleInterceptor.CURRENT_SESSION_ATTRIBUTE));
     }
 
     private MockHttpServletRequest requestWithSession(String username) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(
                 RoleInterceptor.CURRENT_SESSION_ATTRIBUTE,
-                new AuthSession("session-1", username, username, "OPERATOR")
+                new AuthSession("session-1", 7L, username, username, null, List.of("OPERATOR"))
         );
         return request;
     }

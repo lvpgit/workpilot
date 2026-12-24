@@ -1,6 +1,7 @@
 package com.workpilot.mapper;
 
 import com.workpilot.pojo.entity.AgentRun;
+import com.workpilot.pojo.vo.AuditActor;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -85,24 +86,31 @@ public interface AgentRunMapper {
     @Update("ALTER TABLE agent_runs ADD COLUMN updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER finished_at")
     void addUpdatedAtColumn();
 
-    @Insert("""
-            INSERT INTO agent_runs(conversation_id, owner_username, user_message, final_answer, attachments_json, status)
-            VALUES(#{conversationId}, #{ownerUsername}, #{userMessage}, #{finalAnswer}, #{attachmentsJson}, #{status})
+    /**
+     * 工具只能代表正在执行的运行发起人，旧记录不按用户名猜测归属。
+     * @param runId 由后端从委托凭据解析的运行 ID
+     * @return 带运行编号的有效发起人，运行结束或账号停用时返回空
+     */
+    @Select("""
+            SELECT u.id AS user_id, u.username, r.id AS run_id FROM agent_runs r
+            JOIN users u ON u.id = r.owner_user_id AND u.enabled = 1
+            WHERE r.id = #{runId} AND r.status = 'RUNNING'
             """)
-    @Options(useGeneratedKeys = true, keyProperty = "id")
-    void insert(AgentRun param);
+    AuditActor findRunningActor(@Param("runId") Long runId);
 
     /**
-     * 创建异步 Agent 运行任务，初始状态通常为 PENDING。
+     * 创建运行记录，异步任务为 PENDING，同步请求直接进入 RUNNING。
+     * @param run 带发起人 ID 的运行数据
+     * @return 无，主键回填到 run
      */
     @Insert("""
             INSERT INTO agent_runs(
-                conversation_id, owner_username, user_message, attachments_json, status,
-                sse_token, sse_token_expires_at
+                conversation_id, owner_username, owner_user_id, user_message, attachments_json, status,
+                sse_token, sse_token_expires_at, started_at
             )
             VALUES(
-                #{conversationId}, #{ownerUsername}, #{userMessage}, #{attachmentsJson}, #{status},
-                #{sseToken}, #{sseTokenExpiresAt}
+                #{conversationId}, #{ownerUsername}, #{ownerUserId}, #{userMessage}, #{attachmentsJson}, #{status},
+                #{sseToken}, #{sseTokenExpiresAt}, #{startedAt}
             )
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -112,7 +120,7 @@ public interface AgentRunMapper {
      * 查询当前用户拥有的指定 Agent 运行任务。
      */
     @Select("""
-            SELECT id, conversation_id, owner_username, user_message, final_answer,
+            SELECT id, conversation_id, owner_username, owner_user_id, user_message, final_answer,
                    steps_json, citations_json, attachments_json, ticket_suggested, error_message,
                    sse_token, sse_token_expires_at, status,
                    started_at, finished_at, updated_at, created_at
@@ -222,21 +230,21 @@ public interface AgentRunMapper {
     );
 
     /**
-     * 延长 SSE token 有效期，供后续订阅恢复或重连策略使用。
+     * 只允许一个请求接管刚才读取的待审批状态，同时换发订阅令牌。
+     * @param run 归属已核对的旧运行快照
+     * @param sseToken 新订阅令牌
+     * @param expiresAt 新令牌到期时间
+     * @return 成功为 1，已有其他请求恢复或进入下一轮审批为 0
      */
     @Update("""
             UPDATE agent_runs
-            SET sse_token = #{sseToken},
-                sse_token_expires_at = #{expiresAt}
-            WHERE id = #{id}
-              AND owner_username = #{ownerUsername}
+            SET status = 'RUNNING', started_at = CURRENT_TIMESTAMP,
+                sse_token = #{sseToken}, sse_token_expires_at = #{expiresAt}
+            WHERE id = #{run.id} AND owner_user_id = #{run.ownerUserId}
+              AND status = 'WAITING_FOR_HUMAN' AND sse_token <=> #{run.sseToken}
             """)
-    int refreshSseToken(
-            @Param("id") Long id,
-            @Param("ownerUsername") String ownerUsername,
-            @Param("sseToken") String sseToken,
-            @Param("expiresAt") LocalDateTime expiresAt
-    );
+    int resumeWaiting(@Param("run") AgentRun run, @Param("sseToken") String sseToken,
+                      @Param("expiresAt") LocalDateTime expiresAt);
 
     @Select("""
             SELECT id, conversation_id, owner_username, user_message, final_answer,

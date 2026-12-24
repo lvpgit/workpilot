@@ -8,6 +8,10 @@ import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.pojo.vo.AuthSession;
 import com.workpilot.service.impl.AgentRunService;
 import com.workpilot.service.impl.AgentChatAttachmentService;
+import com.workpilot.service.impl.AgentAttachmentKnowledgeImportService;
+import com.workpilot.service.impl.AgentAttachmentPersistenceService;
+import com.workpilot.service.impl.ObjectStorageService;
+import com.workpilot.service.parser.DocumentParserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -24,20 +28,22 @@ import static org.mockito.Mockito.when;
 class AgentRunControllerTest {
     private final AgentRunService agentRunService = mock(AgentRunService.class);
     private final AgentChatAttachmentService attachmentService = mock(AgentChatAttachmentService.class);
-    private final AgentRunController controller = new AgentRunController(agentRunService, attachmentService);
+    private final AgentRunController controller = new AgentRunController(
+            agentRunService, attachmentService, mock(ObjectStorageService.class), mock(DocumentParserService.class),
+            mock(AgentAttachmentPersistenceService.class), mock(AgentAttachmentKnowledgeImportService.class));
 
     @Test
     void submitUsesCurrentSessionUsername() {
         AgentChatRequest request = new AgentChatRequest("conv-001", "hello");
         MockHttpServletRequest httpRequest = requestWithSession("operator");
         AgentRunSubmitResponse response = new AgentRunSubmitResponse(12L, "conv-001", "PENDING", "token-1");
-        when(agentRunService.submitRun(request, "operator")).thenReturn(response);
+        when(agentRunService.submitRun(request, (AuthSession) httpRequest.getAttribute(RoleInterceptor.CURRENT_SESSION_ATTRIBUTE))).thenReturn(response);
 
         AgentRunSubmitResponse result = controller.submit(request, httpRequest).data();
 
         assertThat(result.runId()).isEqualTo(12L);
         assertThat(result.sseToken()).isEqualTo("token-1");
-        verify(agentRunService).submitRun(request, "operator");
+        verify(agentRunService).submitRun(request, (AuthSession) httpRequest.getAttribute(RoleInterceptor.CURRENT_SESSION_ATTRIBUTE));
     }
 
     @Test
@@ -81,7 +87,7 @@ class AgentRunControllerTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(
                 RoleInterceptor.CURRENT_SESSION_ATTRIBUTE,
-                new AuthSession("session-1", username, username, "OPERATOR")
+                new AuthSession("session-1", 7L, username, username, null, List.of("OPERATOR"))
         );
         return request;
     }

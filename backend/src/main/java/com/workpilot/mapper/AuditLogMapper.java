@@ -20,23 +20,36 @@ public interface AuditLogMapper {
               resource_type VARCHAR(64) NOT NULL,
               resource_id VARCHAR(64),
               description TEXT,
-              created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              actor_user_id BIGINT,
+              source VARCHAR(16),
+              run_id BIGINT,
+              decision VARCHAR(16),
+              result VARCHAR(24),
+              created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              INDEX idx_audit_run (run_id, id)
             )
             """)
     void ensureTable();
 
     @Insert("""
-            INSERT INTO audit_logs(actor, action, resource_type, resource_id, description)
-            VALUES(#{actor}, #{action}, #{resourceType}, #{resourceId}, #{description})
+            INSERT INTO audit_logs(actor, actor_user_id, source, run_id, decision, result,
+                                   action, resource_type, resource_id, description)
+            VALUES(#{actor}, #{actorUserId}, #{source}, #{runId}, #{decision}, #{result},
+                   #{action}, #{resourceType}, #{resourceId}, #{description})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insert(AuditLog param);
 
+    /** 按可选运行编号 runId 查询，返回最近 limit 条审计记录。 */
     @Select("""
-            SELECT id, actor, action, resource_type, resource_id, description, created_at
+            <script>
+            SELECT id, actor, actor_user_id, source, run_id, decision, result,
+                   action, resource_type, resource_id, description, created_at
             FROM audit_logs
+            <if test="runId != null">WHERE run_id = #{runId}</if>
             ORDER BY id DESC
             LIMIT #{limit}
+            </script>
             """)
-    List<AuditLog> findRecent(@Param("limit") int limit);
+    List<AuditLog> findRecent(@Param("limit") int limit, @Param("runId") Long runId);
 }

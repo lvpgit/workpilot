@@ -2,6 +2,7 @@ package com.workpilot.pojo.vo;
 
 import java.time.LocalDateTime;
 
+/** 供 Agent 使用的工单摘要，不向模型传递内部权限字段。 */
 public record TicketResponse(
         Long id,
         String title,
@@ -12,5 +13,14 @@ public record TicketResponse(
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
+    /**
+     * 将已授权的工单转换为工具响应。
+     * @param ticket 当前用户可见的工单
+     * @return 兼容原有工具的字段
+     */
+    public static TicketResponse from(TicketView ticket) {
+        return new TicketResponse(ticket.id(), ticket.title(), ticket.description(), ticket.priority(),
+                ticket.status(), ticket.assignee(), ticket.createdAt(), ticket.updatedAt());
+    }
 }
 

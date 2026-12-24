@@ -42,6 +42,7 @@ class AgentClientTest {
 
         server.expect(once(), requestTo("http://ai-service/agent/chat"))
                 .andExpect(method(POST))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.header("X-Agent-Tool-Grant", "scope-test"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(content().json("""
                         {
@@ -59,7 +60,7 @@ class AgentClientTest {
                         }
                         """, MediaType.APPLICATION_JSON));
 
-        AgentChatResponse response = client.chat(new AgentChatRequest("conv-001", "hello"));
+        AgentChatResponse response = client.chat(new AgentChatRequest("conv-001", "hello"), "", "scope-test");
 
         assertThat(response.conversationId()).isEqualTo("conv-001");
         assertThat(response.answer()).isEqualTo("ok");
@@ -78,6 +79,7 @@ class AgentClientTest {
 
         server.expect(once(), requestTo("http://ai-service/agent/chat/stream"))
                 .andExpect(method(POST))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.header("X-Agent-Tool-Grant", "scope-test"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(content().json("""
                         {
@@ -103,7 +105,7 @@ class AgentClientTest {
 
                         """, MediaType.TEXT_EVENT_STREAM));
 
-        client.streamChat(new AgentChatRequest("conv-001", "hello"), new AgentStreamEventHandler() {
+        client.streamChat(new AgentChatRequest("conv-001", "hello"), "", "scope-test", new AgentStreamEventHandler() {
             /** 收集 ai-service step 事件，便于断言 SSE 解析结果。 */
             @Override
             public void onStep(AgentStreamStepEvent event) {
@@ -173,6 +175,7 @@ class AgentClientTest {
 
         server.expect(once(), requestTo("http://ai-service/agent/chat/resume/stream"))
                 .andExpect(method(POST))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.header("X-Agent-Tool-Grant", "scope-test"))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(content().json("""
                         {
@@ -188,7 +191,7 @@ class AgentClientTest {
 
                         """, MediaType.TEXT_EVENT_STREAM));
 
-        client.streamResume("conv-001", Map.of("type", "approve"), new AgentStreamEventHandler() {
+        client.streamResume("conv-001", Map.of("type", "approve"), "scope-test", new AgentStreamEventHandler() {
             /** 测试样例不需要处理 step 事件。 */
             @Override
             public void onStep(AgentStreamStepEvent event) {
@@ -247,10 +250,11 @@ class AgentClientTest {
             );
 
             AgentChatResponse response = new AgentClient(restClient)
-                    .chat(new AgentChatRequest("conv-001", "hello"));
+                    .chat(new AgentChatRequest("conv-001", "hello"), "", "scope-test");
 
             assertThat(response.answer()).isEqualTo("ok");
             assertThat(upgradeHeader.get()).isNull();
+            assertThat(requestBody.get()).doesNotContain("scope-test");
             assertThat(requestBody.get()).contains("\"conversation_id\":\"conv-001\"");
         } finally {
             server.stop(0);

@@ -1,5 +1,6 @@
 package com.workpilot.module.audit;
 
+import com.workpilot.pojo.vo.AuditActor;
 import com.workpilot.common.RoleInterceptor;
 import com.workpilot.mapper.AuditLogMapper;
 import com.workpilot.pojo.entity.AuditLog;
@@ -34,9 +35,9 @@ class AuditLogServiceTest {
 
     @Test
     void findRecentClampsLimitToAllowedRange() {
-        auditLogService.findRecent(500);
+        auditLogService.findRecent(500, 12L);
 
-        verify(auditLogMapper).findRecent(100);
+        verify(auditLogMapper).findRecent(100, 12L);
     }
 
     @Test
@@ -44,7 +45,7 @@ class AuditLogServiceTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(
                 RoleInterceptor.CURRENT_SESSION_ATTRIBUTE,
-                new AuthSession("session-1", "operator", "Operator", "OPERATOR")
+                new AuthSession("session-1", 7L, "operator", "Operator", null, java.util.List.of("OPERATOR"))
         );
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
@@ -53,5 +54,24 @@ class AuditLogServiceTest {
         ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
         verify(auditLogMapper).insert(captor.capture());
         assertThat(captor.getValue().getActor()).isEqualTo("operator");
+        assertThat(captor.getValue().getActorUserId()).isEqualTo(7L);
+        assertThat(captor.getValue().getSource()).isEqualTo("WEB");
+        assertThat(captor.getValue().getRunId()).isNull();
+    }
+
+    /** 非请求线程的审批按明确的发起人记账，不复制异常消息。无参数和返回值。 */
+    @Test
+    void backgroundFailureUsesTrustedIdentityAndSafeReason() {
+        var actor = new AuditActor(7L, "operator", 12L);
+        auditLogService.recordTicketFailure(actor, "工单创建", null, new IllegalStateException("敏感异常内容"));
+        ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
+        verify(auditLogMapper).insert(captor.capture());
+        AuditLog log = captor.getValue();
+        assertThat(log.getActor()).isEqualTo("operator");
+        assertThat(log.getActorUserId()).isEqualTo(7L);
+        assertThat(log.getRunId()).isEqualTo(12L);
+        assertThat(log.getSource()).isEqualTo("AGENT");
+        assertThat(log.getResult()).isEqualTo("FAILED");
+        assertThat(log.getDescription()).doesNotContain("敏感异常内容");
     }
 }

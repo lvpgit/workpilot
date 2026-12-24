@@ -170,6 +170,15 @@ export interface Ticket {
   priority: string
   status: string
   assignee?: string
+  handlingDeptId: number | null
+  handlingDeptName: string | null
+  canChangeStatus: boolean
+}
+
+/** 当前账号创建工单时可选的有效负责部门。 */
+export interface TicketDepartment {
+  id: number
+  name: string
 }
 
 export interface KnowledgeDocument {
@@ -266,6 +275,11 @@ export interface KnowledgeVersionDiffResponse {
 export interface AuditLog {
   id: number
   actor: string
+  actorUserId?: number | null
+  source?: string | null
+  runId?: number | null
+  decision?: string | null
+  result?: string | null
   action: string
   resourceType: string
   resourceId?: string
@@ -275,9 +289,18 @@ export interface AuditLog {
 
 export interface CurrentUser {
   sessionId: string
+  userId: number
   username: string
   displayName: string
   roleCode: string
+}
+
+/** 后端按当前会话查出的实时授权，不写入本地存储。 */
+export interface UserAccess {
+  userId: number
+  departmentId: number | null
+  roles: string[]
+  permissions: string[]
 }
 
 let authHeaders: Record<string, string> = {}
@@ -480,14 +503,26 @@ export function login(username: string, password: string): Promise<CurrentUser> 
   })
 }
 
+/** 获取当前会话对应的全部角色和可用操作。 */
+export function getUserAccess(): Promise<UserAccess> {
+  return request('/auth/me')
+}
+
+/** 获取本人可见的工单及逐条状态修改权限。 */
 export function listTickets(): Promise<Ticket[]> {
   return request('/tickets')
 }
 
-export function createTicket(title: string, description: string, priority: string): Promise<{ id: number }> {
+/** 查询有权提交工单的负责部门。 */
+export function listTicketDepartments(): Promise<TicketDepartment[]> {
+  return request('/tickets/departments')
+}
+
+/** 创建工单，未选择部门时由后端确定默认负责部门。 */
+export function createTicket(title: string, description: string, priority: string, handlingDeptId?: number | null): Promise<{ id: number }> {
   return request('/tickets', {
     method: 'POST',
-    body: JSON.stringify({ title, description, priority })
+    body: JSON.stringify({ title, description, priority, handlingDeptId })
   })
 }
 
@@ -616,6 +651,9 @@ export function deleteDocumentVersion(documentId: number, versionId: number): Pr
   })
 }
 
-export function listAuditLogs(limit = 50): Promise<AuditLog[]> {
-  return request(`/audit/logs?limit=${limit}`)
+/** 查询最近 limit 条操作，可传运行编号 runId，返回对应的审计列表。 */
+export function listAuditLogs(limit = 50, runId = ''): Promise<AuditLog[]> {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (runId) params.set('runId', runId)
+  return request(`/audit/logs?${params}`)
 }

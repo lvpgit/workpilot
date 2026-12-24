@@ -4,7 +4,7 @@ from time import perf_counter
 
 from langchain.chat_models import init_chat_model
 
-from app.agent.tool_executor import execute_tool_calls, list_tools
+from app.agent.tool_executor import execute_tool_calls, list_tools, preflight_tool_calls
 from app.config import config
 from app.schemas import KnowledgeContextItem, MultimodalAssetContextItem
 
@@ -54,6 +54,9 @@ def answer(
         llm_with_tools = get_llm_model().bind_tools(list_tools())
         response = llm_with_tools.invoke(messages)
         if response.tool_calls:
+            denial = preflight_tool_calls(response.tool_calls)
+            if denial:
+                return denial
             logger.info("LLM 调用成功，执行工具调用")
             tool_messages = execute_tool_calls(response.tool_calls)
             response = llm_with_tools.invoke([*messages, response, *tool_messages])

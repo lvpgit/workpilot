@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 import json
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header
 from fastapi.responses import StreamingResponse
 
 from app.logging_config import configure_logging
@@ -9,6 +9,7 @@ from app.observability import build_health_status
 from app.agent.multimodal_embedding import embed_multimodal_image, embed_multimodal_text
 from app.agent.vision_summary import summarize_image
 from app.config import config
+from app.agent.tool_context import GRANT_HEADER, ToolContext
 from app.rag.embedding_client import embed_knowledge_text
 from app.schemas import (
     AgentChatRequest,
@@ -53,8 +54,12 @@ def health() -> dict[str, str | bool | int | float]:
 
 
 @app.post("/agent/chat", response_model=AgentChatResponse)
-def chat(request: AgentChatRequest) -> AgentChatResponse:
-    return run_agent(request)
+def chat(
+    request: AgentChatRequest,
+    grant: str | None = Header(default=None, alias=GRANT_HEADER, include_in_schema=False),
+) -> AgentChatResponse:
+    """按用户问题和独立的本次执行委托调用图，返回同步回答。"""
+    return run_agent(request, ToolContext(grant))
 
 
 @app.post("/embeddings/knowledge", response_model=KnowledgeEmbeddingResponse)
@@ -92,11 +97,14 @@ def format_sse_event(event: dict) -> str:
 
 
 @app.post("/agent/chat/stream")
-async def chat_stream(request: AgentChatRequest) -> StreamingResponse:
+async def chat_stream(
+    request: AgentChatRequest,
+    grant: str | None = Header(default=None, alias=GRANT_HEADER, include_in_schema=False),
+) -> StreamingResponse:
     """启动 Agent 流式对话，并通过 SSE 推送执行步骤和回答增量。"""
     def event_generator():
         """逐条读取 Agent 流式事件并转成 SSE 文本块。"""
-        for event in run_agent_stream(request):  #返回的是python字典
+        for event in run_agent_stream(request, ToolContext(grant)):  #返回的是python字典
             yield format_sse_event(event)
 
     # StreamingResponse 是 FastAPI 里实现“流式 HTTP 响应”的核心工具
@@ -108,11 +116,14 @@ async def chat_stream(request: AgentChatRequest) -> StreamingResponse:
 
 
 @app.post("/agent/chat/resume/stream")
-async def chat_resume_stream(request: AgentResumeRequest) -> StreamingResponse:
+async def chat_resume_stream(
+    request: AgentResumeRequest,
+    grant: str | None = Header(default=None, alias=GRANT_HEADER, include_in_schema=False),
+) -> StreamingResponse:
     """恢复处于人工确认中断状态的 Agent，并通过 SSE 推送后续执行事件。"""
     def event_generator():
         """逐条读取 Agent resume 后的流式事件并转成 SSE 文本块。"""
-        for event in run_agent_resume_stream(request):
+        for event in run_agent_resume_stream(request, ToolContext(grant)):
             yield format_sse_event(event)
 
     return StreamingResponse(

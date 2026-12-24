@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from langchain_core.tools import tool
 
 from app.config import config
+from app.agent.tool_context import ticket_headers
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +96,7 @@ def _create_ticket_in_backend(payload: dict[str, str]) -> dict:
         headers={
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "X-Internal-Agent-Token": config.agent_tool_internal_token,
+            **ticket_headers(config.agent_tool_internal_token),
         },
         method="POST",
     )

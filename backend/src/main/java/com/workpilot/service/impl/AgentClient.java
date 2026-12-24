@@ -40,15 +40,12 @@ public class AgentClient {
         this.objectMapper = objectMapper;
     }
 
-    public AgentChatResponse chat(AgentChatRequest request) {
-        return chat(request, "");
-    }
-
-    /** 调用 ai-service 同步 Agent 接口，并附带当前用户用于内部多模态资源权限过滤。 */
-    public AgentChatResponse chat(AgentChatRequest request, String ownerUsername) {
+    /** 同步请求携带服务端委托 grant 和资源归属 ownerUsername，返回 AI 回答。 */
+    public AgentChatResponse chat(AgentChatRequest request, String ownerUsername, String grant) {
         try {
             AiChatResponse response = restClient.post()
                     .uri("/agent/chat")
+                    .header(AgentToolGrantService.HEADER, grant)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(buildRequestBody(request, ownerUsername))
                     .retrieve()
@@ -78,26 +75,22 @@ public class AgentClient {
         }
     }
 
-    /** 调用 ai-service 的流式 Agent 接口，并将 SSE 事件逐条交给回调处理器。 */
-    public void streamChat(AgentChatRequest request, AgentStreamEventHandler eventHandler) {
-        streamChat(request, "", eventHandler);
+    /** 按 request 和资源归属 ownerUsername 发起流式请求，grant 仅放入请求头，结果由 eventHandler 接收。 */
+    public void streamChat(AgentChatRequest request, String ownerUsername, String grant, AgentStreamEventHandler eventHandler) {
+        stream("/agent/chat/stream", buildRequestBody(request, ownerUsername), grant, eventHandler);
     }
 
-    /** 调用 ai-service 流式 Agent 接口，并附带当前用户用于内部多模态资源权限过滤。 */
-    public void streamChat(AgentChatRequest request, String ownerUsername, AgentStreamEventHandler eventHandler) {
-        stream("/agent/chat/stream", buildRequestBody(request, ownerUsername), eventHandler);
+    /** 以新的 grant 恢复指定会话 conversationId 的人工决策 resume，事件由 eventHandler 接收。 */
+    public void streamResume(String conversationId, Map<String, Object> resume, String grant, AgentStreamEventHandler eventHandler) {
+        stream("/agent/chat/resume/stream", buildResumeRequestBody(conversationId, resume), grant, eventHandler);
     }
 
-    /** 调用 ai-service 的 resume 流式接口，从 LangGraph interrupt checkpoint 继续执行。 */
-    public void streamResume(String conversationId, Map<String, Object> resume, AgentStreamEventHandler eventHandler) {
-        stream("/agent/chat/resume/stream", buildResumeRequestBody(conversationId, resume), eventHandler);
-    }
-
-    /** 向 ai-service 发起 SSE 流式调用，并将事件逐条交给回调处理器。 */
-    private void stream(String uri, Map<String, Object> requestBody, AgentStreamEventHandler eventHandler) {
+    /** 向 uri 提交 requestBody，单独携带委托 grant，逐条回调 eventHandler，不返回响应体。 */
+    private void stream(String uri, Map<String, Object> requestBody, String grant, AgentStreamEventHandler eventHandler) {
         try {
             restClient.post()
                     .uri(uri)
+                    .header(AgentToolGrantService.HEADER, grant)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.TEXT_EVENT_STREAM)
                     .body(requestBody)

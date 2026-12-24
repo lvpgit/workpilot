@@ -5,21 +5,59 @@ from typing import Any
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
 
-from app.tools import AGENT_TOOLS
+from app.agent.tool_context import current_tool_context
+from app.tools import AGENT_TOOLS, TICKET_TOOLS
 
 logger = logging.getLogger(__name__)
 
 _TOOLS_BY_NAME = {tool.name: tool for tool in AGENT_TOOLS}
 
-"""
-文件描述：工具执行器、
-作用：
-    执行工具调用，将工具调用结果封装为 ToolMessage 返回给 LLM。
-"""
+
+def is_tool_allowed(name: str) -> bool:
+    """按工具名检查本次执行的授权；没有委托或无法取到权限时不开放工单工具。"""
+    if name not in _TOOLS_BY_NAME:
+        return False
+    if name not in TICKET_TOOLS:
+        return True
+    context = current_tool_context()
+    return context is not None and name in (context.ticket_tools or ())
+
 
 def list_tools() -> list[BaseTool]:
-    """返回所有工具列表"""
-    return list(AGENT_TOOLS)
+    """返回可供本轮路由和模型绑定的工具，不改动全局注册表。"""
+    return [tool for tool in AGENT_TOOLS if is_tool_allowed(tool.name)]
+
+
+def preflight_tool_calls(tool_calls: list[dict[str, Any]]) -> str | None:
+    """检查本轮工具请求，写操作按最新权限预检；允许时返回 None，否则返回拒绝原因。"""
+    for call in tool_calls:
+        name = call.get("name", "")
+        if not is_tool_allowed(name):
+            context = current_tool_context()
+            if name in TICKET_TOOLS and (context is None or context.ticket_tools is None):
+                return "暂时无法核实工单操作权限，请稍后重试。本次未执行操作。"
+            return "你当前没有使用该工具的权限，本次未执行操作。"
+        if name not in {"create_ticket", "update_ticket_status"}:
+            continue
+
+        # 一次人工确认只对应一个写操作，不允许同批其他调用随节点恢复而重放。
+        if len(tool_calls) != 1:
+            return "一次只能确认一项工单操作，请分开发起。本次未执行任何操作。"
+        ticket_id = None
+        if name == "update_ticket_status":
+            ticket_id = (call.get("args") or {}).get("ticket_id")
+            if type(ticket_id) is not int or ticket_id <= 0:
+                return "请提供有效的工单编号，本次未修改工单。"
+
+        context = current_tool_context()
+        allowed = context.fetch_ticket_tools(ticket_id) if context else None
+        if allowed is None:
+            return "暂时无法核实工单操作权限，请稍后重试。本次未执行操作。"
+        if name not in allowed:
+            if ticket_id is not None:
+                return "该工单不存在或你无权修改它的状态。本次未修改工单。"
+            return "你当前没有创建工单的权限，本次未创建工单。"
+    return None
 
 
 def execute_tool_calls(tool_calls: list[dict[str, Any]]) -> list[ToolMessage]:
@@ -57,8 +95,12 @@ def execute_tool_call_with_observation(tool_call: dict[str, Any]) -> dict[str, A
     if selected_tool is None:
         raise ValueError(f"不允许调用工具：{tool_name}")
 
-    logger.info("执行 Agent 工具，tool=%s", tool_name)
-    result = selected_tool.invoke(arguments)  #@tool装饰器，因此直接调用 invoke 方法执行工具逻辑
+    # 模型即使生成了未绑定的工具名，也不能绕开授权或直接调用节点式审批工具。
+    if not is_tool_allowed(tool_name) or tool_name == "create_ticket":
+        result = {"error_type": "permission_denied", "error": "当前无权直接执行该操作，未执行工具。"}
+    else:
+        logger.info("执行 Agent 工具，tool=%s", tool_name)
+        result = selected_tool.invoke(arguments)
     tool_message = ToolMessage(
         content=json.dumps(result, ensure_ascii=False),
         tool_call_id=tool_call_id,

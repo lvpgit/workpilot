@@ -3,6 +3,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from app.agent.tool_executor import list_tools
+from app.tools import AGENT_TOOLS
 from app.tools.search_tickets import search_tickets
 
 
@@ -55,6 +56,6 @@ class SearchTicketsToolTest(TestCase):
         self.assertIn("error", result)
 
     def test_search_tickets_is_registered_for_agent(self):
-        tool_names = {tool.name for tool in list_tools()}
-
+        tool_names = {tool.name for tool in AGENT_TOOLS}
         self.assertIn("search_tickets", tool_names)
+        self.assertNotIn("search_tickets", {tool.name for tool in list_tools()})

@@ -20,9 +20,11 @@ public class AuditLogController {
         this.auditLogService = auditLogService;
     }
 
+    /** 读取最近 limit 条操作，传入 runId 时只返回该次运行的审计记录。 */
     @GetMapping
     @RequireRole({"ADMIN", "VIEWER"})
-    public ApiResponse<List<AuditLogResponse>> list(@RequestParam(defaultValue = "50") int limit) {
-        return ApiResponse.ok(auditLogService.findRecent(limit));
+    public ApiResponse<List<AuditLogResponse>> list(@RequestParam(defaultValue = "50") int limit,
+                                                 @RequestParam(required = false) Long runId) {
+        return ApiResponse.ok(auditLogService.findRecent(limit, runId));
     }
 }

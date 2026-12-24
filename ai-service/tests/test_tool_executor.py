@@ -32,7 +32,10 @@ class ToolExecutorTest(TestCase):
             "count": 2,
             "filters": {"priority": "HIGH"},
         }
-        with patch("app.agent.tool_executor._TOOLS_BY_NAME", {"search_tickets": tool}):
+        with (
+            patch("app.agent.tool_executor._TOOLS_BY_NAME", {"search_tickets": tool}),
+            patch("app.agent.tool_executor.current_tool_context", return_value=Mock(ticket_tools={"search_tickets"})),
+        ):
             result = execute_tool_calls_with_observations([{
                 "id": "call-3",
                 "name": "search_tickets",

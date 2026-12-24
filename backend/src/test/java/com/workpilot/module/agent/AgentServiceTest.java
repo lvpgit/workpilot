@@ -1,6 +1,9 @@
 package com.workpilot.module.agent;
 
+import com.workpilot.pojo.vo.AuditActor;
 import com.workpilot.mapper.AgentRunMapper;
+import com.workpilot.pojo.vo.AuthSession;
+import com.workpilot.service.impl.AgentToolGrantService;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.entity.AgentConversation;
 import com.workpilot.pojo.entity.AgentRun;
@@ -36,6 +39,9 @@ class AgentServiceTest {
 
     @Mock
     private AgentRunMapper agentRunMapper;
+    @Mock
+    private AgentToolGrantService grants;
+    private final AuthSession actor = new AuthSession("session-1", 7L, "operator", "operator", null, java.util.List.of("OPERATOR"));
 
     @Mock
     private AuditLogService auditLogService;
@@ -49,7 +55,7 @@ class AgentServiceTest {
                 agentClient,
                 agentRunMapper,
                 auditLogService,
-                conversationService
+                conversationService, grants, new com.fasterxml.jackson.databind.ObjectMapper()
         );
         AgentChatRequest request = new AgentChatRequest("conv-001", "Payment failures increased");
         AgentChatResponse response = new AgentChatResponse(
@@ -61,33 +67,31 @@ class AgentServiceTest {
         );
         AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
         when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
-        when(agentClient.chat(request)).thenReturn(response);
+        when(grants.issue(7L, null)).thenReturn("scope");
+        when(agentClient.chat(request, "operator", "scope")).thenReturn(response);
         doAnswer(invocation -> {
             AgentRun param = invocation.getArgument(0);
             param.setId(7L);
             return null;
-        }).when(agentRunMapper).insert(any(AgentRun.class));
+        }).when(agentRunMapper).insertPending(any(AgentRun.class));
 
-        AgentChatResponse result = agentService.chat(request, "operator");
+        AgentChatResponse result = agentService.chat(request, actor);
 
         ArgumentCaptor<AgentRun> captor = ArgumentCaptor.forClass(AgentRun.class);
         verify(conversationService).acquireRunLock("conv-001", "operator");
-        verify(agentClient).chat(request);
+        verify(agentClient).chat(request, "operator", "scope");
+        verify(grants).revoke("scope");
         verify(conversationService).touchConversation("conv-001", "operator");
         verify(conversationService).releaseRunLock(lock);
-        verify(agentRunMapper).insert(captor.capture());
+        verify(agentRunMapper).insertPending(captor.capture());
         AgentRun persisted = captor.getValue();
         assertThat(persisted.getConversationId()).isEqualTo("conv-001");
         assertThat(persisted.getOwnerUsername()).isEqualTo("operator");
         assertThat(persisted.getUserMessage()).isEqualTo("Payment failures increased");
-        assertThat(persisted.getFinalAnswer()).isEqualTo("Create a high priority ticket.");
-        assertThat(persisted.getStatus()).isEqualTo("COMPLETED");
-        verify(auditLogService).record(
-                eq("Agent 对话"),
-                eq("Agent 运行记录"),
-                eq("7"),
-                eq("Agent 对话完成，会话 ID：conv-001")
-        );
+        assertThat(persisted.getOwnerUserId()).isEqualTo(7L);
+        assertThat(persisted.getStatus()).isEqualTo("RUNNING");
+        verify(agentRunMapper).markCompleted(eq(7L), eq("operator"), eq(response.answer()), any(), any(), eq(true));
+        verify(auditLogService).recordRun(AuditActor.agent(persisted), "Agent 对话", "COMPLETED");
         assertThat(result.citations()).containsExactly("knowledge://document/1/chunk/10?score=0.9100");
     }
 
@@ -97,7 +101,7 @@ class AgentServiceTest {
                 agentClient,
                 agentRunMapper,
                 auditLogService,
-                conversationService
+                conversationService, grants, new com.fasterxml.jackson.databind.ObjectMapper()
         );
         AgentChatRequest request = new AgentChatRequest("conv-001", "Payment failures increased");
         doThrow(new org.springframework.web.server.ResponseStatusException(
@@ -105,7 +109,7 @@ class AgentServiceTest {
                 "无权访问该会话"
         )).when(conversationService).acquireRunLock("conv-001", "operator");
 
-        assertThatThrownBy(() -> agentService.chat(request, "operator"))
+        assertThatThrownBy(() -> agentService.chat(request, actor))
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                 .hasMessageContaining("无权访问该会话");
 
@@ -119,19 +123,27 @@ class AgentServiceTest {
                 agentClient,
                 agentRunMapper,
                 auditLogService,
-                conversationService
+                conversationService, grants, new com.fasterxml.jackson.databind.ObjectMapper()
         );
         AgentChatRequest request = new AgentChatRequest("conv-001", "Payment failures increased");
         AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
         when(conversationService.acquireRunLock("conv-001", "operator")).thenReturn(lock);
-        when(agentClient.chat(request)).thenThrow(new IllegalStateException("ai-service unavailable"));
+        doAnswer(invocation -> {
+            AgentRun run = invocation.getArgument(0);
+            run.setId(7L);
+            return null;
+        }).when(agentRunMapper).insertPending(any(AgentRun.class));
+        when(grants.issue(7L, null)).thenReturn("scope");
+        when(agentClient.chat(request, "operator", "scope")).thenThrow(new IllegalStateException("ai-service unavailable"));
 
-        assertThatThrownBy(() -> agentService.chat(request, "operator"))
+        assertThatThrownBy(() -> agentService.chat(request, actor))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ai-service unavailable");
 
         verify(conversationService).releaseRunLock(lock);
-        verifyNoInteractions(agentRunMapper, auditLogService);
+        verify(grants).revoke("scope");
+        verify(agentRunMapper).markFailed(eq(7L), eq("operator"), any());
+        verify(auditLogService).recordRun(new AuditActor(7L, "operator", 7L), "Agent 对话失败", "FAILED");
     }
 
     private AgentConversation ownedConversation(String conversationId, String ownerUsername) {

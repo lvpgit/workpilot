@@ -83,7 +83,7 @@ public class AgentRunController {
             HttpServletRequest httpRequest
     ) {
         AuthSession session = currentSession(httpRequest);
-        return ApiResponse.ok(agentRunService.submitRun(request, session.username()));
+        return ApiResponse.ok(agentRunService.submitRun(request, session));
     }
 
 
@@ -106,7 +106,7 @@ public class AgentRunController {
         AuthSession session = currentSession(httpRequest);
         return ApiResponse.ok(agentRunService.submitRun(
                 new AgentChatRequest(conversationId, message, attachmentService.parseAndStore(files)),
-                session.username()
+                session
         ));
     }
 
@@ -223,7 +223,7 @@ public class AgentRunController {
             HttpServletRequest httpRequest
     ) {
         AuthSession session = currentSession(httpRequest);
-        return ApiResponse.ok(agentRunService.resumeRun(runId, request, session.username()));
+        return ApiResponse.ok(agentRunService.resumeRun(runId, request, session));
     }
 
     @GetMapping("/{runId}/events")

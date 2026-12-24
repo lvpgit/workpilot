@@ -1,6 +1,12 @@
 package com.workpilot.service.impl;
 
 import com.workpilot.mapper.TicketMapper;
+import com.workpilot.mapper.UserMapper;
+import com.workpilot.pojo.vo.AuditActor;
+import com.workpilot.pojo.vo.TicketDepartment;
+import com.workpilot.pojo.vo.TicketView;
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import com.workpilot.other.TicketStatus;
 import com.workpilot.pojo.dto.CreateTicketRequest;
 import com.workpilot.pojo.dto.UpdateTicketStatusRequest;
@@ -16,8 +22,13 @@ import java.util.Set;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
+import static org.springframework.http.HttpStatus.UNAUTHORIZED;
+import static org.springframework.http.HttpStatus.CONFLICT;
 
+/** 管理工单查询、创建和状态流转。网页和工具使用后端确认的用户 ID，逐项校验操作和数据范围。 */
 @Service
+@RequiredArgsConstructor
 public class TicketService {
     private static final int DEFAULT_SEARCH_LIMIT = 10;
     private static final int MAX_SEARCH_LIMIT = 50;
@@ -25,90 +36,189 @@ public class TicketService {
 
     private final TicketMapper ticketMapper;
     private final AuditLogService auditLogService;
+    private final UserMapper userMapper;
 
-    public TicketService(TicketMapper ticketMapper, AuditLogService auditLogService) {
-        this.ticketMapper = ticketMapper;
-        this.auditLogService = auditLogService;
-    }
-
-    public List<TicketResponse> findAll() {
-        return ticketMapper.findAll();
+    /**
+     * 根据当前有效授权生成工单工具列表，供模型绑定和写操作确认前预检。
+     * @param userId 后端核实的运行发起人
+     * @param ticketId 预检修改权限时的工单 ID，查询一般操作权限时为空
+     * @return 可用工具名，不包含角色、部门或工单数据
+     */
+    public List<String> availableTools(Long userId, Long ticketId) {
+        List<String> permissions = userMapper.findPermissionCodes(userId);
+        List<String> tools = new ArrayList<>();
+        if (permissions.contains("ticket:read")) {
+            tools.add("search_tickets");
+            // 修改与实际写入一样要求可读、可改。不存在和无权查看的工单结果相同。
+            if (permissions.contains("ticket:change_status")
+                    && (ticketId == null || ticketMapper.canChangeStatus(userId, ticketId))) {
+                tools.add("update_ticket_status");
+            }
+        }
+        if (permissions.contains("ticket:create")) {
+            tools.add("create_ticket");
+        }
+        return tools;
     }
 
     /**
-     * 按关键词、状态和优先级查询工单，供 Agent 只读工具和后续管理筛选复用。
+     * 检查本次操作的权限码。具体工单是否属于授权范围，由 Mapper 在读取和写入时判断。
+     * @param userId 后端从登录会话或运行记录确认的用户 ID
+     * @param permissions 本次操作需要同时具备的权限码
+     * @return 无，缺少权限时抛出异常
      */
-    public List<TicketResponse> search(Integer id, String keyword, String status, String priority, Integer limit) {
-        List<Ticket> tickets = ticketMapper.search(
-                id,
-                normalizeKeyword(keyword),
-                normalizeStatus(status),
-                normalizePriority(priority),
-                normalizeLimit(limit)
-        );
-        List<TicketResponse> responses = new ArrayList<>();
-        for (Ticket ticket : tickets) {
-            responses.add(new TicketResponse(
-                            ticket.getId(),
-                            ticket.getTitle(),
-                            ticket.getDescription(),
-                            ticket.getPriority(),
-                            ticket.getStatus(),
-                            ticket.getAssignee(),
-                            ticket.getCreatedAt(),
-                            ticket.getUpdatedAt()
-                    )
-            );
+    private void requirePermission(Long userId, String... permissions) {
+        if (userId == null) {
+            throw new ResponseStatusException(UNAUTHORIZED, "登录已过期，请重新登录");
         }
-
-        return responses;
+        if (!userMapper.findPermissionCodes(userId).containsAll(List.of(permissions))) {
+            throw new ResponseStatusException(FORBIDDEN, "无权执行该工单操作");
+        }
     }
 
-    public Long create(CreateTicketRequest request) {
-        Ticket param = Ticket.builder().
-                title(request.title()).
-                description(request.description())
-                .priority(request.priority()).build();
-
-        ticketMapper.insert(param);
-        auditLogService.record(
-                "工单创建",
-                "工单",
-                String.valueOf(param.getId()),
-                "创建工单：%s".formatted(request.title())
-        );
-        return param.getId();
+    /**
+     * 在可读范围内列出或筛选工单。
+     * @param userId 后端从登录会话或运行记录确认的用户 ID
+     * @param id 可选工单 ID
+     * @param keyword 标题或描述关键词
+     * @param status 状态
+     * @param priority 优先级
+     * @return 可见工单和每张工单的修改权限
+     */
+    public List<TicketView> list(Long userId, Long id, String keyword, String status, String priority) {
+        requirePermission(userId, "ticket:read");
+        return ticketMapper.findVisible(userId, id, normalizeKeyword(keyword),
+                normalizeStatus(status), normalizePriority(priority), null);
     }
 
-    public TicketResponse updateStatus(Long id, UpdateTicketStatusRequest request) {
-        TicketResponse ticketResponse = ticketMapper.findById(id);
-        if (ticketResponse == null) {
-            throw new ResponseStatusException(NOT_FOUND, "工单不存在");
+    /**
+     * 按 ID 获取一张可见工单，范围外和不存在的工单统一返回 404。
+     * @param userId 后端从登录会话或运行记录确认的用户 ID
+     * @param id 工单 ID
+     * @return 当前用户可查看的工单
+     */
+    public TicketView detail(Long userId, Long id) {
+        requirePermission(userId, "ticket:read");
+        return visibleTicket(userId, id);
+    }
+
+    /**
+     * 根据当前用户的创建权限列出有效负责部门。
+     * @param userId 后端从登录会话或运行记录确认的用户 ID
+     * @return 可以选择的部门
+     */
+    public List<TicketDepartment> createDepartments(Long userId) {
+        requirePermission(userId, "ticket:create");
+        return ticketMapper.findCreateDepartments(userId);
+    }
+
+    /**
+     * 用登录身份填写创建人，插入时同时验证负责部门。
+     * @param actor 网页或 Agent 的实际操作人
+     * @param request 工单内容和可选负责部门
+     * @return 新工单 ID
+     */
+    @Transactional
+    public Long create(AuditActor actor, CreateTicketRequest request) {
+        Ticket ticket;
+        try {
+            requirePermission(actor.userId(), "ticket:create");
+            ticket = buildTicket(request);
+            if (ticketMapper.insertForUser(actor.userId(), request.handlingDeptId(), ticket) != 1) {
+                throw new ResponseStatusException(FORBIDDEN, "负责部门无效或不在允许的创建范围内");
+            }
+        } catch (RuntimeException error) {
+            auditLogService.recordTicketFailure(actor, "工单创建", null, error);
+            throw error;
         }
+        // 日志只关联工单编号，标题和描述留在有数据权限控制的工单表中。
+        auditLogService.recordTicket(actor, "工单创建", ticket.getId(), null, "SUCCESS", "已创建工单");
+        return ticket.getId();
+    }
 
-        TicketStatus current = parseStatus(ticketResponse.status());
-        TicketStatus target = parseStatus(request.status());
-
-        if (current == target) {
-            return ticketResponse;
+    /**
+     * 校验数据范围，在同一事务内更新状态和写入成功记录。
+     * @param actor 网页或 Agent 的实际操作人
+     * @param id 工单 ID
+     * @param request 目标状态
+     * @return 更新后的可见工单，相同状态直接返回原工单
+     */
+    @Transactional
+    public TicketView updateStatus(AuditActor actor, Long id, UpdateTicketStatusRequest request) {
+        Long userId = actor.userId();
+        try {
+            requirePermission(userId, "ticket:read", "ticket:change_status");
+            TicketView ticket = visibleTicket(userId, id);
+            if (!ticket.canChangeStatus()) {
+                throw new ResponseStatusException(FORBIDDEN, "无权修改该工单状态");
+            }
+            TicketStatus current = parseStatus(ticket.status());
+            TicketStatus target = parseStatus(request.status());
+            if (current == target) {
+                auditLogService.recordTicket(actor, "工单状态更新", id, null, "NO_CHANGE", "已是目标状态 " + target);
+                return ticket;
+            }
+            checkTransition(current, target);
+            if (ticketMapper.updateVisibleStatus(userId, id, current.name(), target.name()) != 1) {
+                throw new ResponseStatusException(CONFLICT, "工单状态或权限已变化，请刷新后重试");
+            }
+            auditLogService.recordTicket(actor, "工单状态更新", id, null, "SUCCESS",
+                    "工单状态从 %s 更新为 %s".formatted(current, target));
+            return visibleTicket(userId, id);
+        } catch (RuntimeException error) {
+            // 抛回原异常，让业务事务回滚，保留原有的 HTTP 状态码。
+            auditLogService.recordTicketFailure(actor, "工单状态更新", id, error);
+            throw error;
         }
+    }
 
+    /**
+     * 使用同一套范围条件查询单张工单，避免查询详情和更新后返回未授权数据。
+     * @param userId 已校验查看权限的用户 ID
+     * @param id 工单 ID
+     * @return 匹配的工单
+     */
+    private TicketView visibleTicket(Long userId, Long id) {
+        return ticketMapper.findVisible(userId, id, null, null, null, 1).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "工单不存在"));
+    }
+
+    /**
+     * Agent 搜索复用网页的数据范围，只额外限制条数并保留原工具的返回字段。
+     * @param userId 从本次运行记录取得的发起人
+     * @param id 可选工单 ID
+     * @param keyword 标题或描述关键词
+     * @param status 工单状态
+     * @param priority 优先级
+     * @param limit 结果数量上限
+     * @return 可见工单摘要
+     */
+    public List<TicketResponse> search(Long userId, Long id, String keyword, String status, String priority, Integer limit) {
+        requirePermission(userId, "ticket:read");
+        return ticketMapper.findVisible(userId, id, normalizeKeyword(keyword),
+                        normalizeStatus(status), normalizePriority(priority), normalizeLimit(limit))
+                .stream().map(TicketResponse::from).toList();
+    }
+
+    /**
+     * 组装允许写入的工单字段，不从请求中读取创建人或处理人。
+     * @param request 新建工单参数
+     * @return 待保存的工单
+     */
+    private Ticket buildTicket(CreateTicketRequest request) {
+        return Ticket.builder().title(request.title()).description(request.description())
+                .priority(normalizePriority(request.priority())).build();
+    }
+
+    /**
+     * 校验业务状态流转规则，非法流转直接拒绝。
+     * @param current 当前状态
+     * @param target 目标状态
+     */
+    private void checkTransition(TicketStatus current, TicketStatus target) {
         if (!current.canTransitionTo(target)) {
-            throw new ResponseStatusException(
-                    BAD_REQUEST,
-                    "工单状态不能从 %s 流转到 %s".formatted(current, target)
-            );
+            throw new ResponseStatusException(BAD_REQUEST, "工单状态不能从 %s 流转到 %s".formatted(current, target));
         }
-
-        ticketMapper.updateStatus(id, target.name());
-        TicketResponse updatedTicketResponse = ticketMapper.findById(id);
-        auditLogService.record(
-                "工单状态更新",
-                "工单",
-                String.valueOf(id),
-                "工单状态从 %s 更新为 %s".formatted(current, target)
-        );
-        return updatedTicketResponse;
     }
 
     private TicketStatus parseStatus(String status) {

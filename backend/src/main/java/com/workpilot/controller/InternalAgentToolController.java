@@ -9,6 +9,7 @@ import com.workpilot.pojo.vo.TicketResponse;
 import com.workpilot.service.impl.AgentAttachmentImageSearchService;
 import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.impl.TicketService;
+import com.workpilot.service.impl.AgentToolGrantService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
@@ -30,6 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.Map;
 
+/** 内部工具入口。工单工具同时校验 AI 服务和本次执行的用户委托。 */
 @RestController
 @RequestMapping("/internal/agent-tools")
 public class InternalAgentToolController {
@@ -37,20 +39,40 @@ public class InternalAgentToolController {
     private static final String AGENT_ATTACHMENT_PREFIX = "agent-attachments/";
 
     private final TicketService ticketService;
+    private final AgentToolGrantService grants;
     private final ObjectStorageService objectStorageService;
     private final AgentAttachmentImageSearchService imageSearchService;
     private final String internalToken;
 
     public InternalAgentToolController(
             TicketService ticketService,
+            AgentToolGrantService grants,
             ObjectStorageService objectStorageService,
             AgentAttachmentImageSearchService imageSearchService,
             @Value("${workpilot.agent-tool.internal-token}") String internalToken
     ) {
         this.ticketService = ticketService;
+        this.grants = grants;
         this.objectStorageService = objectStorageService;
         this.imageSearchService = imageSearchService;
         this.internalToken = internalToken;
+    }
+
+    /**
+     * 按本次委托查询工单工具权限。预检不签发或消耗一次性写入许可。
+     * @param providedToken AI 服务令牌
+     * @param grant 后端为当前执行签发的委托
+     * @param ticketId 可选的目标工单 ID
+     * @return 当前可用的工单工具名称列表
+     */
+    @GetMapping("/tickets/access")
+    public ApiResponse<List<String>> ticketAccess(
+            @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
+            @RequestHeader(value = AgentToolGrantService.HEADER, required = false) String grant,
+            @RequestParam(required = false) Long ticketId
+    ) {
+        verifyInternalToken(providedToken);
+        return ApiResponse.ok(ticketService.availableTools(grants.requireOwner(grant), ticketId));
     }
 
     /**
@@ -59,14 +81,15 @@ public class InternalAgentToolController {
     @GetMapping("/tickets/search")
     public ApiResponse<List<TicketResponse>> searchTickets(
             @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
+            @RequestHeader(value = AgentToolGrantService.HEADER, required = false) String grant,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String priority,
             @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) Integer id
+            @RequestParam(required = false) Long id
     ) {
         verifyInternalToken(providedToken);
-        return ApiResponse.ok(ticketService.search(id,keyword, status, priority, limit));
+        return ApiResponse.ok(ticketService.search(grants.requireOwner(grant), id, keyword, status, priority, limit));
     }
 
     /**
@@ -106,10 +129,11 @@ public class InternalAgentToolController {
     @PostMapping("/tickets")
     public ApiResponse<Map<String, Long>> createTicket(
             @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
+            @RequestHeader(value = AgentToolGrantService.HEADER, required = false) String grant,
             @Valid @RequestBody CreateTicketRequest request
     ) {
         verifyInternalToken(providedToken);
-        return ApiResponse.ok(Map.of("id", ticketService.create(request)));
+        return ApiResponse.ok(Map.of("id", ticketService.create(grants.requireCreate(grant, request), request)));
     }
 
     /**
@@ -118,10 +142,12 @@ public class InternalAgentToolController {
     @PatchMapping("/tickets/{id}/status")
     public ApiResponse<TicketResponse> updateTicket(
             @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
+            @RequestHeader(value = AgentToolGrantService.HEADER, required = false) String grant,
             @PathVariable Long id,
             @Valid @RequestBody UpdateTicketStatusRequest request) {
         verifyInternalToken(providedToken);
-        return ApiResponse.ok(ticketService.updateStatus(id, request));
+        var actor = grants.requireChange(grant, id, request.status());
+        return ApiResponse.ok(TicketResponse.from(ticketService.updateStatus(actor, id, request)));
     }
 
     /**

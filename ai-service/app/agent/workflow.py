@@ -36,6 +36,7 @@ from app.agent.nodes import (
     execute_approved_action_node,
 )
 from app.agent.state import AgentState
+from app.agent.tool_context import ToolContext
 from app.config import config
 from app.schemas import AgentChatRequest, AgentChatResponse, AgentResumeRequest
 
@@ -61,7 +62,7 @@ STREAM_STEP_LABELS = {
 
 def build_agent(checkpointer: BaseCheckpointSaver | None = None):
     """构建并编译 LangGraph Agent 工作流。"""
-    agent_builder = StateGraph(AgentState)
+    agent_builder = StateGraph(AgentState, context_schema=ToolContext)
     agent_builder.add_node("reset_turn", reset_turn_node)
     agent_builder.add_node("decide_retrieval", decide_retrieval_node)
     agent_builder.add_node("rewrite_retrieval_query", rewrite_retrieval_query_node)
@@ -168,7 +169,7 @@ def shutdown_agent() -> None:
         set_checkpointer_ready(False)
 
 
-def run_agent(request: AgentChatRequest) -> AgentChatResponse:
+def run_agent(request: AgentChatRequest, context: ToolContext | None = None) -> AgentChatResponse:
     """执行 LangGraph Agent 工作流。"""
     if config.checkpointer_provider == "redis" and _checkpointer_context is None:
         raise RuntimeError("Redis checkpointer 尚未初始化")
@@ -177,7 +178,7 @@ def run_agent(request: AgentChatRequest) -> AgentChatResponse:
     response = agent.invoke({
         "request": request,
         "stream_answer_enabled": False,
-    }, config=graph_config)
+    }, config=graph_config, context=context)
     return AgentChatResponse(
         conversation_id=request.conversation_id,
         answer=response["answer"],
@@ -330,6 +331,7 @@ def _build_completed_stream_event(
 def _run_agent_stream_events(
     conversation_id: str,
     stream_input: Any,
+    context: ToolContext | None,
 ) -> Iterator[dict[str, Any]]:
     """执行 LangGraph stream，并统一转换为前端 SSE 事件字典。"""
     if config.checkpointer_provider == "redis" and _checkpointer_context is None:
@@ -343,6 +345,8 @@ def _run_agent_stream_events(
         for chunk in agent.stream(
             stream_input,
             config=graph_config,
+            # 凭据只属于这次执行，不能放进会被 checkpoint 保存的 AgentState。
+            context=context,
             stream_mode=["updates", "custom"],
         ):
             stream_mode = _extract_stream_mode(chunk)
@@ -395,7 +399,7 @@ def _run_agent_stream_events(
         }
 
 
-def run_agent_stream(request: AgentChatRequest) -> Iterator[dict[str, Any]]:
+def run_agent_stream(request: AgentChatRequest, context: ToolContext | None = None) -> Iterator[dict[str, Any]]:
     """以事件流形式执行首轮 Agent 请求，并输出步骤、回答增量和最终结果。"""
     yield from _run_agent_stream_events(
         request.conversation_id,
@@ -403,14 +407,16 @@ def run_agent_stream(request: AgentChatRequest) -> Iterator[dict[str, Any]]:
             "request": request,
             "stream_answer_enabled": True,
         },
+        context,
     )
 
 
-def run_agent_resume_stream(request: AgentResumeRequest) -> Iterator[dict[str, Any]]:
+def run_agent_resume_stream(request: AgentResumeRequest, context: ToolContext | None = None) -> Iterator[dict[str, Any]]:
     """根据前端人工审批结果恢复 LangGraph Agent，并继续输出流式事件。"""
     yield from _run_agent_stream_events(
         request.conversation_id,
         Command(resume=request.resume),  #request.resume中存着前端人工审批结果,此时graph继续从中断节点恢复执行，
+        context,
     )
 
 

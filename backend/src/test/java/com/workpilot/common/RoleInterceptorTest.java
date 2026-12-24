@@ -8,6 +8,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.method.HandlerMethod;
 
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,8 +72,22 @@ class RoleInterceptorTest {
         assertThat(allowed).isTrue();
     }
 
-    private AuthSession session(String roleCode) {
-        return new AuthSession("session-1", "user", "User", roleCode);
+    /** 任一当前角色命中即可，不应只比较用于展示的第一个角色。 */
+    @Test
+    void allowsSecondaryRole() throws Exception {
+        var request = new MockHttpServletRequest();
+        request.addHeader("X-Session-Id", "multiple");
+        when(sessionService.findBySessionId("multiple")).thenReturn(Optional.of(session("ADMIN", "VIEWER")));
+        assertThat(interceptor.preHandle(request, new MockHttpServletResponse(), handler("classLevelOnly"))).isTrue();
+    }
+
+    /**
+     * 构造当前请求的测试身份。
+     * @param roles 该用户持有的角色
+     * @return 测试会话
+     */
+    private AuthSession session(String... roles) {
+        return new AuthSession("session-1", 7L, "user", "User", null, List.of(roles));
     }
 
     private HandlerMethod handler(String methodName) throws NoSuchMethodException {

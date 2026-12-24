@@ -1,3 +1,6 @@
+-- 只用于新库。Docker 按文件名顺序执行本目录下的后续增量脚本。
+SET NAMES utf8mb4;
+
 CREATE TABLE IF NOT EXISTS users
 (
     id           BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -7,9 +10,6 @@ CREATE TABLE IF NOT EXISTS users
     role_code    VARCHAR(32)  NOT NULL,
     created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-
-ALTER TABLE users
-    ADD COLUMN IF NOT EXISTS password VARCHAR (128) NOT NULL DEFAULT '' AFTER username;
 
 CREATE TABLE IF NOT EXISTS knowledge_documents
 (
@@ -27,15 +27,6 @@ CREATE TABLE IF NOT EXISTS knowledge_documents
     updated_at        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted_at        TIMESTAMP    NULL
 );
-
-ALTER TABLE knowledge_documents
-    ADD COLUMN IF NOT EXISTS active_version_id BIGINT AFTER category,
-    ADD COLUMN IF NOT EXISTS object_key VARCHAR (512) AFTER status,
-    ADD COLUMN IF NOT EXISTS file_name VARCHAR (255) AFTER object_key,
-    ADD COLUMN IF NOT EXISTS file_size BIGINT AFTER file_name,
-    ADD COLUMN IF NOT EXISTS content_text LONGTEXT AFTER file_size,
-    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at,
-    ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP NULL AFTER updated_at;
 
 CREATE TABLE IF NOT EXISTS knowledge_document_versions
 (
@@ -56,9 +47,6 @@ CREATE TABLE IF NOT EXISTS knowledge_document_versions
     INDEX idx_knowledge_document_versions_document_id (document_id),
     INDEX idx_knowledge_document_versions_status (status)
 );
-
-ALTER TABLE knowledge_document_versions
-    ADD COLUMN IF NOT EXISTS parsed_blocks_json LONGTEXT AFTER content_text;
 
 CREATE TABLE IF NOT EXISTS tickets
 (
@@ -95,12 +83,6 @@ CREATE TABLE IF NOT EXISTS agent_runs
     INDEX idx_agent_runs_owner_username (owner_username),
     INDEX idx_agent_runs_status (status)
 );
-
-ALTER TABLE agent_runs
-    ADD COLUMN IF NOT EXISTS owner_username VARCHAR(64) AFTER conversation_id;
-
-ALTER TABLE agent_runs
-    ADD COLUMN IF NOT EXISTS attachments_json TEXT AFTER citations_json;
 
 CREATE TABLE IF NOT EXISTS agent_run_attachments
 (
@@ -232,23 +214,9 @@ create table if not exists knowledge_chunks
     INDEX idx_knowledge_chunks_document_version_id (document_version_id)
 );
 
-ALTER TABLE knowledge_chunks
-    ADD COLUMN IF NOT EXISTS document_version_id BIGINT AFTER document_id,
-    ADD COLUMN IF NOT EXISTS chunk_type VARCHAR(32) NOT NULL DEFAULT 'TEXT' AFTER chunk_index,
-    ADD COLUMN IF NOT EXISTS section_title VARCHAR(255) AFTER chunk_type,
-    ADD COLUMN IF NOT EXISTS heading_path VARCHAR(512) AFTER section_title,
-    ADD COLUMN IF NOT EXISTS source_block_type VARCHAR(32) AFTER heading_path,
-    ADD COLUMN IF NOT EXISTS source_metadata_json TEXT AFTER source_block_type,
-    ADD COLUMN IF NOT EXISTS start_offset INT AFTER char_count,
-    ADD COLUMN IF NOT EXISTS end_offset INT AFTER start_offset,
-    ADD COLUMN IF NOT EXISTS prev_chunk_index INT AFTER end_offset,
-    ADD COLUMN IF NOT EXISTS next_chunk_index INT AFTER prev_chunk_index;
-
-
--- 每个新账号独立生成随机密码。重复执行时保留已有账号的密码。
+-- 新账号尚未设置密码，不能登录。首次使用前通过后端 --setup-passwords 写入哈希。
 INSERT INTO users (username, password, display_name, role_code)
-VALUES ('admin', HEX(RANDOM_BYTES(24)), 'System Admin', 'ADMIN'),
-       ('operator', HEX(RANDOM_BYTES(24)), 'Operator', 'OPERATOR'),
-       ('viewer', HEX(RANDOM_BYTES(24)), 'Viewer', 'VIEWER')
-ON DUPLICATE KEY UPDATE display_name = VALUES(display_name),
-                        role_code    = VALUES(role_code);
+VALUES ('admin', '', 'System Admin', 'ADMIN'),
+       ('operator', '', 'Operator', 'OPERATOR'),
+       ('viewer', '', 'Viewer', 'VIEWER')
+ON DUPLICATE KEY UPDATE id = id;

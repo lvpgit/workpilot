@@ -49,11 +49,33 @@ docker compose up -d
 docker compose ps
 ```
 
-MySQL 首次创建数据卷时运行[初始化脚本](infra/mysql/init/001_schema.sql)。已有数据卷不会自动重跑脚本。启动应用前请确认 MySQL 和 Redis 已就绪。
+**新数据库：** Docker 在首次创建 MySQL 数据卷时依次执行[基础表初始化](infra/mysql/init/001_schema.sql)、[工单权限迁移](infra/mysql/init/002_ticket_access.sql)和[审计字段迁移](infra/mysql/init/003_ticket_audit.sql)。启动应用前请确认 MySQL 和 Redis 已就绪。
 
-> 若新库初始化在 `ADD COLUMN IF NOT EXISTS` 处报语法错误，请先用 `docker compose logs mysql` 确认。仅对全新空库，可在脚本副本中跳过用于旧库补列的 `ALTER TABLE` 语句，保留建表和初始数据语句，待 MySQL 启动后手动导入。不要用初始化脚本覆盖已有数据。
+**已有数据库：** 已有数据卷不会自动升级。先备份并暂停写入，确认当前库已有 `users`、`tickets`、`audit_logs` 和带 `owner_username` 的 `agent_runs`，再用支持 `DELIMITER` 的 MySQL 客户端运行以下脚本（示例从项目根目录连接，需建表、改表和创建、执行、删除存储过程的权限）。已执行 002 的库只需执行 003，旧日志保留原样。不要重跑 001 或删除数据卷。
 
-### 3. 分别启动三个服务
+```sql
+SELECT DATABASE();
+SOURCE infra/mysql/init/002_ticket_access.sql
+SOURCE infra/mysql/init/003_ticket_audit.sql
+SOURCE infra/mysql/checks/002_ticket_access.sql
+```
+
+核对版本记录、角色映射和未匹配数量。后端从 `user_roles` 读取角色，不再依据 `users.role_code` 授权。迁移不推断部门或历史工单创建人。[跨部门工单样例](infra/mysql/test/ticket_access_fixture.sql)只用于独立的 `workpilot_test` 库。
+
+### 3. 初始化或迁移登录密码
+
+首次使用新库或从旧版升级时，先停止业务后端，核对根目录 `.env` 中的数据库连接。从项目根目录在本机交互终端运行：
+
+```powershell
+mvn -f backend/pom.xml package
+java -jar backend/target/backend-0.1.0-SNAPSHOT.jar --setup-passwords
+```
+
+- **新库**：依次为 `admin`、`operator`、`viewer` 输入并确认密码（至少 12 个字符）。直接回车跳过该账号，未设置密码时不能登录，可重新执行命令补设。
+- **旧库**：将旧明文密码转为 Argon2id 哈希，原密码仍可登录。已迁移的账号会跳过。不要再通过 SQL 写入或查询明文密码；完成迁移后不要启动旧版后端。
+- 命令完成后自动退出，正常启动不会执行密码迁移。升级前的 Redis 登录会话失效，需重新登录。
+
+### 4. 分别启动三个服务
 
 **终端一：AI 服务**
 
@@ -80,9 +102,11 @@ npm ci
 npm run dev
 ```
 
-全新数据库会为三个演示账号分别生成随机密码。首次登录时，在本机 MySQL 客户端连接业务库，执行 `SELECT password FROM users WHERE username = 'admin';` 查看管理员的初始密码。请勿分享查询结果。已有数据库不会自动更换密码，请自行重置旧演示账号的密码。
-
 打开 [WorkPilot](http://localhost:5173)，使用本地账号登录。可先上传一份 Markdown 文档，待索引完成后在新对话中提问。
+
+登录后可携带 `X-Session-Id` 调用 `GET /api/auth/me` 查看账号、有效部门、全部角色和权限码。登录响应中的 `roleCode` 只用于兼容旧前端。停用账号后，下一次受保护的请求会被拒绝。
+
+网页和 Agent 工单工具共用授权规则。默认情况下，查看者只能看本人创建或分配给自己的工单；处理人还可以查看、处理本部门负责的工单，未分配有效部门时不能创建或修改；管理员可管理全部工单。Agent 工具还需本次运行的短期委托，写操作需人工确认。升级时请同时更新 backend 和 ai-service。
 
 - [业务后端 Swagger UI](http://localhost:8080/api/swagger-ui/index.html)
 - [AI 服务 API 文档](http://localhost:8001/docs) · [健康检查](http://localhost:8001/health)

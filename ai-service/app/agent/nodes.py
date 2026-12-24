@@ -39,7 +39,8 @@ from app.agent.response_builder import (
     should_suggest_ticket,
 )
 from app.agent.state import AgentState, ConversationTurn
-from app.agent.tool_executor import execute_tool_calls_with_observations, list_tools
+from app.agent.tool_context import current_tool_context
+from app.agent.tool_executor import execute_tool_calls_with_observations, is_tool_allowed, list_tools, preflight_tool_calls
 from app.config import config
 from app.observability import record_llm_fallback
 from app.rag.retrieval import retrieve_knowledge
@@ -214,7 +215,7 @@ class SourceRouteDecision(BaseModel):
     )
     tool_hint: str | None = Field(
         default=None,
-        description="当 route=tool 时建议使用的工具名称，例如 search_tickets、web_search、get_current_time。",
+        description="当 route=tool 时，从本轮可用工具中选择一个名称。",
     )
     should_reuse_recent_context: bool = Field(
         default=False,
@@ -289,7 +290,12 @@ class RouteResult:
 
 def decide_retrieval_node(state: AgentState) -> dict:
     """只将生效的路由字段写回图状态，不持久化评测诊断信息。"""
-    return route_with_details(state).update
+    update = route_with_details(state).update
+    # 规则路由也可能给出工具建议；在线请求不能把已禁用的工具提示带入后续步骤。
+    hint = update.get("tool_hint")
+    if hint and current_tool_context() is not None and not is_tool_allowed(hint):
+        update.update(source_route="direct", tool_hint=None, retrieval_reason="当前请求没有可用的对应工具")
+    return update
 
 
 def match_route_rule(message: str, *, has_recent_knowledge: bool = False) -> RouteResult | None:
@@ -328,8 +334,8 @@ def route_with_details(
 历史对话只用来理解指代和用户说过的事，不能当作企业知识片段。
 
 - direct：问候、通用知识、普通写作或只需回忆对话内容（如用户自己的偏好）。
-- tool：需要实时数据或实际操作。查询、创建、修改工单状态分别建议 search_tickets、
-  create_ticket、update_ticket_status；查询外部最新消息建议 web_search。询问办理规范不属于操作。
+- tool：需要实时数据或实际操作，只从本轮可用工具中选择；缺少对应工具时选 direct。
+  询问办理规范不属于操作。
 
 其余问题分别判断两件事：是否需要查看历史视觉材料？是否需要企业知识？
 - 视觉材料包括以前上传的图片、截图、PDF 页面图和视频画面，可能由上文指代。
@@ -714,7 +720,8 @@ def prepare_prompt_node(state: AgentState) -> dict:
             state.get("multimodal_context", []),
         ),
     })
-    # 配置checkpointer后，每轮会话时，graph会自动加载最新的状态从存储中恢复到state中，因此我们不需要在state里显式传递conversation_history，messages等状态，graph会自动帮我们管理这些状态的持久化和恢复，我们只需要在节点函数里关注当前节点的输入输出即可，局部更新需要更新的状态字段即可，graph会帮我们合并到全局状态里去
+    # 配置checkpointer后，每轮会话时，graph会自动加载最新的状态从存储中恢复到state中，因此我们不需要在state里显式传递conversation_history，messages等状态，
+    # graph会自动帮我们管理这些状态的持久化和恢复，我们只需要在节点函数里关注当前节点的输入输出即可，局部更新需要更新的状态字段即可，graph会帮我们合并到全局状态里去
     # logger.info("当前agent state messages=%s", state.get("messages"))
     return {"messages": messages}
 
@@ -748,6 +755,14 @@ def call_llm_node(state: AgentState) -> dict:
         estimate_messages_chars(llm_messages),
         len(llm_messages) != len(messages),
     )
+    # 权限随请求变化，只补充本次发送的系统指令，不把授权信息写入会话历史。
+    context = current_tool_context()
+    if context is not None:
+        if context.ticket_tools is None:
+            access_note = "本次无法核实工单权限。若用户要求查询或操作工单，请说明暂时无法执行。"
+        else:
+            access_note = "只允许使用本次提供的工具。若用户要求执行未提供的工单操作，说明当前无相应权限。"
+        llm_messages = [SystemMessage(content=access_note + " 不得声称已执行未成功的操作。"), *llm_messages]
     logger.info(
         "LangGraph LLM 本次实际发送消息：\n%s",
         _format_llm_messages_for_log(llm_messages),
@@ -760,7 +775,15 @@ def call_llm_node(state: AgentState) -> dict:
             response = llm_with_tools.invoke(llm_messages)  #返回当前llm回复的结果，state中messages是我们自定义更新的，如下
         else:
             response = _stream_llm_response(llm_with_tools, llm_messages, stream_writer)
-        # logger.info("call_llm_node 调用成功，消息=%s", response)
+        # 两种 interrupt 都在下游。只对新生成的调用做预检，恢复时不会拿原参数再次发起审批。
+        if response.tool_calls:
+            denial = preflight_tool_calls(response.tool_calls)
+            if denial:
+                # 不把未执行的 tool_calls 留在历史中，避免下一轮出现未配对的工具消息。
+                response = AIMessage(content=denial)
+                tool_observations = _append_unique_observations(tool_observations, ["tool_preflight=blocked"])
+                if stream_writer is not None:
+                    stream_writer({"type": "answer_delta", "delta": denial})
         return {"messages": [response], "error": None, "tool_observations": tool_observations}
     except Exception as error:
         logger.exception("LangGraph LLM 调用失败，异常类型=%s", type(error).__name__)
@@ -1132,6 +1155,9 @@ def execute_approved_action_node(state: AgentState) -> dict:
     decision_type = str(human_decision.get("type") or "").strip().lower()
     if decision_type == "reject":
         tool_result = _build_rejected_action_result(tool_name, pending_action, human_decision)
+    elif not is_tool_allowed(tool_name):
+        # 恢复使用新的运行上下文；用户等待确认期间可能已被撤权。
+        tool_result = {"error_type": "permission_denied", "error": "当前没有执行权限，操作未执行。"}
     elif decision_type in {"approve", "edit"}:
         tool_result = _execute_approved_tool_action(tool_name, pending_action, human_decision)
     else:

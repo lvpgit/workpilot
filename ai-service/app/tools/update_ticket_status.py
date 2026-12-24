@@ -9,6 +9,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
 from app.config import config
+from app.agent.tool_context import ticket_headers
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +107,7 @@ def _update_ticket_status_in_backend(payload: dict) -> dict:
         headers={
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "X-Internal-Agent-Token": config.agent_tool_internal_token,
+            **ticket_headers(config.agent_tool_internal_token),
         },
         method="PATCH",
     )

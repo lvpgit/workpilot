@@ -60,7 +60,7 @@ class AgentConversationControllerTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(
                 RoleInterceptor.CURRENT_SESSION_ATTRIBUTE,
-                new AuthSession("session-1", username, username, "OPERATOR")
+                new AuthSession("session-1", 7L, username, username, null, List.of("OPERATOR"))
         );
         return request;
     }

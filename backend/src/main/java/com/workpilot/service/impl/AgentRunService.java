@@ -12,6 +12,8 @@ import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.pojo.vo.AgentRunStatusResponse;
 import com.workpilot.pojo.vo.AgentRunAttachmentResponse;
 import com.workpilot.pojo.vo.AgentRunDerivedAttachmentResponse;
+import com.workpilot.pojo.vo.AuthSession;
+import com.workpilot.pojo.vo.AuditActor;
 import com.workpilot.pojo.vo.AgentRunSubmitResponse;
 import com.workpilot.service.impl.AgentConversationService.AgentRunLock;
 import com.workpilot.service.impl.AgentClient.AgentStreamCompletedEvent;
@@ -60,6 +62,7 @@ public class AgentRunService {
     private final AgentRunMapper agentRunMapper;
     private final AgentConversationService conversationService;
     private final AgentClient agentClient;
+    private final AgentToolGrantService grants;
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
     private final AgentRunEventHub agentRunEventHub;
@@ -71,6 +74,7 @@ public class AgentRunService {
             AgentRunMapper agentRunMapper,
             AgentConversationService conversationService,
             AgentClient agentClient,
+            AgentToolGrantService grants,
             AuditLogService auditLogService,
             ObjectMapper objectMapper,
             AgentRunEventHub agentRunEventHub,
@@ -81,6 +85,7 @@ public class AgentRunService {
         this.agentRunMapper = agentRunMapper;
         this.conversationService = conversationService;
         this.agentClient = agentClient;
+        this.grants = grants;
         this.auditLogService = auditLogService;
         this.objectMapper = objectMapper;
         this.agentRunEventHub = agentRunEventHub;
@@ -92,11 +97,11 @@ public class AgentRunService {
     /**
      * 创建 PENDING 状态的 Agent 异步运行任务，并返回后续 SSE 订阅所需的 token。
      */
-    public AgentRunSubmitResponse submitRun(AgentChatRequest request, String currentUsername) {
+    public AgentRunSubmitResponse submitRun(AgentChatRequest request, AuthSession session) {
         // 检查会话状态，确保会话存在且属于当前用户
         AgentConversation conversation = conversationService.requireOwnedActiveConversation(
                 request.conversationId(),
-                currentUsername
+                session.username()
         );
         // 获取会话运行锁，确保同一会话没有并发的运行任务
         AgentRunLock runLock = conversationService.acquireRunLock(conversation.getConversationId(), conversation.getOwnerUsername());
@@ -104,6 +109,7 @@ public class AgentRunService {
         AgentRun run = AgentRun.builder()
                 .conversationId(conversation.getConversationId())
                 .ownerUsername(conversation.getOwnerUsername())
+                .ownerUserId(session.userId())
                 .userMessage(request.message())
                 .attachmentsJson(toAttachmentsJson(request.attachments()))
                 .status(STATUS_PENDING)
@@ -124,18 +130,16 @@ public class AgentRunService {
             throw error;
         }
 
-        auditLogService.record(
-                "提交 Agent 任务",
-                "Agent 运行记录",
-                String.valueOf(run.getId()),
-                "提交 Agent 异步运行任务，会话 ID：%s".formatted(run.getConversationId())
-        );
+        AuditActor actor = AuditActor.agent(run);
         try {
-            // 通过后台线程池 在后台运行 Agent 任务，执行过程中更新数据库记录状态和结果（程序不会阻塞在这里）
-            agentRunTaskExecutor.execute(() -> executeRun(run.getId(), run.getOwnerUsername(), runLock, request.attachments()));
+            auditLogService.recordRun(actor, "提交 Agent 任务", "PENDING");
+            agentRunTaskExecutor.execute(() -> executeRun(actor, runLock, request.attachments()));
         } catch (RuntimeException error) {
-            markRunFailed(run.getId(), run.getOwnerUsername(), error);
-            conversationService.releaseRunLock(runLock);
+            try {
+                markRunFailed(actor, error);
+            } finally {
+                conversationService.releaseRunLock(runLock);
+            }
             throw error;
         }
         return new AgentRunSubmitResponse(
@@ -192,28 +196,43 @@ public class AgentRunService {
     /**
      * 恢复等待人工确认的 Agent run，并返回新的 SSE token 供前端订阅后续事件。
      */
-    public AgentRunSubmitResponse resumeRun(Long runId, AgentRunResumeRequest request, String currentUsername) {
-        String ownerUsername = requireUsername(currentUsername);
+    public AgentRunSubmitResponse resumeRun(Long runId, AgentRunResumeRequest request, AuthSession session) {
+        String ownerUsername = requireUsername(session.username());
         AgentRun run = agentRunMapper.findOwnedById(runId, ownerUsername);
-        if (run == null) {
+        // 账号同名也不代表同一人，缺失稳定归属的历史运行不能恢复执行。
+        if (run == null || run.getOwnerUserId() == null || !run.getOwnerUserId().equals(session.userId())) {
             throw new ResponseStatusException(NOT_FOUND, "Agent 运行任务不存在");
         }
         if (!STATUS_WAITING_FOR_HUMAN.equals(run.getStatus())) {
             throw new ResponseStatusException(CONFLICT, "Agent 运行任务当前不在等待人工确认状态");
         }
 
+        if (!List.of("approve", "edit", "reject").contains(request.type().trim().toLowerCase(java.util.Locale.ROOT))) {
+            throw new ResponseStatusException(BAD_REQUEST, "不支持的人工确认类型");
+        }
         AgentRunLock runLock = conversationService.acquireRunLock(run.getConversationId(), run.getOwnerUsername());
         String sseToken = createSseToken();
         LocalDateTime sseTokenExpiresAt = LocalDateTime.now().plusMinutes(SSE_TOKEN_TTL_MINUTES);
+        AuditActor actor = AuditActor.agent(run);
+        boolean claimed = false;
         try {
+            // 只有接管本次等待的请求才能清空事件、消费草稿并记录决定。
+            claimed = agentRunMapper.resumeWaiting(run, sseToken, sseTokenExpiresAt) == 1;
+            if (!claimed) {
+                throw new ResponseStatusException(CONFLICT, "本次确认已处理，请刷新运行状态");
+            }
             agentRunEventHub.reset(runId);
-            agentRunMapper.refreshSseToken(runId, ownerUsername, sseToken, sseTokenExpiresAt);
-            agentRunMapper.markRunning(runId, ownerUsername);
             Map<String, Object> resumePayload = buildResumePayload(request);
-            agentRunTaskExecutor.execute(() -> executeResume(runId, ownerUsername, runLock, resumePayload));
+            var approved = grants.review(actor, resumePayload);
+            agentRunTaskExecutor.execute(() -> executeResume(actor, runLock, resumePayload, approved));
         } catch (RuntimeException error) {
-            markRunFailed(runId, ownerUsername, error);
-            conversationService.releaseRunLock(runLock);
+            try {
+                if (claimed) {
+                    markRunFailed(actor, error);
+                }
+            } finally {
+                conversationService.releaseRunLock(runLock);
+            }
             throw error;
         }
 
@@ -239,7 +258,9 @@ public class AgentRunService {
     /**
      * 在后台执行 Agent run，负责推进状态、保存最终结果并释放会话运行锁。
      */
-    private void executeRun(Long runId, String ownerUsername, AgentRunLock runLock, List<AgentChatAttachment> attachments) {
+    private void executeRun(AuditActor actor, AgentRunLock runLock, List<AgentChatAttachment> attachments) {
+        Long runId = actor.runId();
+        String ownerUsername = actor.username();
         try {
             agentRunMapper.markRunning(runId, ownerUsername);
             AgentRun run = agentRunMapper.findOwnedById(runId, ownerUsername);
@@ -250,13 +271,14 @@ public class AgentRunService {
             agentRunEventHub.publish(runId, "run_status", runStatusPayload(runningStatus));
             agentRunEventHub.publish(runId, "run_started", runStatusPayload(runningStatus));
 
+            //把 ai-service 陆续返回的内容暂存在内存里，等流结束后，供后端判断执行结果、组织完整回答并落库.SSE实时推送与其无关
             StreamRunAccumulator accumulator = new StreamRunAccumulator();
             AgentChatRequest request = new AgentChatRequest(
                     run.getConversationId(),
                     run.getUserMessage(),
                     attachments
             );
-            agentClient.streamChat(request, ownerUsername, new AgentStreamEventHandler() {
+            AgentStreamEventHandler handler = new AgentStreamEventHandler() {
                 /** 接收 ai-service step 事件，缓存步骤并实时推送给前端。 */
                 @Override
                 public void onStep(AgentStreamStepEvent event) {
@@ -298,23 +320,17 @@ public class AgentRunService {
                 @Override
                 public void onHumanInterrupt(AgentStreamHumanInterruptEvent event) {
                     accumulator.humanInterruptEvent(event);
-                    agentRunEventHub.publish(runId, "run_status", runStatusPayload(
-                            runId,
-                            run.getConversationId(),
-                            STATUS_WAITING_FOR_HUMAN
-                    ));
-                    agentRunEventHub.publish(runId, "human_interrupt", humanInterruptPayload(runId, event));
                 }
-            });
+            };
+            String grant = grants.issue(runId, null);
+            try {
+                agentClient.streamChat(request, ownerUsername, grant, handler);
+            } finally {
+                grants.revoke(grant);
+            }
             if (accumulator.completedEvent() == null) {
                 if (accumulator.humanInterruptEvent() != null) {
-                    agentRunMapper.markWaitingForHuman(runId, ownerUsername, toJson(accumulator.steps()));
-                    auditLogService.record(
-                            "等待 Agent 人工确认",
-                            "Agent 运行记录",
-                            String.valueOf(runId),
-                            "Agent 运行任务等待人工确认，会话 ID：%s".formatted(run.getConversationId())
-                    );
+                    waitForApproval(run, accumulator);
                     return;  //结束后台运行，等待人工确认，确认后调用 resume接口 继续执行
                 }
                 throw new IllegalStateException("AI 服务流式响应未返回 completed 事件");
@@ -346,14 +362,9 @@ public class AgentRunService {
                     completedEvent.citations(),
                     completedEvent.ticketSuggested()
             ));
-            auditLogService.record(
-                    "完成 Agent 任务",
-                    "Agent 运行记录",
-                    String.valueOf(runId),
-                    "Agent 异步运行任务完成，会话 ID：%s".formatted(run.getConversationId())
-            );
+            auditLogService.recordRun(actor, "完成 Agent 任务", "COMPLETED");
         } catch (RuntimeException error) {
-            String errorMessage = markRunFailed(runId, ownerUsername, error);
+            String errorMessage = markRunFailed(actor, error);
             agentRunEventHub.complete(runId, "failed", failedStatus(runId, runLock.conversationId(), errorMessage));
         } finally {
             conversationService.releaseRunLock(runLock);
@@ -363,7 +374,10 @@ public class AgentRunService {
     /**
      * 在后台恢复等待人工确认的 Agent run，负责处理 resume 后的流式事件和最终落库。
      */
-    private void executeResume(Long runId, String ownerUsername, AgentRunLock runLock, Map<String, Object> resumePayload) {
+    private void executeResume(AuditActor actor, AgentRunLock runLock, Map<String, Object> resumePayload,
+                               AgentToolGrantService.Action approved) {
+        Long runId = actor.runId();
+        String ownerUsername = actor.username();
         try {
             AgentRun run = agentRunMapper.findOwnedById(runId, ownerUsername);
             if (run == null) {
@@ -373,7 +387,7 @@ public class AgentRunService {
             agentRunEventHub.publish(runId, "run_status", runStatusPayload(runningStatus));
 
             StreamRunAccumulator accumulator = new StreamRunAccumulator(parseStringList(run.getStepsJson(), run.getId(), "steps_json"));
-            agentClient.streamResume(run.getConversationId(), resumePayload, new AgentStreamEventHandler() {
+            AgentStreamEventHandler handler = new AgentStreamEventHandler() {
                 /** 接收 ai-service step 事件，缓存步骤并实时推送给前端。 */
                 @Override
                 public void onStep(AgentStreamStepEvent event) {
@@ -415,17 +429,17 @@ public class AgentRunService {
                 @Override
                 public void onHumanInterrupt(AgentStreamHumanInterruptEvent event) {
                     accumulator.humanInterruptEvent(event);
-                    agentRunEventHub.publish(runId, "run_status", runStatusPayload(
-                            runId,
-                            run.getConversationId(),
-                            STATUS_WAITING_FOR_HUMAN
-                    ));
-                    agentRunEventHub.publish(runId, "human_interrupt", humanInterruptPayload(runId, event));
                 }
-            });
+            };
+            String grant = grants.issue(runId, approved);
+            try {
+                agentClient.streamResume(run.getConversationId(), resumePayload, grant, handler);
+            } finally {
+                grants.revoke(grant);
+            }
             if (accumulator.completedEvent() == null) {
                 if (accumulator.humanInterruptEvent() != null) {
-                    agentRunMapper.markWaitingForHuman(runId, ownerUsername, toJson(accumulator.steps()));
+                    waitForApproval(run, accumulator);
                     return;
                 }
                 throw new IllegalStateException("AI 服务 resume 流式响应未返回 completed 事件");
@@ -455,14 +469,9 @@ public class AgentRunService {
                     completedEvent.citations(),
                     completedEvent.ticketSuggested()
             ));
-            auditLogService.record(
-                    "恢复并完成 Agent 任务",
-                    "Agent 运行记录",
-                    String.valueOf(runId),
-                    "Agent 人工确认后恢复并完成，会话 ID：%s".formatted(run.getConversationId())
-            );
+            auditLogService.recordRun(actor, "恢复并完成 Agent 任务", "COMPLETED");
         } catch (RuntimeException error) {
-            String errorMessage = markRunFailed(runId, ownerUsername, error);
+            String errorMessage = markRunFailed(actor, error);
             agentRunEventHub.complete(runId, "failed", failedStatus(runId, runLock.conversationId(), errorMessage));
         } finally {
             conversationService.releaseRunLock(runLock);
@@ -470,14 +479,32 @@ public class AgentRunService {
     }
 
     /**
+     * 在旧委托失效、待确认动作和运行状态保存后，再通知前端可以审批。
+     * @param run 当前运行
+     * @param accumulator 已收到的步骤和中断事件
+     * @return 无，等待新的恢复请求
+     */
+    private void waitForApproval(AgentRun run, StreamRunAccumulator accumulator) {
+        Long runId = run.getId();
+        AgentStreamHumanInterruptEvent event = accumulator.humanInterruptEvent();
+        grants.remember(AuditActor.agent(run), event);
+        agentRunMapper.markWaitingForHuman(runId, run.getOwnerUsername(), toJson(accumulator.steps()));
+        agentRunEventHub.publish(runId, "run_status",
+                runStatusPayload(runId, run.getConversationId(), STATUS_WAITING_FOR_HUMAN));
+        agentRunEventHub.publish(runId, "human_interrupt", humanInterruptPayload(runId, event));
+    }
+
+    /**
      * 将 Agent run 标记为失败，并记录可读错误信息。
      */
-    private String markRunFailed(Long runId, String ownerUsername, RuntimeException error) {
+    private String markRunFailed(AuditActor actor, RuntimeException error) {
+        Long runId = actor.runId();
         String message = error.getMessage();
         if (message == null || message.isBlank()) {
             message = "Agent 运行失败：" + error.getClass().getSimpleName();
         }
-        agentRunMapper.markFailed(runId, ownerUsername, message);
+        agentRunMapper.markFailed(runId, actor.username(), message);
+        auditLogService.recordRun(actor, "Agent 任务失败", "FAILED");
         log.warn(
                 "Agent 异步运行失败，runId={}，异常类型={}，message={}",
                 runId,
@@ -607,7 +634,7 @@ public class AgentRunService {
      */
     private Map<String, Object> buildResumePayload(AgentRunResumeRequest request) {
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("type", request.type().trim().toLowerCase());
+        payload.put("type", request.type().trim().toLowerCase(java.util.Locale.ROOT));
         if (request.payload() != null && !request.payload().isEmpty()) {
             payload.put("payload", request.payload());
         }

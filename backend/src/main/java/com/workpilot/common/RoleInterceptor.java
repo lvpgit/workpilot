@@ -12,6 +12,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import java.io.IOException;
 import java.util.Arrays;
 
+/** 为请求挂载最新的登录身份，并校验方法或类声明的角色要求。 */
 @Component
 @Slf4j
 public class RoleInterceptor implements HandlerInterceptor {
@@ -30,7 +31,7 @@ public class RoleInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        //通过sessionid可以获取当前用户角色（存在redis中），每个用户的sessionid不同，且每次登录都会更新sessionid
+        // Redis 只标识用户，角色由本次请求重新读取。
         AuthSession session = sessionService.findBySessionId(request.getHeader("X-Session-Id")).orElse(null);
         if (session != null) {
             request.setAttribute(CURRENT_SESSION_ATTRIBUTE, session);
@@ -51,7 +52,7 @@ public class RoleInterceptor implements HandlerInterceptor {
             return false;
         }
 
-        boolean allowed = Arrays.asList(requireRole.value()).contains(session.roleCode().trim().toUpperCase());
+        boolean allowed = Arrays.stream(requireRole.value()).anyMatch(session.roles()::contains);
         if (!allowed) {
             writeForbidden(response);
             return false;

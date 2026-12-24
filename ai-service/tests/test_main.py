@@ -60,8 +60,10 @@ class MainTest(IsolatedAsyncioTestCase):
 
     @patch.object(config, "checkpointer_provider", "memory")
     async def test_chat_stream_endpoint_returns_sse_events(self):
-        def fake_run_agent_stream(request):
+        def fake_run_agent_stream(request, context):
             """模拟 ai-service Agent 流式事件，避免接口测试依赖真实 LLM。"""
+            self.assertEqual(context.grant, "first-grant")
+            self.assertNotIn("first-grant", request.model_dump_json())
             yield {
                 "type": "step",
                 "conversation_id": request.conversation_id,
@@ -84,7 +86,7 @@ class MainTest(IsolatedAsyncioTestCase):
 
         with patch("app.main.run_agent_stream", fake_run_agent_stream):
             with TestClient(app) as client:
-                response = client.post("/agent/chat/stream", json={
+                response = client.post("/agent/chat/stream", headers={"X-Agent-Tool-Grant": "first-grant"}, json={
                     "conversation_id": "conv-stream",
                     "message": "你是谁？",
                 })
@@ -98,8 +100,10 @@ class MainTest(IsolatedAsyncioTestCase):
 
     @patch.object(config, "checkpointer_provider", "memory")
     async def test_chat_resume_stream_endpoint_returns_sse_events(self):
-        def fake_run_agent_resume_stream(request):
+        def fake_run_agent_resume_stream(request, context):
             """模拟人工确认后继续执行的 Agent 流式事件。"""
+            self.assertEqual(context.grant, "resumed-grant")
+            self.assertNotIn("resumed-grant", request.model_dump_json())
             yield {
                 "type": "step",
                 "conversation_id": request.conversation_id,
@@ -117,7 +121,7 @@ class MainTest(IsolatedAsyncioTestCase):
 
         with patch("app.main.run_agent_resume_stream", fake_run_agent_resume_stream):
             with TestClient(app) as client:
-                response = client.post("/agent/chat/resume/stream", json={
+                response = client.post("/agent/chat/resume/stream", headers={"X-Agent-Tool-Grant": "resumed-grant"}, json={
                     "conversation_id": "conv-stream",
                     "resume": {"type": "approve"},
                 })

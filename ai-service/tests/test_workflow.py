@@ -32,7 +32,7 @@ class FakeStreamingAgent:
         self.stream_config = None
         self.stream_mode = None
 
-    def stream(self, stream_input, config=None, stream_mode=None):
+    def stream(self, stream_input, config=None, stream_mode=None, context=None):
         self.stream_input = stream_input
         self.stream_config = config
         self.stream_mode = stream_mode
@@ -76,7 +76,7 @@ class InterruptingStreamingAgent:
         self.stream_config = None
         self.stream_mode = None
 
-    def stream(self, stream_input, config=None, stream_mode=None):
+    def stream(self, stream_input, config=None, stream_mode=None, context=None):
         self.stream_input = stream_input
         self.stream_config = config
         self.stream_mode = stream_mode
@@ -103,7 +103,7 @@ class ResumeStreamingAgent:
         self.stream_config = None
         self.stream_mode = None
 
-    def stream(self, stream_input, config=None, stream_mode=None):
+    def stream(self, stream_input, config=None, stream_mode=None, context=None):
         self.stream_input = stream_input
         self.stream_config = config
         self.stream_mode = stream_mode

@@ -15,6 +15,8 @@ public class AgentRun {
     private Long id;
     private String conversationId;
     private String ownerUsername;
+    /** 稳定的发起人 ID，历史记录缺失时禁止用于工具委托。 */
+    private Long ownerUserId;
     private String userMessage;
     private String finalAnswer;
     private String stepsJson;

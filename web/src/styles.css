@@ -344,6 +344,49 @@ textarea {
   overflow-x: auto;
 }
 
+.audit-filter input {
+  width: 160px;
+  max-width: 100%;
+}
+
+.audit-table {
+  min-width: 920px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.audit-table th,
+.audit-table td[data-result] {
+  white-space: nowrap;
+}
+
+.audit-table small,
+.audit-run {
+  display: block;
+  margin-top: 4px;
+  color: #64748b;
+}
+
+.audit-run {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: #1957bd;
+  cursor: pointer;
+}
+
+.audit-run:hover {
+  text-decoration: underline;
+}
+
+.audit-table :is([data-result="FAILED"], [data-result="DENIED"]) {
+  color: #b42318;
+}
+
+.audit-table [data-result="SUCCESS"] {
+  color: #087155;
+}
+
 .active-version-tag {
   display: inline-flex;
   align-items: center;

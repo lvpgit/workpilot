@@ -38,7 +38,7 @@ public class AgentController {
     @Operation(summary = "AI 对话入口")
     public ApiResponse<AgentChatResponse> chat(@Valid @RequestBody AgentChatRequest request, HttpServletRequest httpRequest) {
         // @Valid 会触发 AgentChatRequest 上的约束校验（例如 @NotBlank）。
-        return ApiResponse.ok(agentService.chat(request, currentSession(httpRequest).username()));
+        return ApiResponse.ok(agentService.chat(request, currentSession(httpRequest)));
     }
 
     /** 从权限拦截器写入的 request attribute 中读取当前登录会话。 */

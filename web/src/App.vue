@@ -15,6 +15,7 @@ import {
   previewAgentRunAttachmentText,
   getAgentRunStatus,
   getDocumentDetail,
+  getUserAccess,
   importAgentAttachmentToKnowledge,
   importAgentAttachmentSegmentToKnowledge,
   importAgentAttachmentSegmentsToKnowledge,
@@ -26,6 +27,7 @@ import {
   listDeletedDocuments,
   listDocumentVersions,
   listVersionChunks,
+  listTicketDepartments,
   listTickets,
   login,
   purgeDocument,
@@ -58,7 +60,9 @@ import {
   type KnowledgeVersionDiffResponse,
   type KnowledgeVersionDiffType,
   type KnowledgeDocumentVersion,
-  type Ticket
+  type Ticket,
+  type TicketDepartment,
+  type UserAccess
 } from './api'
 
 const CURRENT_USER_STORAGE_KEY = 'workpilot.currentUser'
@@ -66,6 +70,7 @@ const CONVERSATION_ID_STORAGE_KEY = 'workpilot.conversationId'
 
 const activeView = ref<'workspace' | 'knowledge' | 'tickets' | 'audit'>('workspace')
 const currentUser = ref<CurrentUser | null>(null)
+const access = ref<UserAccess | null>(null)
 const conversationId = ref(localStorage.getItem(CONVERSATION_ID_STORAGE_KEY) || '')
 const conversations = ref<AgentConversation[]>([])
 const loginForm = ref({
@@ -111,9 +116,20 @@ const pendingHumanApproval = ref<PendingHumanApproval | null>(null)
 const createdAgentTicketId = ref<number | null>(null)
 const createdHistoryTicketIds = ref<Record<number, number>>({})
 const tickets = ref<Ticket[]>([])
+const ticketDepartments = ref<TicketDepartment[]>([])
+const handlingDeptId = ref<number | null>(null)
 const documents = ref<KnowledgeDocument[]>([])
 const deletedDocuments = ref<KnowledgeDocument[]>([])
 const auditLogs = ref<AuditLog[]>([])
+const auditRunId = ref('')
+const activeAuditRunId = ref('')
+const auditSources: Record<string, string> = { WEB: '网页', AGENT: 'Agent', SYSTEM: '系统' }
+const auditDecisions: Record<string, string> = { approve: '同意', edit: '编辑后同意', reject: '拒绝' }
+const auditResults: Record<string, string> = {
+  PENDING: '已提交', WAITING: '待审批', APPROVED: '已批准', CANCELLED: '已取消',
+  SUCCESS: '成功', NO_CHANGE: '无变化', DENIED: '已拦截', FAILED: '失败',
+  NOT_EXECUTED: '未执行', COMPLETED: '任务完成'
+}
 const ticketForm = ref({
   title: '',
   description: '',
@@ -218,7 +234,7 @@ function readStoredCurrentUser(): CurrentUser | null {
 
   try {
     const user = JSON.parse(raw) as CurrentUser
-    if (!user.sessionId || !user.username || !user.displayName || !user.roleCode) {
+    if (!user.sessionId || !user.username || !user.displayName) {
       localStorage.removeItem(CURRENT_USER_STORAGE_KEY)
       return null
     }
@@ -381,7 +397,6 @@ function deleteCurrentConversation() {
   safeRun(async () => {
     await deleteAgentConversation(deletingConversationId)
     await selectFallbackConversation()
-    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -428,18 +443,60 @@ function normalizeErrorMessage(err: unknown) {
   return err instanceof Error ? err.message : 'Unknown error'
 }
 
+/** 登录及重新进入工单页时刷新权限，丢弃切换账号前发出的请求结果。 */
+async function refreshAccess() {
+  const session = currentUser.value?.sessionId
+  if (!session) return false
+  const data = await getUserAccess()
+  if (currentUser.value?.sessionId !== session) return false
+  access.value = data
+  if (!canViewAudit()) auditLogs.value = []
+  return true
+}
+
+/** 读取授权范围内的工单和创建选项，不让旧列表在权限变更后继续显示。 */
+async function loadTicketPage() {
+  tickets.value = []
+  ticketDepartments.value = []
+  if (!await refreshAccess()) return
+  const session = currentUser.value?.sessionId
+  const [rows, departments] = await Promise.all([
+    canReadTickets() ? listTickets() : [],
+    canCreateTicket() ? listTicketDepartments() : []
+  ])
+  if (currentUser.value?.sessionId !== session) return
+  tickets.value = rows
+  ticketDepartments.value = departments
+  if (!departments.some(d => d.id === handlingDeptId.value)) {
+    handlingDeptId.value = departments.find(d => d.id === access.value?.departmentId)?.id ?? null
+  }
+}
+
+/** 统一处理工单写入，遇到权限变化或状态冲突时刷新列表，不重放写请求。 */
+function runTicketWrite(write: () => Promise<void>) {
+  safeRun(async () => {
+    try {
+      await write()
+    } catch (err) {
+      if (err instanceof ApiError && [403, 404, 409].includes(err.status)) {
+        await loadTicketPage()
+      }
+      throw err
+    }
+    await loadTicketPage()
+  })
+}
+
+/** 恢复当前账号权限后加载工作台，工单列表在进入工单页时再获取。 */
 async function loadInitialData() {
-  const [ticketData, documentData, deletedDocumentData, auditData, conversationData] = await Promise.allSettled([
-    listTickets(),
+  if (!await refreshAccess()) return
+  const [documentData, deletedDocumentData, conversationData] = await Promise.allSettled([
     listDocuments(),
-    listDeletedDocuments(),
-    listAuditLogs(),
+    canCreateDocument() ? listDeletedDocuments() : [],
     loadAvailableConversations()
   ])
-  if (ticketData.status === 'fulfilled') tickets.value = ticketData.value
   if (documentData.status === 'fulfilled') documents.value = documentData.value
   if (deletedDocumentData.status === 'fulfilled') deletedDocuments.value = deletedDocumentData.value
-  if (auditData.status === 'fulfilled') auditLogs.value = auditData.value
   if (conversationData.status === 'rejected' && canRunAgent()) {
     throw conversationData.reason
   }
@@ -461,27 +518,40 @@ function logout() {
   clearStoredCurrentUser()
   resetConversationState()
   currentUser.value = null
+  access.value = null
+  ticketDepartments.value = []
+  handlingDeptId.value = null
+  ticketForm.value = { title: '', description: '', priority: 'MEDIUM' }
   tickets.value = []
   documents.value = []
   deletedDocuments.value = []
   auditLogs.value = []
+  auditRunId.value = ''
+  activeAuditRunId.value = ''
   activeView.value = 'workspace'
 }
 
 function hasRole(...roles: string[]) {
-  return currentUser.value ? roles.includes(currentUser.value.roleCode) : false
+  return access.value?.roles.some(role => roles.includes(role)) ?? false
 }
 
 function canRunAgent() {
   return hasRole('ADMIN', 'OPERATOR')
 }
 
-function canCreateTicket() {
-  return hasRole('ADMIN', 'OPERATOR')
+/** 判断当前账号能否查询工单。 */
+function canReadTickets() {
+  return access.value?.permissions.includes('ticket:read') ?? false
 }
 
-function canUpdateTicket() {
-  return hasRole('ADMIN', 'OPERATOR')
+/** 判断当前账号能否创建工单，不能根据角色名称推断。 */
+function canCreateTicket() {
+  return access.value?.permissions.includes('ticket:create') ?? false
+}
+
+/** 操作权限和该工单的数据范围必须同时满足。 */
+function canUpdateTicket(ticket: Ticket) {
+  return ticket.canChangeStatus && access.value?.permissions.includes('ticket:change_status')
 }
 
 function canCreateDocument() {
@@ -495,6 +565,8 @@ function canViewAudit() {
 function switchView(view: 'workspace' | 'knowledge' | 'tickets' | 'audit') {
   if (view === 'audit' && !canViewAudit()) return
   activeView.value = view
+  if (view === 'tickets') safeRun(loadTicketPage)
+  if (view === 'audit') refreshAuditLogs('')
 }
 
 
@@ -545,7 +617,6 @@ function runAgent() {
       await waitForAgentRunEvents(submitted.runId, submitted.sseToken)
       await loadAgentRunHistory(submitted.conversationId)
       conversations.value = await listAgentConversations()
-      auditLogs.value = await listAuditLogs()
     } finally {
       closeAgentRunEvents()
       agentRunning.value = false
@@ -802,8 +873,7 @@ function chooseHumanApprovalDecision(decision: HumanApprovalDecision) {
       await waitForAgentRunEvents(submitted.runId, submitted.sseToken)
       await loadAgentRunHistory(submitted.conversationId)
       conversations.value = await listAgentConversations()
-      tickets.value = await listTickets()
-      auditLogs.value = await listAuditLogs()
+      if (activeView.value === 'tickets') await loadTicketPage()
     } finally {
       closeAgentRunEvents()
       agentRunning.value = false
@@ -922,10 +992,9 @@ function sleep(milliseconds: number) {
 
 function submitTicket() {
   if (!canCreateTicket()) return
-  safeRun(async () => {
-    await createTicket(ticketForm.value.title.trim(), ticketForm.value.description.trim(), ticketForm.value.priority)
-    tickets.value = await listTickets()
-    auditLogs.value = await listAuditLogs()
+  runTicketWrite(async () => {
+    await createTicket(ticketForm.value.title.trim(), ticketForm.value.description.trim(),
+      ticketForm.value.priority, handlingDeptId.value)
     ticketForm.value = {
       title: '',
       description: '',
@@ -942,7 +1011,6 @@ function submitDocument() {
     }
     await uploadDocument(documentForm.value.title.trim(), documentForm.value.category.trim(), documentForm.value.file)
     await refreshKnowledgeDocuments()
-    auditLogs.value = await listAuditLogs()
     documentForm.value = {
       title: '',
       category: 'SRE',
@@ -989,7 +1057,6 @@ function submitDocumentVersion() {
     }
     await uploadDocumentVersion(targetDocument.id, versionFile)
     await refreshKnowledgeDocuments()
-    auditLogs.value = await listAuditLogs()
     if (selectedVersionPanelDocument.value?.id === targetDocument.id) {
       await refreshDocumentVersions()
     }
@@ -1133,7 +1200,6 @@ function purgeKnowledgeVersion(version: KnowledgeDocumentVersion) {
     await refreshDocumentVersions()
     clearVersionInspection()
     clearVersionDiff()
-    auditLogs.value = await listAuditLogs()
   })
 }
 /** 重试索引失败的知识文档版本。 */
@@ -1146,7 +1212,6 @@ function retryKnowledgeVersionIndex(version: KnowledgeDocumentVersion) {
     await retryDocumentVersionIndex(document.id, version.id)
     await refreshKnowledgeDocuments()
     await refreshDocumentDetail()
-    auditLogs.value = await listAuditLogs()
   })
 }
 /** 将一个历史版本重新设为当前激活版本。 */
@@ -1159,7 +1224,6 @@ function activateKnowledgeVersion(version: KnowledgeDocumentVersion) {
     await activateDocumentVersion(document.id, version.id)
     await refreshKnowledgeDocuments()
     await refreshDocumentVersions()
-    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -1172,7 +1236,6 @@ function deleteKnowledgeVersion(version: KnowledgeDocumentVersion) {
   safeRun(async () => {
     await deleteDocumentVersion(document.id, version.id)
     await refreshDocumentVersions()
-    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -1202,7 +1265,6 @@ function deactivateKnowledgeDocument(document: KnowledgeDocument) {
     if (selectedVersionPanelDocument.value?.id === document.id) {
       await refreshDocumentVersions()
     }
-    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -1217,7 +1279,6 @@ function activateKnowledgeDocument(document: KnowledgeDocument) {
     if (selectedVersionPanelDocument.value?.id === document.id) {
       await refreshDocumentVersions()
     }
-    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -1230,7 +1291,6 @@ function purgeKnowledgeDocument(document: KnowledgeDocument) {
   safeRun(async () => {
     await purgeDocument(document.id)
     await refreshKnowledgeDocuments()
-    auditLogs.value = await listAuditLogs()
   })
 }
 /** 软删除知识文档，并让其全部历史版本不再可用。 */
@@ -1247,7 +1307,6 @@ function deleteKnowledgeDocument(document: KnowledgeDocument) {
     if (selectedVersionDocument.value?.id === document.id) {
       cancelDocumentVersionUpload()
     }
-    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -1345,11 +1404,9 @@ function agentRunStatusLabel(status: string) {
 }
 
 function changeTicketStatus(ticket: Ticket, status: string) {
-  if (!canUpdateTicket()) return
-  safeRun(async () => {
+  if (!canUpdateTicket(ticket)) return
+  runTicketWrite(async () => {
     await updateTicketStatus(ticket.id, status)
-    tickets.value = await listTickets()
-    auditLogs.value = await listAuditLogs()
   })
 }
 
@@ -1484,11 +1541,9 @@ function createTicketFromAgent() {
   if (agentRunStatus.value && agentRunStatus.value !== 'COMPLETED') return
   if (!canCreateTicket()) return
 
-  safeRun(async () => {
+  runTicketWrite(async () => {
     const created = await createTicket(buildAgentTicketTitle(), buildAgentTicketDescription(agentResult.value!), 'HIGH')
     createdAgentTicketId.value = created.id
-    tickets.value = await listTickets()
-    auditLogs.value = await listAuditLogs()
     activeView.value = 'tickets'
   })
 }
@@ -1496,21 +1551,29 @@ function createTicketFromAgent() {
 function createTicketFromHistory(run: AgentRunHistoryItem) {
   if (!canCreateTicket() || createdHistoryTicketIds.value[run.runId]) return
 
-  safeRun(async () => {
+  runTicketWrite(async () => {
     const created = await createTicket(buildHistoryTicketTitle(run), buildHistoryTicketDescription(run), 'HIGH')
     createdHistoryTicketIds.value = {
       ...createdHistoryTicketIds.value,
       [run.runId]: created.id
     }
-    tickets.value = await listTickets()
-    auditLogs.value = await listAuditLogs()
     activeView.value = 'tickets'
   })
 }
 
-function refreshAuditLogs() {
+/** 按运行编号 runId 刷新审计列表，留空查询所有来源，无返回值。 */
+function refreshAuditLogs(runId = auditRunId.value.trim()) {
+  auditRunId.value = runId
+  activeAuditRunId.value = runId
+  auditLogs.value = []
+  const session = currentUser.value?.sessionId
   safeRun(async () => {
-    auditLogs.value = await listAuditLogs()
+    // 切换账号或筛选条件后，丢弃前一次返回的记录。
+    if (!await refreshAccess() || !canViewAudit()) return
+    const records = await listAuditLogs(100, runId)
+    if (currentUser.value?.sessionId === session && activeAuditRunId.value === runId) {
+      auditLogs.value = records
+    }
   })
 }
 
@@ -2186,7 +2249,7 @@ onUnmounted(() => {
           <span class="status-dot">{{ loading ? '处理中' : '就绪' }}</span>
           <div class="current-user">
             <strong>{{ currentUser.displayName }}</strong>
-            <span>{{ currentUser.roleCode }}</span>
+            <span>{{ access?.roles.join(' / ') }}</span>
           </div>
           <button class="text-button" type="button" @click="logout">退出</button>
         </div>
@@ -2868,7 +2931,7 @@ onUnmounted(() => {
         </section>
       </section>
 
-      <section v-if="activeView === 'tickets'" class="page-grid">
+      <section v-if="activeView === 'tickets'" :class="{ 'page-grid': canCreateTicket() && canReadTickets() }">
         <form v-if="canCreateTicket()" class="panel form-panel" @submit.prevent="submitTicket">
           <h2>新增工单</h2>
           <label for="ticket-title">标题</label>
@@ -2891,14 +2954,20 @@ onUnmounted(() => {
             <option value="URGENT">紧急</option>
           </select>
 
+          <template v-if="ticketDepartments.length">
+            <label for="ticket-department">负责部门</label>
+            <select id="ticket-department" v-model="handlingDeptId">
+              <option v-if="!access?.departmentId" :value="null">暂不分配</option>
+              <option v-for="department in ticketDepartments" :key="department.id" :value="department.id">
+                {{ department.name }}
+              </option>
+            </select>
+          </template>
           <button class="primary" :disabled="loading" type="submit">创建工单</button>
         </form>
-        <section v-else class="panel">
-          <h2>工单权限</h2>
-          <p class="permission-note">当前角色可以查看工单，不能创建或修改工单。</p>
-        </section>
+        <p v-if="!canReadTickets() && !canCreateTicket()" class="permission-note">当前账号暂无工单权限。</p>
 
-        <section class="panel">
+        <section v-if="canReadTickets()" class="panel version-table-wrap">
           <div class="section-title">
             <h2>工单列表</h2>
           </div>
@@ -2910,10 +2979,14 @@ onUnmounted(() => {
                 <th>优先级</th>
                 <th>状态</th>
                 <th>处理人</th>
+                <th>负责部门</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
+              <tr v-if="!tickets.length">
+                <td colspan="7" class="muted">{{ loading ? '加载中…' : '暂无可见工单' }}</td>
+              </tr>
               <tr v-for="ticket in tickets" :key="ticket.id">
                 <td>{{ ticket.id }}</td>
                 <td>{{ ticket.title }}</td>
@@ -2922,9 +2995,10 @@ onUnmounted(() => {
                   <span class="status-badge">{{ statusLabel(ticket.status) }}</span>
                 </td>
                 <td>{{ ticket.assignee || '-' }}</td>
+                <td>{{ ticket.handlingDeptName || '未分配' }}</td>
                 <td>
                   <div class="table-actions">
-                    <template v-if="canUpdateTicket()">
+                    <template v-if="canUpdateTicket(ticket)">
                       <button
                         v-for="status in nextTicketStatuses(ticket.status)"
                         :key="status"
@@ -2935,7 +3009,8 @@ onUnmounted(() => {
                         {{ statusLabel(status) }}
                       </button>
                     </template>
-                    <span v-if="!canUpdateTicket() || nextTicketStatuses(ticket.status).length === 0" class="muted">无</span>
+                    <span v-if="!canUpdateTicket(ticket)" class="muted">只读</span>
+                    <span v-else-if="nextTicketStatuses(ticket.status).length === 0" class="muted">无</span>
                   </div>
                 </td>
               </tr>
@@ -3187,33 +3262,56 @@ onUnmounted(() => {
           </footer>
         </form>
       </div>
-      <section v-if="activeView === 'audit'" class="panel">
+      <section v-if="activeView === 'audit' && canViewAudit()" class="panel">
         <div class="section-title">
-          <h2>最近操作</h2>
-          <button class="secondary" :disabled="loading" @click="refreshAuditLogs">刷新</button>
+          <h2>{{ activeAuditRunId ? `运行 #${activeAuditRunId}` : '最近操作' }}</h2>
+          <form class="table-actions audit-filter" @submit.prevent="refreshAuditLogs()">
+            <input v-model.trim="auditRunId" type="search" inputmode="numeric" pattern="[1-9][0-9]{0,18}"
+                   aria-label="运行 ID" placeholder="运行 ID" title="输入正整数运行 ID" />
+            <button type="submit" class="secondary" :disabled="loading">
+              {{ auditRunId === activeAuditRunId ? '刷新' : '查询' }}
+            </button>
+            <button v-if="activeAuditRunId" type="button" class="secondary" :disabled="loading"
+                    @click="refreshAuditLogs('')">查看全部</button>
+          </form>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>时间</th>
-              <th>操作者</th>
-              <th>动作</th>
-              <th>资源</th>
-              <th>描述</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="log in auditLogs" :key="log.id">
-              <td>{{ log.id }}</td>
-              <td>{{ formatDateTime(log.createdAt) }}</td>
-              <td>{{ log.actor }}</td>
-              <td>{{ log.action }}</td>
-              <td>{{ log.resourceType }} #{{ log.resourceId || '-' }}</td>
-              <td>{{ log.description || '-' }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="version-table-wrap">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>操作人</th>
+                <th>来源</th>
+                <th>操作</th>
+                <th>资源</th>
+                <th>人工决定</th>
+                <th>结果</th>
+                <th>说明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="log in auditLogs" :key="log.id">
+                <td>{{ formatDateTime(log.createdAt) }}<small>记录 #{{ log.id }}</small></td>
+                <td>{{ log.actor }}<small v-if="log.actorUserId">用户 #{{ log.actorUserId }}</small></td>
+                <td>
+                  {{ log.source ? auditSources[log.source] || log.source : '-' }}
+                  <button v-if="log.runId" class="audit-run" :disabled="loading"
+                          :title="`查看运行 #${log.runId} 的记录`" @click="refreshAuditLogs(String(log.runId))">
+                    #{{ log.runId }}
+                  </button>
+                </td>
+                <td>{{ log.action }}</td>
+                <td>{{ log.resourceType }}<span v-if="log.resourceId"> #{{ log.resourceId }}</span></td>
+                <td>{{ log.decision ? auditDecisions[log.decision] || log.decision : '-' }}</td>
+                <td :data-result="log.result">{{ log.result ? auditResults[log.result] || log.result : '-' }}</td>
+                <td>{{ log.description || '-' }}</td>
+              </tr>
+              <tr v-if="!auditLogs.length">
+                <td colspan="8">{{ loading ? '查询中' : '暂无审计记录' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
     </section>
   </main>
