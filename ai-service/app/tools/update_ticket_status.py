@@ -12,12 +12,13 @@ from app.config import config
 from app.agent.tool_context import ticket_headers
 
 logger = logging.getLogger(__name__)
+_STATUS_LABELS = {"OPEN": "待处理", "IN_PROGRESS": "处理中", "RESOLVED": "已解决", "CLOSED": "已关闭"}
 
 
 class TicketStatusUpdateRequest(BaseModel):
     """update_ticket_status 工具的入参定义，供 LLM 或人工确认后的执行节点传递结构化工单状态更新字段。"""
 
-    ticket_id: int = Field(description="工单 ID")
+    ticket_id: int = Field(description="用户指定的工单编号，不是标题中的日期或其他数字")
     status: Literal["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] = Field(
         description="新的工单状态。必须是以下纯英文值之一：'OPEN'(打开/待处理), 'IN_PROGRESS'(处理中), 'RESOLVED'(已解决), 'CLOSED'(已关闭)。"
     )
@@ -25,35 +26,41 @@ class TicketStatusUpdateRequest(BaseModel):
 
 @tool("update_ticket_status", args_schema=TicketStatusUpdateRequest)
 def update_ticket_status(ticket_id: int, status: str) -> dict:
-    """在人工确认后调用 backend 内部接口修改工单状态，并返回结构化更新结果。"""
+    """用户要求变更工单状态且编号和目标状态明确时直接调用。调用即展示审批卡片，不要先要求口头确认；用户在卡片确认后才写入。"""
     try:
         action_payload = _build_ticket_status_update_payload(ticket_id, status)
     except ValueError as error:
         return _build_update_failure_result(ticket_id, status, "validation_error", str(error))
 
-    interrupt_payload = {
-        "actionType": "update_ticket_status",
-        "message": "是否确认修改工单状态？",
-        "payload": action_payload,
-        "allowedDecisions": ["approve", "reject", "edit"],
-    }
+    # 恢复时 LangGraph 会从头重跑工具，依次返回每次中断的决定。确认前不要执行写操作。
+    while True:
+        decision = interrupt({
+            "actionType": "update_ticket_status",
+            "message": "是否确认修改工单状态？",
+            "payload": action_payload,
+            "allowedDecisions": ["approve", "reject", "edit"],
+        })
+        if not isinstance(decision, dict):
+            return _build_update_failure_result(ticket_id, status, "invalid_resume", "人工确认结果不是对象")
 
-    decision = interrupt(interrupt_payload)
+        decision_type = decision.get("type")
+        if decision_type == "reject":
+            return {
+                "updated": False, "cancelled": True, "reason": decision.get("reason"),
+                "outcome": "CANCELLED", "receipt": f"已取消工单 #{action_payload['ticket_id']} 的状态变更，本次未修改。",
+            }
+        if decision_type not in {"approve", "edit"}:
+            return _build_update_failure_result(ticket_id, status, "invalid_resume", f"不支持的人工确认结果：{decision_type}")
 
-    if not isinstance(decision, dict):
-        return _build_update_failure_result(ticket_id, status, "invalid_resume", "人工确认结果不是对象")
+        try:
+            payload = _resolve_approved_update_payload(action_payload, decision)
+        except (TypeError, ValueError) as error:
+            return _build_update_failure_result(action_payload["ticket_id"], action_payload["status"], "validation_error", str(error))
 
-    decision_type = decision.get("type")
-    if decision_type == "reject":
-        return {"updated": False, "cancelled": True, "reason": decision.get("reason")}
-    if decision_type not in {"approve", "edit"}:
-        return _build_update_failure_result(ticket_id, status, "invalid_resume", f"不支持的人工确认结果：{decision_type}")
-
-    # 请求后端的参数
-    try:
-        payload = _resolve_approved_update_payload(action_payload, decision)
-    except (TypeError, ValueError) as error:
-        return _build_update_failure_result(ticket_id, status, "validation_error", str(error))
+        if payload["ticket_id"] == action_payload["ticket_id"]:
+            break
+        # 换工单必须先让后端生成新快照，再确认；不能沿用上一张工单的审批。
+        action_payload = payload
 
     try:
         return _update_ticket_status_in_backend(payload)
@@ -87,10 +94,13 @@ def _resolve_approved_update_payload(origin_payload: dict, decision: dict) -> di
 
     edited_payload = decision.get("payload")
     if not isinstance(edited_payload, dict):
-        return origin_payload
+        raise ValueError("编辑内容必须是对象")
 
+    ticket_id = edited_payload.get("ticket_id", origin_payload["ticket_id"])
+    if type(ticket_id) is not int:
+        raise ValueError("工单 ID 必须是整数")
     return _build_ticket_status_update_payload(
-        int(edited_payload.get("ticket_id", origin_payload["ticket_id"])),
+        ticket_id,
         str(edited_payload.get("status", origin_payload["status"])),
     )
 
@@ -119,6 +129,12 @@ def _update_ticket_status_in_backend(payload: dict) -> dict:
         logger.warning("backend 工单修改返回非 JSON 响应，error=%s", error)
         return _build_update_failure_result(ticket_id, status, "invalid_response", "backend 工单状态更新返回非 JSON 响应")
     except HTTPError as error:
+        if error.code == 409:
+            # 审批后发生的并发修改不能当作幂等成功，必须重新核对版本。
+            return _build_update_failure_result(
+                ticket_id, status, "version_conflict",
+                f"工单 #{ticket_id} 在确认期间已发生变化，本次未修改。请核对最新状态后重新发起操作。", 409,
+            )
         body = error.read().decode("utf-8", errors="replace")
         logger.warning("backend 工单修改 HTTP 失败，status=%s，body=%s", error.code, body)
         return _build_update_failure_result(ticket_id, status, "http_error", body, error.code)
@@ -131,15 +147,22 @@ def _update_ticket_status_in_backend(payload: dict) -> dict:
         logger.warning("backend 工单修改业务失败，message=%s", message)
         return _build_update_failure_result(ticket_id, status, "backend_error", message)
 
+    # HTTP 成功只表示请求已处理，是否实际写库以服务端事务返回的 updated 为准。
     data = response_payload.get("data")
-    if not isinstance(data, dict):
-        return _build_update_failure_result(ticket_id, status, "invalid_response", "backend 工单状态更新返回 data 不是对象")
+    ticket = data.get("ticket") if isinstance(data, dict) else None
+    if (not isinstance(ticket, dict) or type(data.get("updated")) is not bool
+            or ticket.get("id") != ticket_id or ticket.get("status") != status):
+        return _build_update_failure_result(ticket_id, status, "invalid_response", "无法确认工单状态变更结果")
 
+    updated = data["updated"]
+    label = _STATUS_LABELS[status]
+    receipt = (
+        f"工单 #{ticket_id} 的状态已更新为“{label}”。" if updated
+        else f"工单 #{ticket_id} 已经是“{label}”状态，本次未做修改。"
+    )
     return {
-        "updated": True,
-        "cancelled": False,
-        "ticket": data,
-        "reason": response_payload.get("message") or "工单状态更新成功",
+        "updated": updated, "cancelled": False, "ticket": ticket,
+        "outcome": "SUCCESS" if updated else "NO_CHANGE", "receipt": receipt,
     }
 
 
@@ -159,6 +182,10 @@ def _build_update_failure_result(
         "error_type": error_type,
         "error": message,
     }
+    if error_type == "version_conflict":
+        result.update(outcome="CONFLICT", receipt=message)
+    elif error_type in {"invalid_response", "connection_error"}:
+        result.update(outcome="UNKNOWN", receipt=f"无法确认工单 #{ticket_id} 是否已更新，请先核对最新状态。")
     if status_code is not None:
         result["status_code"] = status_code
     return result

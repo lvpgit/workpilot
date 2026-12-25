@@ -18,9 +18,12 @@ def build_llm_context_window(
     max_messages: int,
     recent_messages: int,
     max_chars: int,
+    *,
+    current_turn_only: bool = False,
 ) -> list[Any]:
     """构建发送给 LLM 的受控上下文窗口。
 
+    current_turn_only 为真时只返回必保消息，否则按条数和字符预算补充历史。
     该函数不会修改传入的原始 messages。裁剪优先保留：
     - 首条 system prompt；
     - 当前轮最近的 user message；
@@ -47,21 +50,22 @@ def build_llm_context_window(
     normalized_recent_messages = max(1, min(recent_messages, len(messages)))
     normalized_max_chars = max(1, max_chars)
 
-    selected_indices = set(_required_message_indices(messages))
-    selected_indices.update(
-        range(max(0, len(messages) - normalized_recent_messages), len(messages))
-    ) # 最近若干条消息, 包括必保消息和尾部消息在内的索引集合
+    required_indices = _required_message_indices(messages)
+    selected_indices = required_indices.copy()
+    # 独立操作不重放旧问答，但必须保留本轮的工具调用和结果。
+    if not current_turn_only:
+        selected_indices.update(range(max(0, len(messages) - normalized_recent_messages), len(messages)))
 
     selected_indices = _drop_oldest_optional_by_count(
         messages,
         selected_indices,
-        required_indices=selected_indices.intersection(_required_message_indices(messages)),
+        required_indices=required_indices,
         max_messages=normalized_max_messages,
     )
     selected_indices = _drop_oldest_optional_by_chars(
         messages,
         selected_indices,
-        required_indices=selected_indices.intersection(_required_message_indices(messages)),
+        required_indices=required_indices,
         max_chars=normalized_max_chars,
     )
     selected_indices = _repair_tool_exchange(messages, selected_indices)

@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 public record AuditLogResponse(
         Long id,
         String actor,
+        String actorDisplayName,
         Long actorUserId,
         String source,
         Long runId,

@@ -122,7 +122,7 @@ public interface AgentRunMapper {
     @Select("""
             SELECT id, conversation_id, owner_username, owner_user_id, user_message, final_answer,
                    steps_json, citations_json, attachments_json, ticket_suggested, error_message,
-                   sse_token, sse_token_expires_at, status,
+                   sse_token, sse_token_expires_at, status, resume_hash,
                    started_at, finished_at, updated_at, created_at
             FROM agent_runs
             WHERE id = #{id}
@@ -219,6 +219,7 @@ public interface AgentRunMapper {
             UPDATE agent_runs
             SET status = 'WAITING_FOR_HUMAN',
                 steps_json = #{stepsJson},
+                resume_hash = NULL,
                 error_message = NULL
             WHERE id = #{id}
               AND owner_username = #{ownerUsername}
@@ -234,17 +235,18 @@ public interface AgentRunMapper {
      * @param run 归属已核对的旧运行快照
      * @param sseToken 新订阅令牌
      * @param expiresAt 新令牌到期时间
+     * @param resumeHash 本次审批编号和决定摘要
      * @return 成功为 1，已有其他请求恢复或进入下一轮审批为 0
      */
     @Update("""
             UPDATE agent_runs
             SET status = 'RUNNING', started_at = CURRENT_TIMESTAMP,
-                sse_token = #{sseToken}, sse_token_expires_at = #{expiresAt}
+                sse_token = #{sseToken}, sse_token_expires_at = #{expiresAt}, resume_hash = #{resumeHash}
             WHERE id = #{run.id} AND owner_user_id = #{run.ownerUserId}
               AND status = 'WAITING_FOR_HUMAN' AND sse_token <=> #{run.sseToken}
             """)
     int resumeWaiting(@Param("run") AgentRun run, @Param("sseToken") String sseToken,
-                      @Param("expiresAt") LocalDateTime expiresAt);
+                      @Param("expiresAt") LocalDateTime expiresAt, @Param("resumeHash") String resumeHash);
 
     @Select("""
             SELECT id, conversation_id, owner_username, user_message, final_answer,

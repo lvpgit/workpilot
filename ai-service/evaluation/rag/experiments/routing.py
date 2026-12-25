@@ -9,13 +9,16 @@ from typing import Literal, get_args
 from pydantic import Field, StrictBool, TypeAdapter, ValidationError, model_validator
 from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support
 
-from app.agent.nodes import SourceRouteDecision, match_route_rule, route_with_details
+from app.agent.nodes import route_with_details
+from app.agent.source_router import SourceRouteDecision
 from app.agent.state import add_conversation_turns
 from app.config import config
 from app.schemas import AgentChatRequest, KnowledgeContextItem
+from app.tools import AGENT_TOOLS
 from evaluation import DATASETS_DIR
 from evaluation.rag import OUTPUTS_DIR
 from evaluation.rag.core.dataset import DatasetModel, QueryInput, Text
+from evaluation.rag.experiments.legacy_routing import match_route_rule
 
 DEFAULT_DATASET = DATASETS_DIR / "dev-routing.json"
 Route = Literal["rag", "multimodal", "both", "reuse_recent", "tool", "direct"]
@@ -24,8 +27,8 @@ SEARCH = ("rag", "both")
 Mode = Literal["rules", "baseline", "probe", "probe-v2"]
 
 # 只改变系统指令，沿用第一轮的结构化输出、路由规则和题目。
-REWRITE_PROBE_INSTRUCTIONS = """先按上面的规则选 route，再独立判断 should_rewrite，不要实际改写。
-只有 rag 和 both 需要判断文本检索词，其他路由填 false。
+REWRITE_PROBE_INSTRUCTIONS = """先按上面的要求规划来源，再独立判断 should_rewrite，不要改写原问题。
+只有 knowledge 为 search 需要判断文本检索词，其他情况填 false。
 
 如果不改写，文本检索器只能看到本轮原话，看不到对话历史、最近知识片段或你的路由理由。
 请暂时遮住上文，只读本轮问题：能否明确要查的业务对象、动作和必要条件？
@@ -70,8 +73,10 @@ class RouteCase(DatasetModel):
         """拒绝缺少复用证据或与目标路由矛盾的附加标注。"""
         if self.gold.route == "reuse_recent" and not self.input.recent_knowledge:
             raise ValueError("复用题必须提供最近知识片段")
-        if (self.gold.route == "tool") != (self.gold.tool_hint is not None):
-            raise ValueError("只有工具题需要且必须标注 toolHint")
+        if self.gold.route == "tool" and not self.gold.tool_hint:
+            raise ValueError("工具题必须标注 toolHint")
+        if self.gold.route == "direct" and self.gold.tool_hint:
+            raise ValueError("直接回答题不能标注 toolHint")
         if self.gold.should_rewrite is not None and self.gold.route not in SEARCH:
             raise ValueError("仅新查知识库的题可标注 shouldRewrite")
         return self
@@ -94,7 +99,7 @@ class ProbeDecision(SourceRouteDecision):
     """仅在对照实验中，让路由模型在同一次响应里附带改写建议。"""
 
     should_rewrite: StrictBool = Field(description=(
-        "仅当 route 为 rag 或 both，且需要结合历史补全指代、省略，或把模糊口语转为"
+        "仅当 knowledge 为 search，且需要结合历史补全指代、省略，或把模糊口语转为"
         "明确的业务检索词时为 true。可独立检索的明确问题为 false，不因存在历史就改写。"
     ))
 
@@ -131,24 +136,30 @@ class Record(DatasetModel):
 def predict(item: RouteInput, mode: Mode) -> Prediction | None:
     """重建路由节点输入；规则模式在未命中时停止，其余模式走线上同一决策逻辑。"""
     if mode == "rules":
-        result = match_route_rule(item.question, has_recent_knowledge=bool(item.recent_knowledge))
-        if result is None:
+        rule = match_route_rule(item.question, has_recent_knowledge=bool(item.recent_knowledge))
+        if rule is None:
             return None
-    else:
-        history = add_conversation_turns([], [turn.model_dump() for turn in item.history])
-        snippets = [
-            KnowledgeContextItem(document_title=s.document.removesuffix(".md"), file_name=s.document, content=s.content)
-            for s in item.recent_knowledge
-        ]
-        result = route_with_details(
-            {
-                "request": AgentChatRequest(conversation_id="routing-evaluation", message=item.question),
-                "conversation_history": history,
-                "recent_knowledge_context": snippets,
-            },
-            decision_type=ProbeDecision if mode in ("probe", "probe-v2") else SourceRouteDecision,
-            extra_instructions=REWRITE_PROBE_INSTRUCTIONS if mode == "probe-v2" else "",
+        return Prediction(
+            origin="rule", raw_route=rule.route, route=rule.route, should_retrieve=rule.route in SEARCH,
+            tool_hint=rule.tool_hint, reason=rule.reason,
         )
+
+    history = add_conversation_turns([], [turn.model_dump() for turn in item.history])
+    snippets = [
+        KnowledgeContextItem(document_title=s.document.removesuffix(".md"), file_name=s.document, content=s.content)
+        for s in item.recent_knowledge
+    ]
+    result = route_with_details(
+        {
+            "request": AgentChatRequest(conversation_id="routing-evaluation", message=item.question),
+            "conversation_history": history,
+            "recent_knowledge_context": snippets,
+        },
+        decision_type=ProbeDecision if mode in ("probe", "probe-v2") else SourceRouteDecision,
+        extra_instructions=REWRITE_PROBE_INSTRUCTIONS if mode == "probe-v2" else "",
+        # 评测没有用户委托，只提供工具说明，不绑定或调用工具，也不从题目标签推断权限。
+        tool_descriptions={tool.name: tool.description for tool in AGENT_TOOLS},
+    )
 
     decision, state = result.decision, result.update
     if result.origin == "llm" and decision is None:
@@ -231,10 +242,15 @@ def build_report(records: list[Record], mode: Mode) -> str:
         "", "## 是否新查文本知识库", "",
         binary_report([route in SEARCH for route in expected], [row.actual.should_retrieve for row in rows]),
     ])
-    tools = [row for row in rows if row.expected.route == "tool"]
+    # 主路由和工具可以同时出现，既要发现漏选工具，也要发现咨询类问题误选工具。
+    tools = [row for row in rows if row.expected.tool_hint]
+    unexpected = sum(not row.expected.tool_hint and bool(row.actual.tool_hint) for row in rows)
+    matched = sum(row.expected.route == row.actual.route and row.expected.tool_hint == row.actual.tool_hint
+                  for row in rows)
+    lines.append(f"\n主路由和工具建议均正确 {matched}/{len(rows)}，不需要工具却建议使用 {unexpected} 题。")
     if tools:
         correct = sum(row.expected.tool_hint == row.actual.tool_hint for row in tools)
-        lines.append(f"\n工具题建议名称正确 {correct}/{len(tools)}，不代表实际调用成功。")
+        lines.append(f"工具题建议名称正确 {correct}/{len(tools)}，不代表实际调用成功。")
 
     # 规则命中、异常回退、错分到不查库的题均无可用改写判断，不拿 False 填充。
     labeled = [row for row in rows if row.expected.should_rewrite is not None]
@@ -250,8 +266,8 @@ def build_report(records: list[Record], mode: Mode) -> str:
         issues = []
         if gold.route != pred.route:
             issues.append(f"{gold.route} → {pred.route}")
-        if gold.route == pred.route == "tool" and gold.tool_hint != pred.tool_hint:
-            issues.append(f"{gold.tool_hint} → {pred.tool_hint}")
+        if gold.tool_hint != pred.tool_hint:
+            issues.append(f"工具 {gold.tool_hint or '无'} → {pred.tool_hint or '无'}")
         if row.can_score_rewrite and gold.should_rewrite != pred.should_rewrite:
             issues.append(f"改写 {gold.should_rewrite} → {pred.should_rewrite}")
         if pred.origin == "fallback":

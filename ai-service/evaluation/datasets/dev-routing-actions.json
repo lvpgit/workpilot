@@ -1,0 +1,64 @@
+{
+  "cases": [
+    {
+      "id": "ticket-status-with-date",
+      "input": {"question": "帮我将编号为12的测试2026-12-25工单改为处理中"},
+      "gold": {"route": "tool", "toolHint": "update_ticket_status"}
+    },
+    {
+      "id": "ticket-title-refund",
+      "input": {"question": "请把标题为“退款超时”的 31 号工单改成处理中。"},
+      "gold": {"route": "tool", "toolHint": "update_ticket_status"}
+    },
+    {
+      "id": "ticket-title-access",
+      "input": {"question": "请创建一张工单：VPN 权限申请提交后报错，请帮忙排查。"},
+      "gold": {"route": "tool", "toolHint": "create_ticket"}
+    },
+    {
+      "id": "ticket-search",
+      "input": {"question": "查一下我提交的退款异常工单中，哪些还在处理中？"},
+      "gold": {"route": "tool", "toolHint": "search_tickets"}
+    },
+    {
+      "id": "ticket-policy",
+      "input": {"question": "按公司规定，工单从待处理转为处理中之前必须满足哪些条件？"},
+      "gold": {"route": "rag"}
+    },
+    {
+      "id": "refund-policy",
+      "input": {"question": "退款超过 24 小时仍显示处理中，按售后手册要怎么办？"},
+      "gold": {"route": "rag"}
+    },
+    {
+      "id": "negated-operation",
+      "input": {"question": "不要修改工单。只把这句话翻译成英文：“关闭 12 号工单”。"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "topic-in-text",
+      "input": {"question": "把“VPN 权限申请”这几个字改成更正式的标题。"},
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "ticket-and-policy",
+      "input": {"question": "查一下 19 号工单的状态，并说明公司制度对这一状态的处理时限有什么要求。"},
+      "gold": {"route": "rag", "toolHint": "search_tickets"}
+    },
+    {
+      "id": "past-evidence",
+      "input": {"question": "查找我上次上传的支付失败截图，告诉我画面里显示的错误码。"},
+      "gold": {"route": "multimodal"}
+    },
+    {
+      "id": "image-and-rules",
+      "input": {"question": "按公司差旅标准核对我昨天发的酒店发票截图，住宿费超标了吗？"},
+      "gold": {"route": "both"}
+    },
+    {
+      "id": "approval-consultation",
+      "input": {"question": "按公司的工单流程，谁可以批准关闭工单？我只是咨询，不要操作。"},
+      "gold": {"route": "rag"}
+    }
+  ]
+}

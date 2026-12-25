@@ -1,6 +1,7 @@
 package com.workpilot.mapper;
 
 import com.workpilot.pojo.vo.TicketView;
+import com.workpilot.pojo.vo.TicketAssignee;
 import com.workpilot.pojo.vo.TicketDepartment;
 import com.workpilot.pojo.entity.Ticket;
 import org.apache.ibatis.annotations.Insert;
@@ -25,6 +26,26 @@ public interface TicketMapper {
             """;
     String CAN_READ = "EXISTS (" + MATCH_TICKET + " AND p.code = 'ticket:read')";
     String CAN_CHANGE = "EXISTS (" + MATCH_TICKET + " AND p.code = 'ticket:change_status')";
+    String CAN_ASSIGN = "t.status IN ('OPEN','IN_PROGRESS') AND EXISTS (" + MATCH_TICKET
+            + " AND p.code = 'ticket:assign')";
+
+    // 候选查询和写入共享同一条件。部门范围只能在原部门内指派，跨部门需要全部范围。
+    String ELIGIBLE_ASSIGNEE = """
+            AND candidate.enabled = 1
+            AND (t.assignee_id IS NULL OR t.assignee_id != candidate.id)
+            AND (dest.id IS NOT NULL OR (candidate.department_id IS NULL AND t.handling_dept_id IS NULL))
+            AND (dest.id = t.handling_dept_id OR EXISTS (
+            """ + MATCH_TICKET + """
+                AND p.code = 'ticket:assign' AND rp.scope = 'ALL'))
+            AND EXISTS (
+                SELECT 1 FROM user_roles ur
+                JOIN role_permissions rp ON rp.role_id = ur.role_id
+                JOIN permissions p ON p.id = rp.permission_id
+                WHERE ur.user_id = candidate.id AND p.code IN ('ticket:read', 'ticket:change_status')
+                  AND (rp.scope = 'ALL' OR (dest.id IS NOT NULL AND rp.scope IN ('DEPT','SELF')))
+                GROUP BY ur.user_id HAVING COUNT(DISTINCT p.code) = 2
+            )
+            """;
 
     /**
      * 确认前复用更新语句的可读、可改范围，只查是否允许，不读取工单内容。
@@ -47,11 +68,16 @@ public interface TicketMapper {
      */
     @Select("""
             <script>
-            SELECT t.id, t.title, t.description, t.priority, t.status, t.assignee,
+            SELECT t.id, t.title, t.description, t.priority, t.status,
+                   COALESCE(handler.username, t.assignee) AS assignee,
+                   NULLIF(TRIM(handler.display_name), '') AS assignee_display_name,
                    t.created_at, t.updated_at, t.handling_dept_id, dept.name AS handling_dept_name,
             """ + CAN_CHANGE + """
-                   AS can_change_status
+                   AS can_change_status,
+            """ + CAN_ASSIGN + """
+                   AS can_assign, t.assignee_id, t.version
             FROM tickets t
+            LEFT JOIN users handler ON handler.id = t.assignee_id
             LEFT JOIN departments dept ON dept.id = t.handling_dept_id
             WHERE
             """ + CAN_READ + """
@@ -113,15 +139,56 @@ public interface TicketMapper {
                       @Param("ticket") Ticket ticket);
 
     /**
-     * 更新时重新检查可读范围、修改范围和原状态，防止查询之后工单归属或状态发生变化。
+     * 版本、状态和权限均匹配才更新，版本递增与状态变更在同一条 SQL 中完成。
      * @param userId 当前用户 ID
      * @param id 工单 ID
      * @param current 原状态
      * @param target 目标状态
+     * @param version 已校验的工单版本
      * @return 实际更新行数
      */
-    @Update("UPDATE tickets t SET status = #{target} WHERE t.id = #{id} AND t.status = #{current} AND "
+    @Update("UPDATE tickets t SET status = #{target}, version = version + 1 "
+            + "WHERE t.id = #{id} AND t.version = #{version} AND t.status = #{current} AND "
             + CAN_READ + " AND " + CAN_CHANGE)
     int updateVisibleStatus(@Param("userId") Long userId, @Param("id") Long id,
-                            @Param("current") String current, @Param("target") String target);
+                            @Param("current") String current, @Param("target") String target,
+                            @Param("version") long version);
+
+    /** 写入未命中时用当前读区分版本冲突和候选人失效。按 userId 和工单 id 返回最新可见版本，不可见时为空。 */
+    @Select("SELECT t.version FROM tickets t WHERE t.id = #{id} AND " + CAN_READ + " FOR SHARE")
+    Long findCurrentVersion(@Param("userId") Long userId, @Param("id") Long id);
+
+    /**
+     * 按工单范围列出能接手的账号。接手后必须既能看又能修改该工单。
+     * @param userId 发起指派的用户 ID
+     * @param id 工单 ID
+     * @return 除当前处理人外的可选账号及其有效部门
+     */
+    @Select("""
+            SELECT candidate.id, candidate.username, candidate.display_name, dest.name AS department_name
+            FROM tickets t CROSS JOIN users candidate
+            LEFT JOIN departments dest ON dest.id = candidate.department_id AND dest.enabled = 1
+            WHERE t.id = #{id} AND
+            """ + CAN_READ + " AND " + CAN_ASSIGN + " " + ELIGIBLE_ASSIGNEE
+            + " ORDER BY dest.name, candidate.display_name, candidate.id")
+    List<TicketAssignee> findAssignees(@Param("userId") Long userId, @Param("id") Long id);
+
+    /**
+     * 重新核验版本、双方权限及原归属，原子更新用户 ID、兼容旧接口的用户名和负责部门。
+     * @param userId 实际操作人 ID
+     * @param ticket 本次操作刚读取的工单
+     * @param assigneeId 目标处理人 ID
+     * @return 更新成功为 1，目标无效或原状态、归属、权限发生变化为 0
+     */
+    @Update("""
+            UPDATE tickets t JOIN users candidate ON candidate.id = #{assigneeId}
+            LEFT JOIN departments dest ON dest.id = candidate.department_id AND dest.enabled = 1
+            SET t.assignee_id = candidate.id, t.assignee = candidate.username,
+                t.handling_dept_id = dest.id, t.version = t.version + 1
+            WHERE t.id = #{ticket.id} AND t.version = #{ticket.version} AND t.status = #{ticket.status}
+              AND t.assignee_id <=> #{ticket.assigneeId}
+              AND t.handling_dept_id <=> #{ticket.handlingDeptId} AND
+            """ + CAN_READ + " AND " + CAN_ASSIGN + " " + ELIGIBLE_ASSIGNEE)
+    int assign(@Param("userId") Long userId, @Param("ticket") TicketView ticket,
+               @Param("assigneeId") Long assigneeId);
 }

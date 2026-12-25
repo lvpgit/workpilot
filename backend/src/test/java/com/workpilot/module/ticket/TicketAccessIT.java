@@ -3,8 +3,12 @@ package com.workpilot.module.ticket;
 import com.workpilot.pojo.vo.AuditActor;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.mapper.AuditLogMapper;
+import com.workpilot.mapper.TicketEventMapper;
 import com.workpilot.mapper.TicketMapper;
 import com.workpilot.pojo.entity.AgentRun;
+import com.workpilot.mapper.TicketWriteMapper;
+import com.workpilot.pojo.dto.AssignTicketRequest;
+import com.workpilot.service.impl.TicketWriteService;
 import com.workpilot.mapper.UserMapper;
 import com.workpilot.pojo.dto.CreateTicketRequest;
 import com.workpilot.pojo.dto.UpdateTicketStatusRequest;
@@ -35,6 +39,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -50,13 +58,16 @@ class TicketAccessIT {
     private AuthSession viewer;
     private AuthSession admin;
 
-    /** 验证业务回滚撤销成功记录，独立事务仍保留被拒绝的写操作。无入参和返回值。 */
+    /** 验证工单、处理历史、成功审计一起回滚，独立事务仍保留拒绝记录。无入参和返回值。 */
     @Test
     void failedWriteAuditSurvivesBusinessRollback() {
         // 这里需要让 Spring 代理解释 REQUIRES_NEW，不能复用其他用例手工管理的 SqlSession。
         var dataSource = sql.getConfiguration().getEnvironment().getDataSource();
         var config = new Configuration(new Environment("audit", new SpringManagedTransactionFactory(), dataSource));
         config.setMapUnderscoreToCamelCase(true);
+        config.addMapper(TicketMapper.class);
+        config.addMapper(TicketEventMapper.class);
+        config.addMapper(UserMapper.class);
         config.addMapper(AuditLogMapper.class);
         var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
         var manager = new DataSourceTransactionManager(dataSource);
@@ -66,16 +77,22 @@ class TicketAccessIT {
         var factory = new ProxyFactory(new AuditLogService(session.getMapper(AuditLogMapper.class)));
         factory.addAdvice(advice);
         var service = (AuditLogService) factory.getProxy();
+        var operations = new TicketService(session.getMapper(TicketMapper.class), service,
+                session.getMapper(UserMapper.class), session.getMapper(TicketEventMapper.class));
+        Long id = operations.list(operator.userId(), null, "[RBAC-D]", null, null).getFirst().id();
 
         // 负数标识只用于本次回滚实验，最后清理独立事务已经提交的测试记录。
         var actor = new AuditActor(operator.userId(), operator.username(), -System.currentTimeMillis());
         try {
             new TransactionTemplate(manager).executeWithoutResult(status -> {
-                service.recordTicket(actor, "工单状态更新", 1L, null, "SUCCESS", "待回滚");
+                operations.assign(actor, id, operator.userId(), 0L);
+                assertThat(operations.history(operator.userId(), id)).hasSize(1);
                 service.recordTicketFailure(actor, "工单状态更新", 2L,
                         new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN));
                 status.setRollbackOnly();
             });
+            assertThat(operations.detail(operator.userId(), id).assigneeId()).isNull();
+            assertThat(operations.history(operator.userId(), id)).isEmpty();
             assertThat(service.findRecent(10, actor.runId())).extracting(row -> row.result()).containsExactly("DENIED");
         } finally {
             new JdbcTemplate(dataSource).update("DELETE FROM audit_logs WHERE run_id = ?", actor.runId());
@@ -95,12 +112,14 @@ class TicketAccessIT {
         config.addMapper(UserMapper.class);
         config.addMapper(AgentRunMapper.class);
         config.addMapper(TicketMapper.class);
+        config.addMapper(TicketEventMapper.class);
+        config.addMapper(TicketWriteMapper.class);
         config.addMapper(AuditLogMapper.class);
         sql = new SqlSessionFactoryBuilder().build(config).openSession(false);
         mapper = sql.getMapper(TicketMapper.class);
         users = sql.getMapper(UserMapper.class);
         audit = new AuditLogService(sql.getMapper(AuditLogMapper.class));
-        tickets = new TicketService(mapper, audit, users);
+        tickets = new TicketService(mapper, audit, users, sql.getMapper(TicketEventMapper.class));
         operator = session("operator");
         viewer = session("viewer");
         admin = session("admin");
@@ -136,6 +155,99 @@ class TicketAccessIT {
         return tickets.list(actor.userId(), null, "[RBAC-", "open", "medium");
     }
 
+    /** 验证同号同参只生效一次，换参冲突，不同用户、入口和审批卡片互不占用。无入参及返回值。 */
+    @Test
+    void duplicateWritesKeepTheirOriginalOutcome() {
+        var writes = new TicketWriteService(sql.getMapper(TicketWriteMapper.class), tickets);
+        var actor = AuditActor.web(operator);
+        var request = new CreateTicketRequest("请求重试", "仅测试", "HIGH", null);
+        Long id = writes.create(actor, "create", request);
+        assertThat(writes.create(actor, "create", request)).isEqualTo(id);
+        assertThatThrownBy(() -> writes.create(actor, "", request)).hasMessageContaining("400");
+        assertThatThrownBy(() -> writes.create(actor, "create",
+                new CreateTicketRequest("换参数", "仅测试", "HIGH", null))).hasMessageContaining("409");
+        assertThat(writes.create(AuditActor.web(admin), "create", request)).isNotEqualTo(id);
+        var agent = new AuditActor(operator.userId(), operator.username(), 123L);
+        Long other = writes.create(agent, "create", request);
+        assertThat(other).isNotEqualTo(id);
+        assertThat(writes.create(agent, "create", request)).isEqualTo(other);
+        assertThat(writes.create(agent, "another-card", request)).isNotEqualTo(other);
+
+        // 首次成功已使旧版本过期。原请求能重放，换参数或换请求号依然冲突。
+        var assignment = new AssignTicketRequest(operator.userId(), 0L);
+        assertThat(writes.assign(actor, "assign", id, assignment).version()).isOne();
+        assertThat(writes.assign(actor, "assign", id, assignment).version()).isOne();
+        var change = new UpdateTicketStatusRequest("IN_PROGRESS", 1L);
+        assertThat(writes.changeStatus(agent, "change", id, change).updated()).isTrue();
+        assertThat(writes.changeStatus(agent, "change", id, change).updated()).isTrue();
+        assertThatThrownBy(() -> writes.changeStatus(agent, "change", other, change)).hasMessageContaining("409");
+        var same = new UpdateTicketStatusRequest("IN_PROGRESS", 2L);
+        assertThat(writes.changeStatus(actor, "same", id, same).updated()).isFalse();
+        assertThat(writes.changeStatus(actor, "same", id, same).updated()).isFalse();
+        assertThatThrownBy(() -> writes.changeStatus(actor, "new", id, change)).hasMessageContaining("409");
+        assertThat(tickets.history(actor.userId(), id)).extracting(row -> row.eventType())
+                .containsExactly("STATUS_CHANGED", "ASSIGNED", "CREATED");
+    }
+
+    /** 用两个独立的 Spring 事务同时创建工单，验证回滚不占号、并发只产生一份业务记录。无入参及返回值。 */
+    @Test
+    void concurrentCreationCommitsOnce() throws Exception {
+        var dataSource = sql.getConfiguration().getEnvironment().getDataSource();
+        var config = new Configuration(new Environment("retry", new SpringManagedTransactionFactory(), dataSource));
+        config.setMapUnderscoreToCamelCase(true);
+        config.addMapper(TicketWriteMapper.class);
+        config.addMapper(TicketMapper.class);
+        config.addMapper(TicketEventMapper.class);
+        config.addMapper(UserMapper.class);
+        config.addMapper(AuditLogMapper.class);
+        var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
+        var manager = new DataSourceTransactionManager(dataSource);
+        var advice = new TransactionInterceptor();
+        advice.setTransactionManager(manager);
+        advice.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        var operations = new TicketService(session.getMapper(TicketMapper.class),
+                new AuditLogService(session.getMapper(AuditLogMapper.class)), session.getMapper(UserMapper.class),
+                session.getMapper(TicketEventMapper.class));
+        var factory = new ProxyFactory(new TicketWriteService(session.getMapper(TicketWriteMapper.class), operations));
+        factory.addAdvice(advice);
+        var writes = (TicketWriteService) factory.getProxy();
+        var jdbc = new JdbcTemplate(dataSource);
+        var actor = new AuditActor(operator.userId(), operator.username(), -System.nanoTime());
+        String key = UUID.randomUUID().toString();
+        var request = new CreateTicketRequest(key, "并发重试测试", "HIGH", null);
+        try {
+            // 先模拟事务在返回后整体失败：业务数据和请求占位都应消失。
+            new TransactionTemplate(manager).executeWithoutResult(status -> {
+                writes.create(actor, key, request);
+                status.setRollbackOnly();
+            });
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ticket_write_requests WHERE request_key = ?",
+                    Integer.class, key)).isZero();
+
+            var start = new CyclicBarrier(2);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                java.util.concurrent.Callable<Long> send = () -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return writes.create(actor, key, request);
+                };
+                var first = pool.submit(send);
+                var second = pool.submit(send);
+                assertThat(first.get(15, TimeUnit.SECONDS)).isEqualTo(second.get(15, TimeUnit.SECONDS));
+            }
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tickets WHERE title = ?", Integer.class, key)).isOne();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ticket_events WHERE run_id = ?",
+                    Integer.class, actor.runId())).isOne();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE run_id = ?",
+                    Integer.class, actor.runId())).isOne();
+        } finally {
+            // 并发测试必须提交，按本次唯一标识清理独立测试库。
+            jdbc.update("DELETE FROM ticket_write_requests WHERE request_key = ?", key);
+            jdbc.update("DELETE FROM ticket_events WHERE run_id = ?", actor.runId());
+            jdbc.update("DELETE FROM audit_logs WHERE run_id = ?", actor.runId());
+            jdbc.update("DELETE FROM tickets WHERE title = ?", key);
+        }
+    }
+
     /** 工具使用运行记录中的用户，只见网页可见的工单，暂停后不再接受该运行。 */
     @Test
     void agentSearchMatchesWebScopeOnlyWhileRunning() {
@@ -158,10 +270,12 @@ class TicketAccessIT {
         assertThat(runs.findRunningActor(run.getId())).isNull();
         // 同一个快照不能重复审批，也不能误消费同一运行下一次暂停的草稿。
         var expires = java.time.LocalDateTime.now().plusMinutes(5);
-        assertThat(runs.resumeWaiting(run, "fresh", expires)).isOne();
-        assertThat(runs.resumeWaiting(run, "replay", expires)).isZero();
+        assertThat(runs.resumeWaiting(run, "fresh", expires, "decision-1")).isOne();
+        assertThat(runs.resumeWaiting(run, "replay", expires, "decision-2")).isZero();
+        assertThat(runs.findOwnedById(run.getId(), operator.username()).getResumeHash()).isEqualTo("decision-1");
         runs.markWaitingForHuman(run.getId(), operator.username(), "[]");
-        assertThat(runs.resumeWaiting(run, "stale", expires)).isZero();
+        assertThat(runs.findOwnedById(run.getId(), operator.username()).getResumeHash()).isNull();
+        assertThat(runs.resumeWaiting(run, "stale", expires, "decision-1")).isZero();
     }
 
     /** 验证修改目标后拒绝越权，按运行查询只看到对应的申请、决定和实际结果。无入参和返回值。 */
@@ -172,7 +286,7 @@ class TicketAccessIT {
         Long remote = tickets.list(admin.userId(), null, "[RBAC-C]", null, null).getFirst().id();
         audit.recordTicket(actor, "申请工单状态更新", local, null, "WAITING", "等待人工确认");
         audit.recordTicket(actor, "审批工单状态更新", remote, "edit", "APPROVED", "已确认");
-        var change = new UpdateTicketStatusRequest("IN_PROGRESS");
+        var change = new UpdateTicketStatusRequest("IN_PROGRESS", 0L);
         assertThatThrownBy(() -> tickets.updateStatus(actor, remote, change)).hasMessageContaining("404");
         tickets.updateStatus(AuditActor.web(operator), local, change);
         assertThat(tickets.detail(admin.userId(), remote).status()).isEqualTo("OPEN");
@@ -195,10 +309,200 @@ class TicketAccessIT {
             stmt.executeUpdate();
         }
         var actor = new AuditActor(operator.userId(), operator.username(), 513L);
-        assertThatThrownBy(() -> tickets.updateStatus(actor, local, new UpdateTicketStatusRequest("IN_PROGRESS")))
+        assertThatThrownBy(() -> tickets.updateStatus(actor, local, new UpdateTicketStatusRequest("IN_PROGRESS", 0L)))
                 .isInstanceOf(ResponseStatusException.class);
         assertThat(audit.findRecent(1, 513L).getFirst().result()).isEqualTo("DENIED");
         assertThat(tickets.detail(admin.userId(), local).status()).isEqualTo("OPEN");
+    }
+
+    /** 真实创建、指派、转派和状态变化按顺序留痕，无变化的操作不增加历史。无参数和返回值。 */
+    @Test
+    void changesProduceOneHistoryEntryPerEffectiveWrite() {
+        var actor = AuditActor.web(operator);
+        Long id = tickets.create(actor, new CreateTicketRequest("协作测试", "仅测试", "HIGH", null));
+        assertThat(tickets.detail(operator.userId(), id).canAssign()).isTrue();
+        assertThat(tickets.assignees(operator.userId(), id)).extracting(row -> row.username())
+                .containsExactlyInAnyOrder("operator", "admin");
+        TicketView assigned = tickets.assign(actor, id, operator.userId(), 0L);
+        assertThat(assigned.version()).isOne();
+        assertThat(assigned.assignee()).isEqualTo("operator");
+        assertThat(assigned.assigneeId()).isEqualTo(operator.userId());
+        assertThat(tickets.assignees(operator.userId(), id)).extracting(row -> row.id()).containsExactly(admin.userId());
+        assertThat(tickets.assign(actor, id, operator.userId(), assigned.version()).version()).isOne();
+        TicketView transferred = tickets.assign(actor, id, admin.userId(), assigned.version());
+        assertThat(transferred.status()).isEqualTo("OPEN");
+        assertThat(transferred.version()).isEqualTo(2L);
+
+        // Agent 用审批快照里的版本更新，实际写入后网页与 Agent 旧版本同时失效。
+        var agent = new AuditActor(operator.userId(), operator.username(), 123L);
+        var change = new UpdateTicketStatusRequest("IN_PROGRESS", transferred.version());
+        assertThat(tickets.updateStatus(agent, id, change).version()).isEqualTo(3L);
+        assertThatThrownBy(() -> tickets.updateStatus(agent, id, change)).hasMessageContaining("409");
+        assertThat(tickets.updateStatus(agent, id, new UpdateTicketStatusRequest("IN_PROGRESS", 3L)).version())
+                .isEqualTo(3L);
+        assertThatThrownBy(() -> tickets.updateStatus(actor, id,
+                new UpdateTicketStatusRequest("IN_PROGRESS", transferred.version()))).hasMessageContaining("409");
+        var history = tickets.history(operator.userId(), id);
+        assertThat(history).extracting(row -> row.eventType())
+                .containsExactly("STATUS_CHANGED", "REASSIGNED", "ASSIGNED", "CREATED");
+        assertThat(history.getFirst().source()).isEqualTo("AGENT");
+        assertThat(history.getFirst().actor()).isEqualTo("operator");
+        assertThat(history.get(1).fromValue()).contains("operator", "运维部");
+        assertThat(history.get(1).toValue()).contains("admin", "运维部");
+        assertThat(history.get(2).source()).isEqualTo("WEB");
+    }
+
+    /** 审批期间同部门转派，不撤权也不改状态，旧审批仍不能执行。无参数和返回值。 */
+    @Test
+    void sameDepartmentTransferInvalidatesPendingApproval() {
+        var agent = new AuditActor(operator.userId(), operator.username(), 514L);
+        Long id = tickets.list(operator.userId(), null, "[RBAC-D]", null, null).getFirst().id();
+        assertThat(tickets.approvalTicket(viewer.userId(), id)).isNull();
+        var snapshot = tickets.approvalTicket(operator.userId(), id);
+        var moved = tickets.assign(AuditActor.web(admin), id, admin.userId(), snapshot.version());
+
+        // 授权仍有效，失败原因必须是版本过期；不得额外产生状态变更事件。
+        assertThat(tickets.detail(operator.userId(), id).canChangeStatus()).isTrue();
+        assertThatThrownBy(() -> tickets.updateStatus(agent, id, new UpdateTicketStatusRequest("IN_PROGRESS", null)))
+                .hasMessageContaining("400");
+        assertThatThrownBy(() -> tickets.updateStatus(agent, id,
+                new UpdateTicketStatusRequest("IN_PROGRESS", snapshot.version()))).hasMessageContaining("409");
+        assertThat(tickets.detail(operator.userId(), id).status()).isEqualTo("OPEN");
+        assertThat(tickets.history(operator.userId(), id)).hasSize(1);
+        assertThat(audit.findRecent(1, 514L).getFirst().description()).contains("版本");
+        assertThat(tickets.updateStatus(agent, id, new UpdateTicketStatusRequest("IN_PROGRESS", moved.version()))
+                .version()).isEqualTo(moved.version() + 1);
+    }
+
+    /** 两人用同一个版本操作时，过期指派和状态变更均不得覆盖先提交的结果。无参数和返回值。 */
+    @Test
+    void staleWebWritesDoNotOverwriteAssignment() {
+        var page = tickets.list(operator.userId(), null, "[RBAC-D]", null, null).getFirst();
+        var actor = AuditActor.web(operator);
+        var assigned = tickets.assign(AuditActor.web(admin), page.id(), admin.userId(), page.version());
+
+        // 指派不改变状态，旧页面仍不能改状态，也不能把重复指派误判为成功。
+        assertThatThrownBy(() -> tickets.assign(actor, page.id(), operator.userId(), page.version()))
+                .hasMessageContaining("409");
+        assertThatThrownBy(() -> tickets.assign(actor, page.id(), admin.userId(), page.version()))
+                .hasMessageContaining("409");
+        assertThatThrownBy(() -> tickets.updateStatus(actor, page.id(),
+                new UpdateTicketStatusRequest("IN_PROGRESS", page.version()))).hasMessageContaining("409");
+        assertThat(mapper.updateVisibleStatus(operator.userId(), page.id(), "OPEN", "IN_PROGRESS", page.version())).isZero();
+
+        var current = tickets.detail(operator.userId(), page.id());
+        assertThat(current.assigneeId()).isEqualTo(admin.userId());
+        assertThat(current.version()).isEqualTo(assigned.version());
+        assertThat(current.status()).isEqualTo("OPEN");
+        assertThat(tickets.history(operator.userId(), page.id())).hasSize(1);
+        assertThat(audit.findRecent(1, null).getFirst().result()).isEqualTo("FAILED");
+    }
+
+    /** 即使状态恢复原值，两个写入 SQL 也必须拒绝原版本，刷新后可以正常指派。无参数和返回值。 */
+    @Test
+    void revertingStatusStillInvalidatesOldVersion() {
+        var actor = AuditActor.web(operator);
+        var page = tickets.list(operator.userId(), null, "[RBAC-D]", null, null).getFirst();
+        var started = tickets.updateStatus(actor, page.id(), new UpdateTicketStatusRequest("IN_PROGRESS", page.version()));
+        var reopened = tickets.updateStatus(actor, page.id(), new UpdateTicketStatusRequest("OPEN", started.version()));
+
+        // 直接验证 SQL 条件，覆盖查询后、写入前其他人完成修改的场景。
+        assertThat(mapper.updateVisibleStatus(operator.userId(), page.id(), "OPEN", "CLOSED", page.version())).isZero();
+        assertThat(mapper.assign(operator.userId(), page, admin.userId())).isZero();
+        assertThat(mapper.findCurrentVersion(operator.userId(), page.id())).isEqualTo(page.version() + 2);
+        var assigned = tickets.assign(actor, page.id(), admin.userId(), reopened.version());
+        assertThat(assigned.version()).isEqualTo(page.version() + 3);
+        assertThat(tickets.history(operator.userId(), page.id())).hasSize(3);
+    }
+
+    /** 验证改名只影响当前工单和工具查询，历史与审计保留操作时的姓名、账号。无参数和返回值。 */
+    @Test
+    void renameKeepsAssignmentAndActorSnapshots() throws SQLException {
+        Long id = tickets.list(operator.userId(), null, "[RBAC-D]", null, null).getFirst().id();
+        // 刻意让两位候选人同名，指派仍以用户 ID 为准。
+        try (var stmt = sql.getConnection().createStatement()) {
+            stmt.executeUpdate("UPDATE users SET display_name = '张伟' WHERE username IN ('operator', 'admin')");
+            tickets.assign(AuditActor.web(operator), id, operator.userId(), 0L);
+            stmt.executeUpdate("UPDATE users SET display_name = '张明' WHERE username = 'operator'");
+        }
+
+        TicketView current = tickets.detail(operator.userId(), id);
+        assertThat(current.assigneeId()).isEqualTo(operator.userId());
+        assertThat(current.assignee()).isEqualTo("operator");
+        assertThat(current.assigneeDisplayName()).isEqualTo("张明");
+        assertThat(tickets.search(operator.userId(), id, null, null, null, 1).getFirst().assignee()).isEqualTo("张明");
+
+        var event = tickets.history(operator.userId(), id).getFirst();
+        assertThat(event.actor()).isEqualTo("operator");
+        assertThat(event.actorDisplayName()).isEqualTo("张伟");
+        assertThat(event.toValue()).contains("张伟", "operator", "运维部");
+        var log = audit.findRecent(1, null).getFirst();
+        assertThat(log.actorUserId()).isEqualTo(operator.userId());
+        assertThat(log.actor()).isEqualTo("operator");
+        assertThat(log.actorDisplayName()).isEqualTo("张伟");
+    }
+
+    /** 只有全局指派人可以跨部门转派，转出后原部门不能再查看工单或历史。无参数和返回值。 */
+    @Test
+    void transferRequiresGlobalScopeAndMovesDepartment() throws SQLException {
+        Long id = tickets.list(operator.userId(), null, "[RBAC-D]", null, null).getFirst().id();
+        var actor = AuditActor.web(operator);
+        tickets.assign(actor, id, operator.userId(), 0L);
+        // 在财务部增加一个有处理能力的账号，其他测试不修改初始样例。
+        try (var stmt = sql.getConnection().createStatement()) {
+            stmt.executeUpdate("""
+                    INSERT INTO user_roles (user_id, role_id)
+                    SELECT u.id, r.id FROM users u CROSS JOIN roles r
+                    WHERE u.username = 'viewer' AND r.code = 'OPERATOR'
+                    """);
+        }
+        assertThat(tickets.assignees(operator.userId(), id)).noneMatch(row -> row.id().equals(viewer.userId()));
+        assertThatThrownBy(() -> tickets.assign(actor, id, viewer.userId(), 1L)).hasMessageContaining("403");
+        assertThat(tickets.history(operator.userId(), id)).hasSize(1);
+        TicketView moved = tickets.assign(AuditActor.web(admin), id, viewer.userId(), 1L);
+        assertThat(moved.handlingDeptId()).isEqualTo(viewer.departmentId());
+        assertThat(moved.assigneeId()).isEqualTo(viewer.userId());
+        assertThat(tickets.detail(viewer.userId(), id).canChangeStatus()).isTrue();
+        assertThat(tickets.history(viewer.userId(), id)).hasSize(2);
+        assertThatThrownBy(() -> tickets.history(operator.userId(), id)).hasMessageContaining("404");
+        assertThatThrownBy(() -> tickets.assignees(operator.userId(), id)).hasMessageContaining("404");
+    }
+
+    /** 只读用户不能看候选人，停用、只读和已失效的候选项均不能写入。无参数和返回值。 */
+    @Test
+    void assignmentRechecksBothSidesAndOriginalOwner() throws SQLException {
+        var actor = AuditActor.web(admin);
+        Long id = examples(viewer).getFirst().id();
+        assertThat(tickets.history(viewer.userId(), id)).isEmpty();
+        assertThatThrownBy(() -> tickets.assignees(viewer.userId(), id)).hasMessageContaining("403");
+        assertThatThrownBy(() -> tickets.assign(AuditActor.web(viewer), id, admin.userId(), 0L)).hasMessageContaining("403");
+        assertThatThrownBy(() -> tickets.assign(actor, id, viewer.userId(), 0L)).hasMessageContaining("403");
+        var before = tickets.detail(admin.userId(), id);
+        tickets.assign(actor, id, admin.userId(), 0L);
+        assertThat(mapper.assign(admin.userId(), before, operator.userId())).isZero();
+        assertThat(tickets.assignees(admin.userId(), id)).anyMatch(row -> row.id().equals(operator.userId()));
+        try (var stmt = sql.getConnection().createStatement()) {
+            stmt.executeUpdate("UPDATE users SET enabled = 0 WHERE username = 'operator'");
+        }
+        assertThat(tickets.assignees(admin.userId(), id)).isEmpty();
+        assertThatThrownBy(() -> tickets.assign(actor, id, operator.userId(), 1L)).hasMessageContaining("403");
+        assertThat(tickets.history(admin.userId(), id)).hasSize(1);
+        assertThat(tickets.detail(admin.userId(), id).assignee()).isEqualTo("admin");
+    }
+
+    /** 无部门工单可由全局管理员接手，已关闭的工单不可再转派。无参数和返回值。 */
+    @Test
+    void globalHandlerCanTakeUnallocatedTicketButNotClosedTicket() throws SQLException {
+        try (var stmt = sql.getConnection().createStatement()) {
+            stmt.executeUpdate("UPDATE users SET department_id = NULL");
+        }
+        var actor = AuditActor.web(admin);
+        Long id = tickets.create(actor, new CreateTicketRequest("未分配", "接手", "HIGH", null));
+        assertThat(tickets.assignees(admin.userId(), id)).extracting(row -> row.username()).containsExactly("admin");
+        assertThat(tickets.assign(actor, id, admin.userId(), 0L).assignee()).isEqualTo("admin");
+        assertThat(tickets.updateStatus(actor, id, new UpdateTicketStatusRequest("CLOSED", 1L)).canAssign()).isFalse();
+        assertThatThrownBy(() -> tickets.assign(actor, id, operator.userId(), 2L)).hasMessageContaining("403");
+        assertThat(tickets.history(admin.userId(), id)).hasSize(3);
     }
 
     /** 工具绑定看操作权限，审批前按具体工单预检；与网页的逐行修改权限一致。 */
@@ -232,7 +536,7 @@ class TicketAccessIT {
         assertThat(tickets.list(operator.userId(), hidden, null, null, null)).isEmpty();
         assertThatThrownBy(() -> tickets.detail(operator.userId(), hidden))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
-        assertThatThrownBy(() -> tickets.updateStatus(AuditActor.web(operator), hidden, new UpdateTicketStatusRequest("IN_PROGRESS")))
+        assertThatThrownBy(() -> tickets.updateStatus(AuditActor.web(operator), hidden, new UpdateTicketStatusRequest("IN_PROGRESS", 0L)))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
     }
 
@@ -241,14 +545,14 @@ class TicketAccessIT {
     void statusChangesRequireTheSpecificWriteScope() {
         Long personal = tickets.list(operator.userId(), null, "[RBAC-B]", null, null).getFirst().id();
         assertThat(tickets.detail(operator.userId(), personal).canChangeStatus()).isFalse();
-        assertThatThrownBy(() -> tickets.updateStatus(AuditActor.web(operator), personal, new UpdateTicketStatusRequest("IN_PROGRESS")))
+        assertThatThrownBy(() -> tickets.updateStatus(AuditActor.web(operator), personal, new UpdateTicketStatusRequest("IN_PROGRESS", 0L)))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
-        assertThat(mapper.updateVisibleStatus(operator.userId(), personal, "OPEN", "CLOSED")).isZero();
+        assertThat(mapper.updateVisibleStatus(operator.userId(), personal, "OPEN", "CLOSED", 0L)).isZero();
 
         Long local = tickets.list(operator.userId(), null, "[RBAC-D]", null, null).getFirst().id();
-        assertThat(tickets.updateStatus(AuditActor.web(operator), local, new UpdateTicketStatusRequest("IN_PROGRESS")).status())
+        assertThat(tickets.updateStatus(AuditActor.web(operator), local, new UpdateTicketStatusRequest("IN_PROGRESS", 0L)).status())
                 .isEqualTo("IN_PROGRESS");
-        assertThat(mapper.updateVisibleStatus(operator.userId(), local, "OPEN", "CLOSED")).isZero();
+        assertThat(mapper.updateVisibleStatus(operator.userId(), local, "OPEN", "CLOSED", 0L)).isZero();
     }
 
     /** 验证创建人和默认部门来自当前用户，跨部门只能由持有全部范围授权的用户指定。 */
@@ -289,7 +593,7 @@ class TicketAccessIT {
         }
         assertThat(examples(operator)).hasSize(4).filteredOn(TicketView::canChangeStatus).hasSize(2);
         Long remote = tickets.list(operator.userId(), null, "[RBAC-C]", null, null).getFirst().id();
-        assertThatThrownBy(() -> tickets.updateStatus(AuditActor.web(operator), remote, new UpdateTicketStatusRequest("IN_PROGRESS")))
+        assertThatThrownBy(() -> tickets.updateStatus(AuditActor.web(operator), remote, new UpdateTicketStatusRequest("IN_PROGRESS", 0L)))
                 .hasMessageContaining("403");
     }
 

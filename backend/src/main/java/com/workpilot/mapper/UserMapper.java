@@ -57,7 +57,7 @@ public interface UserMapper {
             JOIN permissions p ON p.id = rp.permission_id
             LEFT JOIN departments d ON d.id = u.department_id AND d.enabled = 1
             WHERE u.id = #{userId} AND u.enabled = 1
-              AND (rp.scope = 'ALL' OR (rp.scope = 'SELF' AND p.code != 'ticket:create') OR (rp.scope = 'DEPT' AND d.id IS NOT NULL))
+              AND (rp.scope = 'ALL' OR (rp.scope = 'SELF' AND p.code NOT IN ('ticket:create', 'ticket:assign')) OR (rp.scope = 'DEPT' AND d.id IS NOT NULL))
             """;
 
     /**

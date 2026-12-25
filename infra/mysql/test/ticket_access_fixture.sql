@@ -1,4 +1,4 @@
--- 仅供已执行 001、002、003 的独立测试库使用，不会随 Docker 初始化自动导入。
+-- 仅供已执行 001 至 006 的独立测试库使用，不会随 Docker 初始化自动导入。
 -- 复用三个演示账号，不修改密码。所有写入都明确指定 workpilot_test 库。
 SET NAMES utf8mb4;
 START TRANSACTION;

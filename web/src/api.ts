@@ -125,6 +125,7 @@ export interface AgentHumanInterruptEvent {
   runId?: number
   conversationId?: string
   conversation_id?: string
+  approvalId: string
   interruptId?: string
   interrupt_id?: string
   actionType?: string
@@ -133,6 +134,14 @@ export interface AgentHumanInterruptEvent {
   tool_call_id?: string
   message?: string
   payload?: Record<string, unknown>
+  ticketSnapshot?: {
+    approvalId: string
+    id: number
+    title: string
+    status: string
+    assignee: string | null
+    version: number
+  }
   allowedDecisions?: string[]
   allowed_decisions?: string[]
 }
@@ -165,14 +174,37 @@ export interface AgentConversation {
 
 export interface Ticket {
   id: number
+  version: number
   title: string
   description: string
   priority: string
   status: string
-  assignee?: string
+  assignee?: string | null
+  assigneeDisplayName?: string | null
   handlingDeptId: number | null
   handlingDeptName: string | null
   canChangeStatus: boolean
+  canAssign: boolean
+}
+
+/** 后端已按当前工单过滤的可选处理人。 */
+export interface TicketAssignee {
+  id: number
+  username: string
+  displayName: string
+  departmentName: string | null
+}
+
+/** 工单实际发生的业务变化，不包含被拦截的尝试。 */
+export interface TicketEvent {
+  id: number
+  eventType: 'CREATED' | 'ASSIGNED' | 'REASSIGNED' | 'STATUS_CHANGED'
+  actor: string
+  actorDisplayName?: string | null
+  source: 'WEB' | 'AGENT'
+  fromValue: string | null
+  toValue: string
+  createdAt: string
 }
 
 /** 当前账号创建工单时可选的有效负责部门。 */
@@ -275,6 +307,7 @@ export interface KnowledgeVersionDiffResponse {
 export interface AuditLog {
   id: number
   actor: string
+  actorDisplayName?: string | null
   actorUserId?: number | null
   source?: string | null
   runId?: number | null
@@ -298,12 +331,15 @@ export interface CurrentUser {
 /** 后端按当前会话查出的实时授权，不写入本地存储。 */
 export interface UserAccess {
   userId: number
+  displayName: string
   departmentId: number | null
   roles: string[]
   permissions: string[]
 }
 
 let authHeaders: Record<string, string> = {}
+// 仅在本次登录、当前页面内保留结果未知的提交；不把工单正文写入浏览器存储。
+const ticketRequestKeys = new Map<string, string>()
 
 export class ApiError extends Error {
   status: number
@@ -317,6 +353,7 @@ export class ApiError extends Error {
 }
 
 export function setCurrentSession(sessionId: string) {
+  if (authHeaders['X-Session-Id'] !== sessionId) ticketRequestKeys.clear()
   authHeaders = {
     'X-Session-Id': sessionId
   }
@@ -324,6 +361,7 @@ export function setCurrentSession(sessionId: string) {
 
 export function clearCurrentSession() {
   authHeaders = {}
+  ticketRequestKeys.clear()
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -359,6 +397,21 @@ export function chatWithAgent(conversationId: string, message: string): Promise<
       message
     })
   })
+}
+
+/** 按工单 id 返回可接手的账号和部门。 */
+export function listTicketAssignees(id: number): Promise<TicketAssignee[]> {
+  return request(`/tickets/${id}/assignees`)
+}
+
+/** 按页面版本 version 将工单 id 指派给 assigneeId，返回最新工单。 */
+export function assignTicket(id: number, assigneeId: number, version: number): Promise<Ticket> {
+  return writeTicket(`/tickets/${id}/assignee`, { assigneeId, version })
+}
+
+/** 按工单 id 查询当前可见的历史，返回时间倒序的变更列表。 */
+export function listTicketEvents(id: number): Promise<TicketEvent[]> {
+  return request(`/tickets/${id}/events`)
 }
 
 export function submitAgentRun(conversationId: string, message: string): Promise<AgentRunSubmitResponse> {
@@ -464,7 +517,7 @@ export async function previewAgentRunAttachmentText(runId: number, objectKey: st
 }
 export function resumeAgentRun(
   runId: number,
-  resume: { type: string; payload?: Record<string, unknown>; reason?: string }
+  resume: { type: string; approvalId: string; payload?: Record<string, unknown>; reason?: string }
 ): Promise<AgentRunSubmitResponse> {
   return request(`/agent/runs/${runId}/resume`, {
     method: 'POST',
@@ -518,19 +571,37 @@ export function listTicketDepartments(): Promise<TicketDepartment[]> {
   return request('/tickets/departments')
 }
 
-/** 创建工单，未选择部门时由后端确定默认负责部门。 */
-export function createTicket(title: string, description: string, priority: string, handlingDeptId?: number | null): Promise<{ id: number }> {
-  return request('/tickets', {
-    method: 'POST',
-    body: JSON.stringify({ title, description, priority, handlingDeptId })
-  })
+/** 给 path 和参数 data 对应的一次提交分配请求号，网络异常后原样重试复用该号，返回工单写入结果。 */
+async function writeTicket<T>(path: string, data: object): Promise<T> {
+  const body = JSON.stringify(data)
+  const signature = path + ':' + body
+  const key = ticketRequestKeys.get(signature) ?? crypto.randomUUID()
+  ticketRequestKeys.set(signature, key)
+  try {
+    const result = await request<T>(path, {
+      method: path === '/tickets' ? 'POST' : 'PATCH',
+      headers: { 'Idempotency-Key': key },
+      body
+    })
+    if (ticketRequestKeys.get(signature) === key) ticketRequestKeys.delete(signature)
+    return result
+  } catch (err) {
+    // 明确拒绝的请求已结束；断网、超时和服务异常时，后端可能已经提交事务。
+    if (err instanceof ApiError && err.status < 500 && err.status !== 408 && ticketRequestKeys.get(signature) === key) {
+      ticketRequestKeys.delete(signature)
+    }
+    throw err
+  }
 }
 
-export function updateTicketStatus(id: number, status: string): Promise<Ticket> {
-  return request(`/tickets/${id}/status`, {
-    method: 'PATCH',
-    body: JSON.stringify({ status })
-  })
+/** 创建工单，未选择部门时由后端确定默认负责部门。 */
+export function createTicket(title: string, description: string, priority: string, handlingDeptId?: number | null): Promise<{ id: number }> {
+  return writeTicket('/tickets', { title, description, priority, handlingDeptId })
+}
+
+/** 将工单 id 从页面版本 version 更新为目标状态 status，返回最新工单。 */
+export function updateTicketStatus(id: number, status: string, version: number): Promise<Ticket> {
+  return writeTicket(`/tickets/${id}/status`, { status, version })
 }
 
 export function listDocuments(): Promise<KnowledgeDocument[]> {

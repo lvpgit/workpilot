@@ -25,7 +25,7 @@ class TicketRequest(BaseModel):
 
 @tool("create_ticket", args_schema=TicketRequest)
 def create_ticket(title: str, description: str, priority: str) -> dict:
-    """通过 backend 内部写操作接口创建工单，并返回结构化创建结果。"""
+    """用户要求新建工单且信息齐全时直接调用，自动弹出审批卡片，无需先用文字询问确认。审批通过后才创建。"""
     try:
         payload = _build_ticket_payload(title, description, priority)
         backend_result = _create_ticket_in_backend(payload)

@@ -30,6 +30,18 @@ class ContextWindowTest(TestCase):
 
         self.assertEqual(6, estimate_messages_chars(messages))
 
+    def test_current_turn_keeps_its_tool_exchange(self):
+        """独立请求排除历史与摘要，保留本轮调用和结果。无入参和返回值。"""
+        messages = [
+            SystemMessage(content="系统"), SystemMessage(content="摘要"),
+            HumanMessage(content="旧请求"), AIMessage(content="旧回答"),
+            HumanMessage(content="查询本轮工单"),
+            AIMessage(content="", tool_calls=[{"name": "search_tickets", "args": {}, "id": "q"}]),
+            ToolMessage(content="查询结果", tool_call_id="q"),
+        ]
+        window = build_llm_context_window(messages, 48, 32, 24000, current_turn_only=True)
+        self.assertEqual([messages[0], *messages[4:]], window)
+
     def test_build_llm_context_window_keeps_system_and_current_user(self):
         messages = [
             SystemMessage(content="系统提示"),

@@ -37,7 +37,9 @@ public class AuditLogService {
 
     /** 根据已验证的身份 actor 返回带来源和运行编号的日志构建器。 */
     private AuditLog.AuditLogBuilder entry(AuditActor actor) {
-        return AuditLog.builder().actor(actor.username()).actorUserId(actor.userId())
+        // 普通读获取姓名，避免失败审计在独立事务中等待外层工单事务持有的用户行锁。
+        String displayName = auditLogMapper.findActorDisplayName(actor.userId());
+        return AuditLog.builder().actor(actor.username()).actorDisplayName(displayName).actorUserId(actor.userId())
                 .source(actor.runId() == null ? "WEB" : "AGENT").runId(actor.runId());
     }
 
@@ -79,7 +81,7 @@ public class AuditLogService {
             case 400 -> "参数无效或状态流转不允许";
             case 403 -> "操作权限不足或超出授权范围";
             case 404 -> "工单不存在或不在可见范围内";
-            case 409 -> "工单状态或权限已变化";
+            case 409 -> "工单版本或权限已变化";
             default -> "工单操作异常";
         };
         recordTicket(actor, action, ticketId, null, status == 403 || status == 404 ? "DENIED" : "FAILED", reason);
@@ -88,7 +90,7 @@ public class AuditLogService {
     /** 返回最近 limit 条日志，最多 100 条；runId 为空时查看全部来源。 */
     public List<AuditLogResponse> findRecent(int limit, Long runId) {
         return auditLogMapper.findRecent(Math.clamp(limit, 1, 100), runId).stream()
-                .map(log -> new AuditLogResponse(log.getId(), log.getActor(), log.getActorUserId(),
+                .map(log -> new AuditLogResponse(log.getId(), log.getActor(), log.getActorDisplayName(), log.getActorUserId(),
                         log.getSource(), log.getRunId(), log.getDecision(), log.getResult(), log.getAction(),
                         log.getResourceType(), log.getResourceId(), log.getDescription(), log.getCreatedAt()))
                 .toList();

@@ -5,6 +5,7 @@ import {
   activateDocumentVersion,
   compareDocumentVersions,
   agentRunEventsUrl,
+  assignTicket,
   createAgentConversation,
   createTicket,
   deleteAgentConversation,
@@ -27,7 +28,9 @@ import {
   listDeletedDocuments,
   listDocumentVersions,
   listVersionChunks,
+  listTicketAssignees,
   listTicketDepartments,
+  listTicketEvents,
   listTickets,
   login,
   purgeDocument,
@@ -61,7 +64,9 @@ import {
   type KnowledgeVersionDiffType,
   type KnowledgeDocumentVersion,
   type Ticket,
+  type TicketAssignee,
   type TicketDepartment,
+  type TicketEvent,
   type UserAccess
 } from './api'
 
@@ -117,6 +122,16 @@ const createdAgentTicketId = ref<number | null>(null)
 const createdHistoryTicketIds = ref<Record<number, number>>({})
 const tickets = ref<Ticket[]>([])
 const ticketDepartments = ref<TicketDepartment[]>([])
+const ticketPanel = ref<{
+  id: number
+  mode: 'assign' | 'history'
+  assignees: TicketAssignee[]
+  events: TicketEvent[]
+} | null>(null)
+const nextAssigneeId = ref<number | null>(null)
+const eventNames: Record<TicketEvent['eventType'], string> = {
+  CREATED: '创建工单', ASSIGNED: '指派', REASSIGNED: '转派', STATUS_CHANGED: '状态变更'
+}
 const handlingDeptId = ref<number | null>(null)
 const documents = ref<KnowledgeDocument[]>([])
 const deletedDocuments = ref<KnowledgeDocument[]>([])
@@ -215,12 +230,14 @@ type HumanApprovalDecision = 'approve' | 'reject' | 'edit'
 
 type PendingHumanApproval = {
   runId: number | null
+  approvalId: string
   conversationId: string
   interruptId: string
   actionType: string
   toolCallId: string
   message: string
   payload: Record<string, unknown>
+  ticketSnapshot?: AgentHumanInterruptEvent['ticketSnapshot']
   allowedDecisions: HumanApprovalDecision[]
   editedPayloadText: string
   status: 'pending' | 'editing' | 'selected'
@@ -456,6 +473,7 @@ async function refreshAccess() {
 
 /** 读取授权范围内的工单和创建选项，不让旧列表在权限变更后继续显示。 */
 async function loadTicketPage() {
+  ticketPanel.value = null
   tickets.value = []
   ticketDepartments.value = []
   if (!await refreshAccess()) return
@@ -474,12 +492,17 @@ async function loadTicketPage() {
 
 /** 统一处理工单写入，遇到权限变化或状态冲突时刷新列表，不重放写请求。 */
 function runTicketWrite(write: () => Promise<void>) {
+  if (loading.value) return
   safeRun(async () => {
     try {
       await write()
     } catch (err) {
       if (err instanceof ApiError && [403, 404, 409].includes(err.status)) {
         await loadTicketPage()
+        if (err.status === 409) {
+          error.value = '工单已变化，列表已刷新。请核对最新信息后重新操作。'
+          return
+        }
       }
       throw err
     }
@@ -523,6 +546,7 @@ function logout() {
   handlingDeptId.value = null
   ticketForm.value = { title: '', description: '', priority: 'MEDIUM' }
   tickets.value = []
+  ticketPanel.value = null
   documents.value = []
   deletedDocuments.value = []
   auditLogs.value = []
@@ -735,12 +759,14 @@ function applyHumanInterrupt(payload: AgentHumanInterruptEvent, fallbackRunId: n
   const normalizedPayload = normalizeHumanApprovalPayload(payload.payload)
   const approval: PendingHumanApproval = {
     runId: payload.runId ?? fallbackRunId,
+    approvalId: payload.approvalId,
     conversationId: payload.conversationId || payload.conversation_id || conversationId.value,
     interruptId: payload.interruptId || payload.interrupt_id || '',
     actionType: payload.actionType || payload.action_type || 'human_action',
     toolCallId: payload.toolCallId || payload.tool_call_id || '',
     message: payload.message || '该操作需要人工确认',
     payload: normalizedPayload,
+    ticketSnapshot: payload.ticketSnapshot,
     allowedDecisions: normalizeHumanApprovalDecisions(payload.allowedDecisions || payload.allowed_decisions),
     editedPayloadText: formatHumanApprovalPayload(normalizedPayload),
     status: 'pending',
@@ -856,8 +882,10 @@ function chooseHumanApprovalDecision(decision: HumanApprovalDecision) {
   safeRun(async () => {
     agentRunning.value = true
     try {
-      const resumePayload: { type: HumanApprovalDecision; payload?: Record<string, unknown>; reason?: string } = {
-        type: decision
+      // 只回传卡片编号。版本由后端保管，不从编辑区获取。
+      const resumePayload: Parameters<typeof resumeAgentRun>[1] = {
+        type: decision,
+        approvalId: approval.approvalId
       }
       if (decision === 'edit') {
         resumePayload.payload = nextPayload
@@ -866,7 +894,13 @@ function chooseHumanApprovalDecision(decision: HumanApprovalDecision) {
         resumePayload.reason = '用户拒绝执行该操作'
       }
 
-      const submitted = await resumeAgentRun(approval.runId!, resumePayload)
+      const submitted = await resumeAgentRun(approval.runId!, resumePayload).catch((err: unknown) => {
+        // 仅恢复提交未得到响应的卡片。后续 SSE 失败不能再次提交审批。
+        if (pendingHumanApproval.value?.approvalId === approval.approvalId) {
+          pendingHumanApproval.value = { ...approval, error: normalizeErrorMessage(err) }
+        }
+        throw err
+      })
       activeRunId.value = submitted.runId
       agentRunStatus.value = submitted.status
       resetAgentAnswerStream()
@@ -1403,10 +1437,57 @@ function agentRunStatusLabel(status: string) {
   return labels[status] ?? (status || '未开始')
 }
 
+/** 根据当前权限和工单状态判断 ticket 是否可指派，返回布尔值。 */
+function canAssignTicket(ticket: Ticket) {
+  return ticket.canAssign && access.value?.permissions.includes('ticket:assign')
+}
+
+/** 按 ticket 和 mode 展开指派表单或历史列表，同一入口再次点击收起，无返回值。 */
+function toggleTicketPanel(ticket: Ticket, mode: 'assign' | 'history') {
+  if (loading.value || (mode === 'assign' && !canAssignTicket(ticket))) return
+  const current = ticketPanel.value
+  ticketPanel.value = null
+  nextAssigneeId.value = null
+  if (current?.id === ticket.id && current.mode === mode) return
+
+  safeRun(async () => {
+    try {
+      // 只请求本次需要的数据。刷新列表或切换账号后不使用旧行的请求结果。
+      const assignees = mode === 'assign' ? await listTicketAssignees(ticket.id) : []
+      const events = mode === 'history' ? await listTicketEvents(ticket.id) : []
+      if (activeView.value === 'tickets' && tickets.value.includes(ticket)) {
+        ticketPanel.value = { id: ticket.id, mode, assignees, events }
+      }
+    } catch (err) {
+      if (err instanceof ApiError && [403, 404].includes(err.status)) await loadTicketPage()
+      throw err
+    }
+  })
+}
+
+/** 提交 ticket 的指派选择，沿用工单写入后的刷新和错误处理，无返回值。 */
+function submitAssignment(ticket: Ticket) {
+  const id = nextAssigneeId.value
+  if (loading.value || !canAssignTicket(ticket) || !id || ticketPanel.value?.id !== ticket.id) return
+  runTicketWrite(async () => {
+    await assignTicket(ticket.id, id, ticket.version)
+  })
+}
+
+/** 将事件 event 的状态码或处理人快照转换为前后对照文字。 */
+function ticketEventDetail(event: TicketEvent) {
+  const status = event.eventType === 'CREATED' || event.eventType === 'STATUS_CHANGED'
+  const after = status ? statusLabel(event.toValue) : event.toValue
+  if (!event.fromValue) return after
+  const before = status ? statusLabel(event.fromValue) : event.fromValue
+  return `${before} → ${after}`
+}
+
+/** 按用户看到的工单 ticket 提交目标状态 status，冲突后只刷新，不自动重试。无返回值。 */
 function changeTicketStatus(ticket: Ticket, status: string) {
   if (!canUpdateTicket(ticket)) return
   runTicketWrite(async () => {
-    await updateTicketStatus(ticket.id, status)
+    await updateTicketStatus(ticket.id, status, ticket.version)
   })
 }
 
@@ -2184,7 +2265,7 @@ onUnmounted(() => {
 
       <p v-if="error" class="error">{{ error }}</p>
 
-      <label for="login-username">用户名</label>
+      <label for="login-username">登录账号</label>
       <input id="login-username" v-model="loginForm.username" autocomplete="username" required />
 
       <label for="login-password">密码</label>
@@ -2248,7 +2329,7 @@ onUnmounted(() => {
         <div class="user-strip">
           <span class="status-dot">{{ loading ? '处理中' : '就绪' }}</span>
           <div class="current-user">
-            <strong>{{ currentUser.displayName }}</strong>
+            <strong :title="currentUser.username">{{ access?.displayName || currentUser.displayName || currentUser.username }}</strong>
             <span>{{ access?.roles.join(' / ') }}</span>
           </div>
           <button class="text-button" type="button" @click="logout">退出</button>
@@ -2432,7 +2513,13 @@ onUnmounted(() => {
                     </div>
                     <span class="human-approval-action">{{ pendingHumanApproval.actionType }}</span>
                   </div>
-                  <div class="human-approval-meta">
+                  <div v-if="pendingHumanApproval.ticketSnapshot" class="ticket-approval-summary">
+                    <strong>#{{ pendingHumanApproval.ticketSnapshot.id }} {{ pendingHumanApproval.ticketSnapshot.title }}</strong>
+                    <span>当前状态：{{ statusLabel(pendingHumanApproval.ticketSnapshot.status) }}</span>
+                    <span>处理人：{{ pendingHumanApproval.ticketSnapshot.assignee || '未指派' }}</span>
+                    <span>版本：{{ pendingHumanApproval.ticketSnapshot.version }}</span>
+                  </div>
+                  <div v-else class="human-approval-meta">
                     <span>Run #{{ pendingHumanApproval.runId || '-' }}</span>
                     <span v-if="pendingHumanApproval.toolCallId">Tool Call：{{ pendingHumanApproval.toolCallId }}</span>
                     <span v-if="pendingHumanApproval.interruptId">Interrupt：{{ pendingHumanApproval.interruptId }}</span>
@@ -2443,6 +2530,9 @@ onUnmounted(() => {
                     class="human-approval-editor"
                     rows="8"
                   />
+                  <strong v-else-if="pendingHumanApproval.ticketSnapshot">
+                    目标状态：{{ statusLabel(String(pendingHumanApproval.payload.status)) }}
+                  </strong>
                   <pre v-else class="human-approval-payload">{{ formatHumanApprovalPayload(pendingHumanApproval.payload) }}</pre>
                   <p v-if="pendingHumanApproval.error" class="human-approval-error">{{ pendingHumanApproval.error }}</p>
                   <div v-if="pendingHumanApproval.status === 'selected'" class="human-approval-selected">
@@ -2931,7 +3021,7 @@ onUnmounted(() => {
         </section>
       </section>
 
-      <section v-if="activeView === 'tickets'" :class="{ 'page-grid': canCreateTicket() && canReadTickets() }">
+      <section v-if="activeView === 'tickets'" class="ticket-page" :class="{ 'page-grid': canCreateTicket() && canReadTickets() }">
         <form v-if="canCreateTicket()" class="panel form-panel" @submit.prevent="submitTicket">
           <h2>新增工单</h2>
           <label for="ticket-title">标题</label>
@@ -2967,53 +3057,86 @@ onUnmounted(() => {
         </form>
         <p v-if="!canReadTickets() && !canCreateTicket()" class="permission-note">当前账号暂无工单权限。</p>
 
-        <section v-if="canReadTickets()" class="panel version-table-wrap">
+        <section v-if="canReadTickets()" class="panel version-table-wrap ticket-list">
           <div class="section-title">
             <h2>工单列表</h2>
           </div>
-          <table>
+          <table class="tickets-table">
             <thead>
               <tr>
-                <th>ID</th>
-                <th>标题</th>
+                <th>工单</th>
                 <th>优先级</th>
                 <th>状态</th>
-                <th>处理人</th>
-                <th>负责部门</th>
+                <th>处理人 / 负责部门</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
               <tr v-if="!tickets.length">
-                <td colspan="7" class="muted">{{ loading ? '加载中…' : '暂无可见工单' }}</td>
+                <td colspan="5" class="muted">{{ loading ? '加载中…' : '暂无可见工单' }}</td>
               </tr>
-              <tr v-for="ticket in tickets" :key="ticket.id">
-                <td>{{ ticket.id }}</td>
-                <td>{{ ticket.title }}</td>
-                <td>{{ ticket.priority }}</td>
-                <td>
-                  <span class="status-badge">{{ statusLabel(ticket.status) }}</span>
-                </td>
-                <td>{{ ticket.assignee || '-' }}</td>
-                <td>{{ ticket.handlingDeptName || '未分配' }}</td>
-                <td>
-                  <div class="table-actions">
-                    <template v-if="canUpdateTicket(ticket)">
-                      <button
-                        v-for="status in nextTicketStatuses(ticket.status)"
-                        :key="status"
-                        class="text-button"
-                        :disabled="loading"
-                        @click="changeTicketStatus(ticket, status)"
-                      >
-                        {{ statusLabel(status) }}
+              <template v-for="ticket in tickets" :key="ticket.id">
+                <tr :class="{ 'ticket-expanded': ticketPanel?.id === ticket.id }">
+                  <td>{{ ticket.title }}<small>#{{ ticket.id }}</small></td>
+                  <td>{{ ticket.priority }}</td>
+                  <td><span class="status-badge">{{ statusLabel(ticket.status) }}</span></td>
+                  <td :title="ticket.assignee || undefined">
+                    {{ ticket.assigneeDisplayName || ticket.assignee || '未指派' }}
+                    <small>{{ ticket.handlingDeptName || '无负责部门' }}</small>
+                  </td>
+                  <td>
+                    <div class="table-actions">
+                      <button v-if="canAssignTicket(ticket)" class="text-button" :disabled="loading"
+                              :aria-expanded="ticketPanel?.id === ticket.id && ticketPanel.mode === 'assign'"
+                              @click="toggleTicketPanel(ticket, 'assign')">
+                        {{ ticket.assignee ? '转派' : '指派' }}
                       </button>
+                      <template v-if="canUpdateTicket(ticket)">
+                        <button v-for="status in nextTicketStatuses(ticket.status)" :key="status"
+                                class="text-button" :disabled="loading" @click="changeTicketStatus(ticket, status)">
+                          {{ statusLabel(status) }}
+                        </button>
+                      </template>
+                      <button class="text-button" :disabled="loading"
+                              :aria-expanded="ticketPanel?.id === ticket.id && ticketPanel.mode === 'history'"
+                              @click="toggleTicketPanel(ticket, 'history')">处理历史</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr v-if="ticketPanel?.id === ticket.id" class="ticket-expanded">
+                  <td colspan="5">
+                    <template v-if="ticketPanel.mode === 'assign'">
+                      <form v-if="ticketPanel.assignees.length" class="ticket-assignment"
+                            @submit.prevent="submitAssignment(ticket)">
+                        <label :for="`assign-${ticket.id}`">新处理人</label>
+                        <select :id="`assign-${ticket.id}`" v-model="nextAssigneeId" required :disabled="loading">
+                          <option :value="null" disabled>选择处理人及负责部门</option>
+                          <option v-for="person in ticketPanel.assignees" :key="person.id" :value="person.id">
+                            {{ person.displayName }} ({{ person.username }}) · {{ person.departmentName || '无负责部门' }}
+                          </option>
+                        </select>
+                        <button class="primary" :disabled="loading || !nextAssigneeId">
+                          {{ ticket.assignee ? '确认转派' : '确认指派' }}
+                        </button>
+                        <button type="button" class="secondary" :disabled="loading" @click="ticketPanel = null">取消</button>
+                      </form>
+                      <span v-else>当前没有可接手的处理人</span>
                     </template>
-                    <span v-if="!canUpdateTicket(ticket)" class="muted">只读</span>
-                    <span v-else-if="nextTicketStatuses(ticket.status).length === 0" class="muted">无</span>
-                  </div>
-                </td>
-              </tr>
+                    <ol v-else-if="ticketPanel.events.length" class="ticket-history">
+                      <li v-for="event in ticketPanel.events" :key="event.id">
+                        <strong>{{ eventNames[event.eventType] }}</strong>
+                        <span>{{ ticketEventDetail(event) }}</span>
+                        <small>
+                          {{ event.actorDisplayName || event.actor }}
+                          <span v-if="event.actorDisplayName && event.actorDisplayName !== event.actor">({{ event.actor }})</span>
+                          · {{ event.source === 'AGENT' ? 'Agent 代办' : '网页' }} · {{ formatDateTime(event.createdAt) }}
+                        </small>
+                      </li>
+                    </ol>
+                    <span v-else>暂无处理记录</span>
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </section>
@@ -3292,7 +3415,13 @@ onUnmounted(() => {
             <tbody>
               <tr v-for="log in auditLogs" :key="log.id">
                 <td>{{ formatDateTime(log.createdAt) }}<small>记录 #{{ log.id }}</small></td>
-                <td>{{ log.actor }}<small v-if="log.actorUserId">用户 #{{ log.actorUserId }}</small></td>
+                <td>
+                  {{ log.actorDisplayName || log.actor }}
+                  <small v-if="log.actorUserId">
+                    <template v-if="log.actorDisplayName && log.actorDisplayName !== log.actor">{{ log.actor }} · </template>
+                    用户 #{{ log.actorUserId }}
+                  </small>
+                </td>
                 <td>
                   {{ log.source ? auditSources[log.source] || log.source : '-' }}
                   <button v-if="log.runId" class="audit-run" :disabled="loading"

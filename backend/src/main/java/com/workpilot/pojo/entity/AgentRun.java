@@ -26,6 +26,8 @@ public class AgentRun {
     private String errorMessage;
     private String sseToken;
     private LocalDateTime sseTokenExpiresAt;
+    /** 当前已接收审批的摘要，供同一决定重试时找回原订阅。 */
+    private String resumeHash;
     private String status;
     private LocalDateTime startedAt;
     private LocalDateTime finishedAt;

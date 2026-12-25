@@ -298,6 +298,154 @@ textarea {
   align-items: center;
 }
 
+.ticket-list {
+  container: ticket-list / inline-size;
+}
+
+.tickets-table {
+  min-width: 660px;
+  font-size: 14px;
+}
+
+.tickets-table th {
+  white-space: nowrap;
+}
+
+.tickets-table td {
+  overflow-wrap: anywhere;
+}
+
+.tickets-table td:first-child:not([colspan]) {
+  min-width: 132px;
+  max-width: 320px;
+}
+
+.tickets-table td:last-child:not([colspan]) {
+  width: 190px;
+}
+
+.tickets-table small {
+  display: block;
+  color: #52657a;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.ticket-expanded {
+  background: #f6faff;
+}
+
+.tickets-table [aria-expanded="true"] {
+  border-color: #246bfe;
+  color: #1957bd;
+}
+
+.ticket-assignment {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ticket-assignment select {
+  flex: 1 1 220px;
+  min-width: 0;
+  background: white;
+}
+
+.ticket-history {
+  padding: 0 0 0 12px;
+  margin: 4px 0 4px 6px;
+  border-left: 2px solid #ccdced;
+  list-style: none;
+}
+
+.ticket-history li + li {
+  margin-top: 14px;
+}
+
+.ticket-history strong {
+  color: #204f89;
+  margin-right: 12px;
+}
+
+@container ticket-list (max-width: 659px) {
+  .tickets-table,
+  .tickets-table tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .tickets-table thead {
+    display: none;
+  }
+
+  .tickets-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    border-top: 1px solid #dde4ee;
+    padding: 12px 6px;
+  }
+
+  .tickets-table tr td {
+    border: 0;
+    padding: 0;
+    align-self: center;
+  }
+
+  .tickets-table tr td:is(:first-child, :nth-child(4), :last-child) {
+    grid-column: 1 / -1;
+    width: auto;
+    max-width: none;
+  }
+
+  .tickets-table td:nth-child(2)::before {
+    content: '优先级：';
+  }
+
+  .tickets-table td:nth-child(4)::before {
+    content: '处理人：';
+  }
+
+  .tickets-table small {
+    display: inline-block;
+    margin: 0 0 0 6px;
+  }
+
+  .ticket-history small {
+    display: block;
+    margin: 4px 0 0;
+  }
+}
+
+@media (max-width: 1100px) {
+  .ticket-page.page-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  .app-shell:has(.ticket-page) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .app-shell:has(.ticket-page) :is(.sidebar, .content) {
+    height: auto;
+    padding: 12px;
+  }
+
+  .app-shell:has(.ticket-page) .brand {
+    margin-bottom: 8px;
+  }
+
+  .app-shell:has(.ticket-page) .nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+}
+
 
 .deleted-documents-panel {
   display: grid;
@@ -627,6 +775,20 @@ textarea {
   max-width: 180px;
   overflow-wrap: anywhere;
   padding: 6px 10px;
+}
+
+.ticket-approval-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: #7c5b21;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.ticket-approval-summary strong {
+  flex-basis: 100%;
+  color: #1f2937;
 }
 
 .human-approval-meta {

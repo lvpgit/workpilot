@@ -303,7 +303,7 @@ class AgentRunServiceTest {
 
         service.submitRun(request, actor);
 
-        verify(grants).remember(eq(new AuditActor(7L, "operator", 12L)), any(AgentStreamHumanInterruptEvent.class));
+        verify(grants).remember(eq(new AuditActor(7L, "operator", 12L)), any(AgentStreamHumanInterruptEvent.class), any(String.class));
         verify(grants).revoke("scope");
         verify(agentRunMapper).markWaitingForHuman(12L, "operator", "[\"等待人工确认\"]");
         verify(agentRunMapper, never()).markFailed(eq(12L), eq("operator"), any());
@@ -374,8 +374,14 @@ class AgentRunServiceTest {
                 .stepsJson("[\"等待人工确认\"]")
                 .build();
         when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(waitingRun, runningRun);
-        when(agentRunMapper.resumeWaiting(eq(waitingRun), any(), any())).thenReturn(1);
-        var approved = new AgentToolGrantService.Action("create_ticket", java.util.Map.of("title", "工单"));
+        when(agentRunMapper.resumeWaiting(eq(waitingRun), any(), any(), any())).thenAnswer(invocation -> {
+            // 模拟原子接管保存的订阅和审批摘要，后续重发读取同一份结果。
+            runningRun.setSseToken(invocation.getArgument(1));
+            runningRun.setSseTokenExpiresAt(invocation.getArgument(2));
+            runningRun.setResumeHash(invocation.getArgument(3));
+            return 1;
+        });
+        var approved = new AgentToolGrantService.Action("create_ticket", java.util.Map.of("title", "工单"), null, "card-1");
         when(grants.review(AuditActor.agent(waitingRun), java.util.Map.of("type", "approve"))).thenReturn(approved);
         when(grants.issue(12L, approved)).thenReturn("resumed");
         AgentRunLock lock = new AgentRunLock("conv-001", "operator", "token-1");
@@ -396,7 +402,7 @@ class AgentRunServiceTest {
 
         AgentRunSubmitResponse response = service.resumeRun(
                 12L,
-                new AgentRunResumeRequest("approve", null, null),
+                new AgentRunResumeRequest("approve", null, null, "card-1"),
                 actor
         );
 
@@ -404,7 +410,20 @@ class AgentRunServiceTest {
         assertThat(response.status()).isEqualTo("RUNNING");
         assertThat(response.sseToken()).isNotBlank();
         verify(grants).revoke("resumed");
-        verify(agentRunMapper).resumeWaiting(eq(waitingRun), eq(response.sseToken()), any(LocalDateTime.class));
+        var retry = new AgentRunResumeRequest("approve", null, null, "card-1");
+        assertThat(service.resumeRun(12L, retry, actor)).isEqualTo(response);
+        // 任务已结束也能订阅已有结果；过期则只能查看运行记录，不能再次调度。
+        runningRun.setStatus("COMPLETED");
+        var completed = service.resumeRun(12L, retry, actor);
+        assertThat(completed.status()).isEqualTo("COMPLETED");
+        assertThat(completed.sseToken()).isEqualTo(response.sseToken());
+        assertThatThrownBy(() -> service.resumeRun(12L,
+                new AgentRunResumeRequest("reject", null, null, "card-1"), actor)).hasMessageContaining("409");
+        assertThatThrownBy(() -> service.resumeRun(12L,
+                new AgentRunResumeRequest("approve", null, null, "card-2"), actor)).hasMessageContaining("409");
+        runningRun.setSseTokenExpiresAt(LocalDateTime.now().minusMinutes(1));
+        assertThatThrownBy(() -> service.resumeRun(12L, retry, actor)).hasMessageContaining("订阅已过期");
+        verify(agentRunMapper).resumeWaiting(eq(waitingRun), eq(response.sseToken()), any(LocalDateTime.class), any());
         verify(agentClient).streamResume(eq("conv-001"), eq(java.util.Map.of("type", "approve")), eq("resumed"), any(AgentStreamEventHandler.class));
         verify(agentRunMapper).markCompleted(
                 eq(12L),
@@ -493,7 +512,7 @@ class AgentRunServiceTest {
         for (Long ownerId : new Long[]{null, 99L}) {
             AgentRun run = AgentRun.builder().ownerUserId(ownerId).ownerUsername("operator").status("WAITING_FOR_HUMAN").build();
             when(agentRunMapper.findOwnedById(12L, "operator")).thenReturn(run);
-            assertThatThrownBy(() -> service.resumeRun(12L, new AgentRunResumeRequest("approve", null, null), actor))
+            assertThatThrownBy(() -> service.resumeRun(12L, new AgentRunResumeRequest("approve", null, null, null), actor))
                     .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
         }
         org.mockito.Mockito.verifyNoInteractions(grants, agentClient, conversationService);

@@ -8,6 +8,7 @@ import java.util.Map;
 public record AgentRunResumeRequest(
         @NotBlank(message = "人工确认类型不能为空") String type,
         Map<String, Object> payload,
-        String reason
+        String reason,
+        @NotBlank(message = "审批编号不能为空") String approvalId
 ) {
 }

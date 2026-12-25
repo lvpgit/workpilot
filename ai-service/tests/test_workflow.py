@@ -167,9 +167,8 @@ class WorkflowTest(TestCase):
     def create_model(self, *responses, should_retrieve=True):
         """创建带结构化路由和工具绑定能力的 LLM mock。"""
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=should_retrieve,
-            should_reuse_recent_context=False,
+        router_llm.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="search" if should_retrieve else "none",
             reason="测试路由结果",
         )
         bound_model = Mock()
@@ -315,9 +314,8 @@ class WorkflowTest(TestCase):
     ):
         """验证首轮按原话检索，第二轮用补全后的问题再次检索。"""
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=True,
-            should_reuse_recent_context=False,
+        router_llm.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="search",
             reason="追问涉及企业制度且最近片段不足",
         )
         bound_model = Mock()
@@ -367,9 +365,8 @@ class WorkflowTest(TestCase):
             score=0.92,
         )
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=False,
-            should_reuse_recent_context=True,
+        router_llm.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="reuse_recent",
             reason="最近片段已经包含最长申请天数",
         )
         bound_model = Mock()
@@ -406,14 +403,12 @@ class WorkflowTest(TestCase):
         """验证普通追问可看到前一轮对话，但不会继承上轮的知识引用。"""
         router_llm = Mock()
         router_llm.invoke.side_effect = [
-            Mock(
-                should_retrieve=True,
-                should_reuse_recent_context=False,
+            SourceRouteDecision(
+                standalone_tool_request=False, knowledge="search",
                 reason="首轮涉及企业知识",
             ),
-            Mock(
-                should_retrieve=False,
-                should_reuse_recent_context=False,
+            SourceRouteDecision(
+                standalone_tool_request=False, knowledge="none",
                 reason="普通追问不检索",
             ),
         ]
@@ -529,9 +524,8 @@ class WorkflowTest(TestCase):
     @patch("app.agent.nodes.get_llm_model")
     def test_run_agent_summarizes_old_messages_before_llm_call(self, get_llm_model):
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=False,
-            should_reuse_recent_context=False,
+        router_llm.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="none",
             reason="普通对话不检索",
         )
         bound_model = Mock()

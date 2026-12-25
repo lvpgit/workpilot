@@ -71,7 +71,9 @@ class RoutingTest(TestCase):
     def test_mixed_question_reaches_router(self, model):
         """双路题在完整评测中由模型选来源，而不是由规则先后顺序决定。"""
         invoke = model.return_value.with_structured_output.return_value.invoke
-        invoke.return_value = SourceRouteDecision(route="both", reason="读取图片并对照制度")
+        invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="search", visual_query="之前的截图", reason="读取图片并对照制度"
+        )
         for case in self.cases.values():
             if case.gold.route == "both":
                 with self.subTest(case=case.id):
@@ -83,10 +85,13 @@ class RoutingTest(TestCase):
     def test_recent_evidence_reaches_router_even_for_policy_keywords(self, model):
         """同一个制度问题需要将不同片段交给模型判断，不能凭关键词强制重新检索。"""
         invoke = model.return_value.with_structured_output.return_value.invoke
-        for case_id, route in (("reuse-refund", "reuse_recent"), ("insufficient-refund", "rag")):
+        for case_id, knowledge in (("reuse-refund", "reuse_recent"), ("insufficient-refund", "search")):
             item = self.cases[case_id].input
             self.assertIsNone(predict(item, "rules"))
-            invoke.return_value = SourceRouteDecision(route=route, reason="检查片段是否包含下一步操作")
+            invoke.return_value = SourceRouteDecision(
+                standalone_tool_request=False, knowledge=knowledge, reason="检查片段是否包含下一步操作"
+            )
+            route = "rag" if knowledge == "search" else "reuse_recent"
             prediction = predict(item, "baseline")
             self.assertEqual((prediction.origin, prediction.route), ("llm", route))
             self.assertIn(item.recent_knowledge[0].content, invoke.call_args.args[0][-1]["content"])
@@ -94,13 +99,16 @@ class RoutingTest(TestCase):
 
     @patch.object(config, "rag_context_reuse_enabled", False)
     @patch("app.agent.nodes.get_llm_model")
-    def test_disabled_reuse_keeps_policy_rule(self, model):
-        """关闭复用时，规则评测和完整路由都不应为旧片段额外请求模型。"""
+    def test_disabled_reuse_hides_old_evidence(self, model):
+        """关闭复用后，只有旧版离线规则可以直接命中，线上模型不应看到旧片段。"""
         item = self.cases["reuse-refund"].input
-        for mode in ("rules", "baseline"):
-            prediction = predict(item, mode)
-            self.assertEqual((prediction.origin, prediction.route), ("rule", "rag"))
+        self.assertEqual("rule", predict(item, "rules").origin)
         model.assert_not_called()
+        invoke = model.return_value.with_structured_output.return_value.invoke
+        invoke.return_value = SourceRouteDecision(standalone_tool_request=False, knowledge="search", reason="查制度")
+        prediction = predict(item, "baseline")
+        self.assertEqual(("llm", "rag"), (prediction.origin, prediction.route))
+        self.assertNotIn(item.recent_knowledge[0].content, invoke.call_args.args[0][-1]["content"])
 
     @patch.object(config, "rag_context_reuse_enabled", True)
     @patch("app.agent.nodes.get_llm_model")
@@ -109,7 +117,9 @@ class RoutingTest(TestCase):
         case = self.cases["reuse-export"]
         structured = model.return_value.with_structured_output
         invoke = structured.return_value.invoke
-        invoke.return_value = SourceRouteDecision(route="reuse_recent", reason="已有保存期限")
+        invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="reuse_recent", reason="已有保存期限"
+        )
         result = predict(case.input, "baseline")
         structured.assert_called_once_with(SourceRouteDecision)
         prompt = invoke.call_args.args[0][-1]["content"]
@@ -122,27 +132,30 @@ class RoutingTest(TestCase):
 
     @patch("app.agent.nodes.get_llm_model")
     def test_effective_route_and_fallback(self, model):
-        """模型选复用却无片段时改查库；异常回退也查库，但必须单独标明来源。"""
+        """模型选复用却无片段时改查库；路由异常单独标记，不猜测资料来源。"""
         invoke = model.return_value.with_structured_output.return_value.invoke
-        invoke.return_value = SourceRouteDecision(route="reuse_recent", reason="复用")
+        invoke.return_value = SourceRouteDecision(standalone_tool_request=False, knowledge="reuse_recent", reason="复用")
         item = RouteInput(question="公司会议室怎么预订？")
         result = predict(item, "baseline")
         self.assertEqual((result.raw_route, result.route, result.origin), ("reuse_recent", "rag", "llm"))
         invoke.side_effect = TimeoutError()
         with self.assertLogs("app.agent.nodes", level="ERROR"):
             result = predict(item, "baseline")
-        self.assertEqual((result.raw_route, result.route, result.origin), (None, "rag", "fallback"))
+        self.assertEqual((result.raw_route, result.route, result.origin), (None, "direct", "fallback"))
+        self.assertFalse(result.should_retrieve)
 
     @patch("app.agent.nodes.get_llm_model")
     def test_probe_coverage_and_binary_metrics(self, model):
         """双路错分成知识库仍算查库命中；规则未判断改写时不应计为负例。"""
         structured = model.return_value.with_structured_output
-        structured.return_value.invoke.return_value = ProbeDecision(route="rag", reason="查库", should_rewrite=True)
+        structured.return_value.invoke.return_value = ProbeDecision(
+            standalone_tool_request=False, knowledge="search", reason="查库", should_rewrite=True
+        )
         case = self.cases["insufficient-export"]
         result = predict(case.input, "probe")
         structured.assert_called_once_with(ProbeDecision)
         structured.return_value.invoke.assert_called_once()
-        rule = predict(RouteInput(question="退款超过 24 小时还没完成时应该先做什么？"), "probe")
+        rule = predict(RouteInput(question="退款超过 24 小时还没完成时应该先做什么？"), "rules")
         model.assert_called_once()
         records = [
             Record(id="a", question="提问", expected=RouteGold(route="both", should_rewrite=True), actual=result),
@@ -164,9 +177,9 @@ class RoutingTest(TestCase):
         structured = model.return_value.with_structured_output
         invoke = structured.return_value.invoke
         invoke.side_effect = [
-            SourceRouteDecision(route="rag", reason="查制度"),
-            ProbeDecision(route="rag", reason="查制度", should_rewrite=False),
-            ProbeDecision(route="rag", reason="查制度", should_rewrite=True),
+            SourceRouteDecision(standalone_tool_request=False, knowledge="search", reason="查制度"),
+            ProbeDecision(standalone_tool_request=False, knowledge="search", reason="查制度", should_rewrite=False),
+            ProbeDecision(standalone_tool_request=False, knowledge="search", reason="查制度", should_rewrite=True),
         ]
         results = [predict(item, mode) for mode in ("baseline", "probe", "probe-v2")]
         self.assertEqual([result.should_rewrite for result in results], [None, False, True])
@@ -177,6 +190,22 @@ class RoutingTest(TestCase):
         self.assertNotIn(REWRITE_PROBE_INSTRUCTIONS, old[0]["content"])
         self.assertEqual(new[0]["content"], old[0]["content"] + "\n\n" + REWRITE_PROBE_INSTRUCTIONS)
         self.assertEqual(new[1:], old[1:])
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_operation_dataset_scores_tool_and_knowledge_together(self, model):
+        """验证模型桩 model 的工具建议与主路由分别评分，不实际操作工单，无返回值。"""
+        path = DEFAULT_DATASET.with_name("dev-routing-actions.json")
+        suite = RoutingDataset.model_validate_json(path.read_text(encoding="utf-8"))
+        case = next(case for case in suite.cases if case.id == "ticket-and-policy")
+        invoke = model.return_value.with_structured_output.return_value.invoke
+        invoke.return_value = SourceRouteDecision(standalone_tool_request=False, knowledge="search", reason="漏选业务数据")
+        prediction = predict(case.input, "baseline")
+        self.assertIn("search_tickets", invoke.call_args.args[0][0]["content"])
+        record = Record(id=case.id, question=case.input.question, expected=case.gold, actual=prediction)
+        report = build_report([record], "baseline")
+        self.assertIn("准确率 100.0%", report)
+        self.assertIn("主路由和工具建议均正确 0/1", report)
+        self.assertIn("工具 search_tickets → 无", report)
 
     def test_probe_comparison_matches_ids_and_excludes_unjudged_cases(self):
         """用交集比较新旧判断和历史基线，不把漏查、缺失预测或标注变化当成收益。"""

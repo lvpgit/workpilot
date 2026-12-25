@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 public class AuditLog {
     private Long id;
     private String actor;
+    private String actorDisplayName;
     private Long actorUserId;
     private String source;
     private Long runId;

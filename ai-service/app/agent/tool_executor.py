@@ -11,6 +11,7 @@ from app.tools import AGENT_TOOLS, TICKET_TOOLS
 logger = logging.getLogger(__name__)
 
 _TOOLS_BY_NAME = {tool.name: tool for tool in AGENT_TOOLS}
+_APPROVAL_TOOLS = {"create_ticket", "update_ticket_status"}
 
 
 def is_tool_allowed(name: str) -> bool:
@@ -37,7 +38,7 @@ def preflight_tool_calls(tool_calls: list[dict[str, Any]]) -> str | None:
             if name in TICKET_TOOLS and (context is None or context.ticket_tools is None):
                 return "暂时无法核实工单操作权限，请稍后重试。本次未执行操作。"
             return "你当前没有使用该工具的权限，本次未执行操作。"
-        if name not in {"create_ticket", "update_ticket_status"}:
+        if name not in _APPROVAL_TOOLS:
             continue
 
         # 一次人工确认只对应一个写操作，不允许同批其他调用随节点恢复而重放。
@@ -70,8 +71,8 @@ def execute_tool_call(tool_call: dict[str, Any]) -> ToolMessage:
     return execute_tool_call_with_observation(tool_call)["message"]
 
 
-def execute_tool_calls_with_observations(tool_calls: list[dict[str, Any]]) -> dict[str, list]:
-    """执行工具调用，同时返回 ToolMessage 和前端 steps 可展示的观测信息。"""
+def execute_tool_calls_with_observations(tool_calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """执行 tool_calls，返回工具消息、轨迹和可选的单次审批回执。"""
     results = [execute_tool_call_with_observation(tool_call) for tool_call in tool_calls]
     messages = [result["message"] for result in results]
     observations: list[str] = []
@@ -80,6 +81,7 @@ def execute_tool_calls_with_observations(tool_calls: list[dict[str, Any]]) -> di
     return {
         "messages": messages,
         "tool_observations": observations,
+        "receipt": results[0].get("receipt") if len(results) == 1 else None,
     }
 
 
@@ -106,13 +108,13 @@ def execute_tool_call_with_observation(tool_call: dict[str, Any]) -> dict[str, A
         tool_call_id=tool_call_id,
         name=tool_name,
     )
-    return {
-        "message": tool_message,
-        "observations": [
-            f"tool_call={tool_name}",
-            f"tool_result_count={_extract_result_count(result)}",
-        ],
-    }
+    observations = [f"tool_call={tool_name}"]
+    # 仅受审批的写工具能提供业务回执，普通搜索结果不能控制最终回答。
+    if tool_name in _APPROVAL_TOOLS and isinstance(result, dict) and result.get("outcome"):
+        observations.append(f"tool_outcome={result['outcome']}")
+        return {"message": tool_message, "observations": observations, "receipt": result.get("receipt")}
+    observations.append(f"tool_result_count={_extract_result_count(result)}")
+    return {"message": tool_message, "observations": observations}
 
 
 def _extract_result_count(result: Any) -> int:

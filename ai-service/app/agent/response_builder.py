@@ -15,6 +15,8 @@ def build_steps(
     ticket_suggested: bool,
     *,
     source_route: str = "",
+    route_origin: str = "",
+    visual_query: str = "",
     tool_hint: str | None = None,
     retrieval_route: str = "",
     retrieval_reason: str = "",
@@ -29,12 +31,16 @@ def build_steps(
         f"source_route={source_route or 'unknown'}",
         f"retrieval_route={retrieval_route or 'unknown'}",
     ]
+    if route_origin:
+        steps.append(f"route_origin={route_origin}")
     if tool_hint:
         steps.append(f"tool_hint={tool_hint}")
     if retrieval_reason:
         steps.append(f"retrieval_reason={retrieval_reason}")
     if retrieval_query:
         steps.append(f"retrieval_query={retrieval_query}")
+    if visual_query and visual_query != retrieval_query:
+        steps.append(f"visual_query={visual_query}")
     if retrieval_error:
         steps.append(f"retrieval_error={retrieval_error}")
     if retrieval_observations:

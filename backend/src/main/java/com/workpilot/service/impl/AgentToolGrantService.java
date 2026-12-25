@@ -15,9 +15,11 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
@@ -37,8 +39,14 @@ public class AgentToolGrantService {
     private final AuditLogService audit;
     private final TicketService tickets;
 
-    /** 后端暂存的动作。仅从服务端草稿构造，不能从恢复请求指定工具名。 */
-    public record Action(String tool, Map<String, Object> payload) {
+    /** 审批页只读信息；版本和处理人来自同一次授权查询，不写进可编辑参数。 */
+    public record TicketSnapshot(String approvalId, Long id, String title, String status, String assignee, long version) {}
+
+    /** 一次性写许可核验结果。创建工单没有旧版本，只有状态变更需要版本号。 */
+    public record VerifiedWrite(AuditActor actor, Long ticketVersion, String approvalId) {}
+
+    /** 后端暂存的动作。工单版本和审批编号独立保存，不允许通过编辑 payload 覆盖。 */
+    public record Action(String tool, Map<String, Object> payload, Long ticketVersion, String approvalId) {
         /** 从本次操作取得目标工单 ID；创建或编号无效时返回空。 */
         private Long ticketId() {
             if (!"update_ticket_status".equals(tool)) {
@@ -61,11 +69,33 @@ public class AgentToolGrantService {
         }
     }
 
-    /** 为运行发起人 actor 保存中断 event 对应的草稿和待审批记录，无返回值。 */
-    public void remember(AuditActor actor, AgentStreamHumanInterruptEvent event) {
-        Action draft = new Action(event.actionType(), event.payload());
+    /**
+     * 保存发起人 actor 本次中断 event 的草稿，绑定后端生成的 approvalId，返回可见的状态修改快照或空。
+     */
+    public TicketSnapshot remember(AuditActor actor, AgentStreamHumanInterruptEvent event, String approvalId) {
+        Action draft = new Action(event.actionType(), event.payload(), null, approvalId);
+        TicketSnapshot snapshot = null;
+        if ("update_ticket_status".equals(draft.tool())) {
+            // 只在展示前读取一次。恢复时不能用最新版本替换用户看到的版本。
+            var ticket = tickets.approvalTicket(actor.userId(), draft.ticketId());
+            if (ticket != null) {
+                draft = new Action(draft.tool(), draft.payload(), ticket.version(), approvalId);
+                snapshot = new TicketSnapshot(approvalId, ticket.id(), ticket.title(), ticket.status(),
+                        ticket.assigneeLabel(), ticket.version());
+            }
+        }
         redis.opsForValue().set(PENDING + actor.runId(), encode(draft), Duration.ofDays(1));
         audit.recordTicket(actor, "申请" + draft.label(), draft.ticketId(), null, "WAITING", "等待人工确认");
+        return snapshot;
+    }
+
+    /** 按运行 runId 核对用户提交的卡片编号 approvalId。旧卡片不能消费新审批，无返回值。 */
+    public void requireCurrentApproval(Long runId, String approvalId) {
+        // 同一 run 可能再次暂停。先比对卡片，再由运行表的条件更新决定谁能消费草稿。
+        String raw = redis.opsForValue().get(PENDING + runId);
+        if (raw != null && !Objects.equals(decode(raw).approvalId(), approvalId)) {
+            throw new ResponseStatusException(CONFLICT, "审批信息已变化，请核对当前确认卡片");
+        }
     }
 
     /**
@@ -92,7 +122,18 @@ public class AgentToolGrantService {
         if ("edit".equals(type) && resume.get("payload") instanceof Map<?, ?> edits) {
             fields.replaceAll((name, value) -> edits.get(name) != null ? edits.get(name) : value);
         }
-        Action approved = new Action(draft.tool(), fields);
+        Action approved = new Action(draft.tool(), fields, draft.ticketVersion(), draft.approvalId());
+        if ("update_ticket_status".equals(draft.tool())) {
+            if (draft.ticketVersion() == null || draft.approvalId() == null) {
+                audit.recordTicket(actor, action, draft.ticketId(), type, "DENIED", "缺少有效的工单审批快照");
+                return null;
+            }
+            if (!draft.ticketId().equals(approved.ticketId())) {
+                // 新工单没有经过展示，本次只允许恢复到下一次中断，不签发写许可。
+                audit.recordTicket(actor, action, draft.ticketId(), type, "CANCELLED", "已更换工单，需重新确认");
+                return null;
+            }
+        }
         audit.recordTicket(actor, action, approved.ticketId(), type, "APPROVED", "已确认，执行时仍需校验权限");
         return approved;
     }
@@ -143,17 +184,18 @@ public class AgentToolGrantService {
         return actor;
     }
 
-    /** 核对凭据 token 和创建请求 request，返回后续仍需进行权限校验的操作人。 */
-    public AuditActor requireCreate(String token, CreateTicketRequest request) {
+    /** 核对凭据 token 和创建请求 request，返回操作人和后端签发的审批号。 */
+    public VerifiedWrite requireCreate(String token, CreateTicketRequest request) {
         return consume(token, "create_ticket", null, action -> request.handlingDeptId() == null
                 && field(action, "title").equals(request.title())
                 && field(action, "description").equals(request.description())
                 && field(action, "priority").toUpperCase(Locale.ROOT).equals(request.priority()));
     }
 
-    /** 核对凭据 token、工单编号 id 及目标状态 status，返回后端确认的操作人。 */
-    public AuditActor requireChange(String token, Long id, String status) {
-        return consume(token, "update_ticket_status", id, action -> field(action, "ticket_id").equals(id.toString())
+    /** 核对凭据 token、工单编号 id 及目标状态 status，返回已核实的操作人及审批版本。 */
+    public VerifiedWrite requireChange(String token, Long id, String status) {
+        return consume(token, "update_ticket_status", id, action -> action.ticketVersion() != null
+                && field(action, "ticket_id").equals(id.toString())
                 && field(action, "status").toUpperCase(Locale.ROOT).equals(status));
     }
 
@@ -163,14 +205,14 @@ public class AgentToolGrantService {
      * @param tool 后端接口对应的工具名
      * @param ticketId 实际请求的目标工单，创建时为空
      * @param matches 最终请求与批准参数的比较规则
-     * @return 实际操作人和来源运行
+     * @return 实际操作人和审批时绑定的版本
      */
-    private AuditActor consume(String token, String tool, Long ticketId, Predicate<Action> matches) {
+    private VerifiedWrite consume(String token, String tool, Long ticketId, Predicate<Action> matches) {
         AuditActor actor = requireActor(token);
         String raw = redis.opsForValue().getAndDelete(GRANT + token + ":write");
         Action action = raw == null ? null : decode(raw);
-        if (action != null && tool.equals(action.tool()) && matches.test(action)) {
-            return actor;
+        if (action != null && action.approvalId() != null && tool.equals(action.tool()) && matches.test(action)) {
+            return new VerifiedWrite(actor, action.ticketVersion(), action.approvalId());
         }
         String reason = action == null ? "该工单操作未获确认、已过期或已执行" : "工具或参数与人工确认不一致";
         audit.recordTicket(actor, "校验工单委托", ticketId, null, "DENIED", reason);

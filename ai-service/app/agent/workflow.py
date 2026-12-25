@@ -44,8 +44,8 @@ logger = logging.getLogger(__name__)
 
 STREAM_STEP_LABELS = {
     "reset_turn": "初始化本轮状态",
-    "decide_retrieval": "判断是否需要检索知识库",
-    "rewrite_retrieval_query": "改写检索问题",
+    "decide_retrieval": "判断本轮需要的信息来源",
+    "rewrite_retrieval_query": "准备检索问题",
     "retrieve_knowledge": "检索知识库",
     "retrieve_multimodal_assets": "检索历史视觉资源",
     "prepare_prompt": "准备模型输入",
@@ -108,7 +108,7 @@ def build_agent(checkpointer: BaseCheckpointSaver | None = None):
     agent_builder.add_conditional_edges(
         "execute_tools",
         route_after_tools,
-        ["call_llm", "fallback"],
+        ["call_llm", "build_response", "fallback"],
     )
     agent_builder.add_edge("fallback", "record_conversation")
     agent_builder.add_edge("build_response", "record_conversation")
@@ -295,20 +295,20 @@ def _extract_interrupt_event(conversation_id: str, data: Any) -> dict[str, Any] 
     return _build_human_interrupt_event(conversation_id, interrupt_value, interrupt_id)
 
 
-def _extract_tool_observations(update: Any) -> list[str]:
-    """从节点更新中提取可实时展示的工具观测信息。"""
+def _extract_step_observations(node: str, update: Any) -> list[str]:
+    """按节点名 node 提取增量 update 中可公开的路由标签或工具观测，返回 SSE 步骤列表。"""
     if not isinstance(update, dict):
         return []
+
+    # 审批暂停时还没有最终 steps，只推送路由标签，不暴露原始材料、参数或委托凭据。
+    if node == "decide_retrieval":
+        fields = ("source_route", "retrieval_route", "route_origin", "tool_hint")
+        return [f"{key}={update[key]}" for key in fields if update.get(key)]
 
     observations = update.get("tool_observations")
     if not isinstance(observations, list):
         return []
-
-    return [
-        observation
-        for observation in observations
-        if isinstance(observation, str) and observation.strip()
-    ]
+    return [item for item in observations if isinstance(item, str) and item.strip()]
 
 
 def _build_completed_stream_event(
@@ -366,7 +366,7 @@ def _run_agent_stream_events(
                             "node": node_name,
                             "message": STREAM_STEP_LABELS[node_name],
                         }
-                    for observation in _extract_tool_observations(node_update):
+                    for observation in _extract_step_observations(node_name, node_update):
                         yield {
                             "type": "step",
                             "conversation_id": conversation_id,

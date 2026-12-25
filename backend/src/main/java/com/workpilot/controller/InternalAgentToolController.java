@@ -9,6 +9,7 @@ import com.workpilot.pojo.vo.TicketResponse;
 import com.workpilot.service.impl.AgentAttachmentImageSearchService;
 import com.workpilot.service.impl.ObjectStorageService;
 import com.workpilot.service.impl.TicketService;
+import com.workpilot.service.impl.TicketWriteService;
 import com.workpilot.service.impl.AgentToolGrantService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,6 +40,7 @@ public class InternalAgentToolController {
     private static final String AGENT_ATTACHMENT_PREFIX = "agent-attachments/";
 
     private final TicketService ticketService;
+    private final TicketWriteService writes;
     private final AgentToolGrantService grants;
     private final ObjectStorageService objectStorageService;
     private final AgentAttachmentImageSearchService imageSearchService;
@@ -46,12 +48,14 @@ public class InternalAgentToolController {
 
     public InternalAgentToolController(
             TicketService ticketService,
+            TicketWriteService writes,
             AgentToolGrantService grants,
             ObjectStorageService objectStorageService,
             AgentAttachmentImageSearchService imageSearchService,
             @Value("${workpilot.agent-tool.internal-token}") String internalToken
     ) {
         this.ticketService = ticketService;
+        this.writes = writes;
         this.grants = grants;
         this.objectStorageService = objectStorageService;
         this.imageSearchService = imageSearchService;
@@ -133,21 +137,28 @@ public class InternalAgentToolController {
             @Valid @RequestBody CreateTicketRequest request
     ) {
         verifyInternalToken(providedToken);
-        return ApiResponse.ok(Map.of("id", ticketService.create(grants.requireCreate(grant, request), request)));
+        var write = grants.requireCreate(grant, request);
+        return ApiResponse.ok(Map.of("id", writes.create(write.actor(), write.approvalId(), request)));
     }
+
+    /** 只向 Agent 返回业务结果和脱敏工单，不传递内部权限字段。 */
+    public record StatusChangeResponse(boolean updated, TicketResponse ticket) {}
 
     /**
      * 为 ai-service Agent 更新工具提供工单更新入口，真实写库仍由 backend 业务服务完成。
      */
     @PatchMapping("/tickets/{id}/status")
-    public ApiResponse<TicketResponse> updateTicket(
+    public ApiResponse<StatusChangeResponse> updateTicket(
             @RequestHeader(value = INTERNAL_TOKEN_HEADER, required = false) String providedToken,
             @RequestHeader(value = AgentToolGrantService.HEADER, required = false) String grant,
             @PathVariable Long id,
             @Valid @RequestBody UpdateTicketStatusRequest request) {
         verifyInternalToken(providedToken);
-        var actor = grants.requireChange(grant, id, request.status());
-        return ApiResponse.ok(TicketResponse.from(ticketService.updateStatus(actor, id, request)));
+        var write = grants.requireChange(grant, id, request.status());
+        // 只信任审批草稿中的版本，忽略工具请求中可能夹带的版本。
+        var change = new UpdateTicketStatusRequest(request.status(), write.ticketVersion());
+        var result = writes.changeStatus(write.actor(), write.approvalId(), id, change);
+        return ApiResponse.ok(new StatusChangeResponse(result.updated(), TicketResponse.from(result.ticket())));
     }
 
     /**

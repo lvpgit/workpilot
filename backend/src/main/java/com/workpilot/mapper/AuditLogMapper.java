@@ -16,6 +16,7 @@ public interface AuditLogMapper {
             CREATE TABLE IF NOT EXISTS audit_logs (
               id BIGINT PRIMARY KEY AUTO_INCREMENT,
               actor VARCHAR(64) NOT NULL,
+              actor_display_name VARCHAR(128),
               action VARCHAR(64) NOT NULL,
               resource_type VARCHAR(64) NOT NULL,
               resource_id VARCHAR(64),
@@ -31,10 +32,14 @@ public interface AuditLogMapper {
             """)
     void ensureTable();
 
+    /** 按后端核实的用户编号 userId 查询操作时的姓名，缺失时返回 null。 */
+    @Select("SELECT NULLIF(TRIM(display_name), '') FROM users WHERE id = #{userId}")
+    String findActorDisplayName(@Param("userId") Long userId);
+
     @Insert("""
-            INSERT INTO audit_logs(actor, actor_user_id, source, run_id, decision, result,
+            INSERT INTO audit_logs(actor, actor_display_name, actor_user_id, source, run_id, decision, result,
                                    action, resource_type, resource_id, description)
-            VALUES(#{actor}, #{actorUserId}, #{source}, #{runId}, #{decision}, #{result},
+            VALUES(#{actor}, #{actorDisplayName}, #{actorUserId}, #{source}, #{runId}, #{decision}, #{result},
                    #{action}, #{resourceType}, #{resourceId}, #{description})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -43,7 +48,7 @@ public interface AuditLogMapper {
     /** 按可选运行编号 runId 查询，返回最近 limit 条审计记录。 */
     @Select("""
             <script>
-            SELECT id, actor, actor_user_id, source, run_id, decision, result,
+            SELECT id, actor, actor_display_name, actor_user_id, source, run_id, decision, result,
                    action, resource_type, resource_id, description, created_at
             FROM audit_logs
             <if test="runId != null">WHERE run_id = #{runId}</if>

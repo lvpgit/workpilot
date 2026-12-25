@@ -16,12 +16,15 @@ from app.agent.nodes import (
     record_conversation_node,
     reset_turn_node,
     retrieve_knowledge_node,
+    retrieve_multimodal_assets_node,
     rewrite_retrieval_query_node,
     route_after_llm,
     route_after_retrieval_decision,
     route_after_tools,
+    route_with_details,
     summarize_messages_node,
 )
+from app.agent.source_router import SourceRouteDecision
 from app.agent.state import add_conversation_turns
 from app.config import config
 from app.observability import get_llm_fallback_count
@@ -32,6 +35,8 @@ class NodesTest(TestCase):
     def test_reset_turn_node_clears_transient_state(self):
         result = reset_turn_node({
             "tool_rounds": 1,
+            "visual_query": "上一轮的图片",
+            "route_origin": "fallback",
             "retrieval_error": "RuntimeError",
             "error": "RuntimeError",
             "knowledge_context": [KnowledgeContextItem(content="旧知识片段")],
@@ -39,6 +44,8 @@ class NodesTest(TestCase):
         })
 
         self.assertEqual(0, result["tool_rounds"])
+        self.assertEqual("", result["visual_query"])
+        self.assertEqual("", result["route_origin"])
         self.assertEqual([], result["knowledge_context"])
         self.assertEqual("", result["retrieval_query"])
         self.assertIsNone(result["retrieval_error"])
@@ -66,9 +73,8 @@ class NodesTest(TestCase):
     @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_uses_structured_output(self, get_llm_model):
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=False,
-            should_reuse_recent_context=False,
+        router_llm.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="none",
             reason="实时问题应使用工具",
         )
         get_llm_model.return_value.with_structured_output.return_value = router_llm
@@ -86,81 +92,115 @@ class NodesTest(TestCase):
         self.assertEqual("实时问题应使用工具", result["retrieval_reason"])
 
     @patch("app.agent.nodes.get_llm_model")
-    def test_decide_retrieval_node_skips_rag_for_ticket_business_query(self, get_llm_model):
+    def test_router_model_precedes_topic_keywords(self, get_llm_model):
+        """验证历史关键词不能抢先决定路由；get_llm_model 模拟结构化模型，无返回值。"""
+        router = get_llm_model.return_value.with_structured_output.return_value
+        for question, knowledge, tool in (
+            ("将退款异常工单改为处理中", "none", "update_ticket_status"),
+            ("最近有哪些高优先级工单？", "none", "search_tickets"),
+            ("最近有什么AI相关的消息？", "none", "web_search"),
+            ("在公司网络外访问工作台需要先做什么？", "search", None),
+            ("退款已经超过二十四小时还是处理中，应该怎么办？", "search", None),
+            ("如何修改工单状态，按规定需要谁审批？", "search", None),
+        ):
+            with self.subTest(question=question):
+                router.invoke.return_value = SourceRouteDecision(
+                    standalone_tool_request=False, knowledge=knowledge, tool_hint=tool, reason="测试意图"
+                )
+                request = AgentChatRequest(conversation_id="conv-0", message=question)
+                result = route_with_details({"request": request}, tool_descriptions={tool: "可用"} if tool else {})
+                self.assertEqual("llm", result.origin)
+                self.assertIn(question, router.invoke.call_args.args[0][1]["content"])
+                self.assertEqual("tool" if tool else "rag", result.update["source_route"])
+                self.assertEqual(tool, result.update["tool_hint"])
+                self.assertEqual(knowledge == "search", result.update["should_retrieve"])
+
+    @patch("app.agent.nodes.get_llm_model")
+    def test_standalone_tool_request_does_not_require_a_hint(self, get_llm_model):
+        """用模拟路由模型验证历史权限结论不传入路由，工具提示不决定历史范围。无返回值。"""
+        router = get_llm_model.return_value.with_structured_output.return_value
+        router.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=True, knowledge="none", reason="本轮已给出编号与目标状态",
+        )
         state = {
-            "request": AgentChatRequest(
-                conversation_id="conv-0",
-                message="最近有哪些高优先级工单？",
-            ),
+            "request": AgentChatRequest(conversation_id="conv-0", message="将工单 12 改为处理中"),
+            "conversation_history": [{"user_message": "将工单 7 改为已解决", "assistant_answer": "当前无相应权限"}],
         }
-
         result = decide_retrieval_node(state)
+        prompt = router.invoke.call_args.args[0][1]["content"]
+        self.assertIn("将工单 7 改为已解决", prompt)
+        self.assertNotIn("当前无相应权限", prompt)
+        self.assertIsNone(result["tool_hint"])
+        self.assertTrue(result["standalone_tool_request"])
 
+    @patch.object(config, "rag_query_rewrite_enabled", True)
+    @patch.object(config, "MULTIMODAL_ASSET_SEARCH_ENABLED", True)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_mixed_plan_separates_text_and_visual_queries(self, get_llm_model):
+        """验证双路检索用各自的查询且不重复改写；get_llm_model 模拟规划模型，无返回值。"""
+        router = get_llm_model.return_value.with_structured_output.return_value
+        router.invoke.return_value = SourceRouteDecision(
+            knowledge="search", knowledge_query="酒店住宿标准", visual_query="上次的酒店发票",
+            tool_hint="unknown_tool", standalone_tool_request=True, reason="需要发票和差旅制度",
+        )
+        request = AgentChatRequest(conversation_id="mixed", message="按标准核对上次的发票", owner_username="alice")
+        state = {"request": request}
+        state.update(decide_retrieval_node(state))
+        self.assertEqual("both", state["source_route"])
+        self.assertIsNone(state["tool_hint"])
+        self.assertFalse(state["standalone_tool_request"])
+        state.update(rewrite_retrieval_query_node(state))
+        router.invoke.assert_called_once()
+        with (
+            patch("app.agent.nodes.retrieve_knowledge", return_value=[]) as text_search,
+            patch("app.agent.nodes.search_multimodal_assets", return_value=[]) as image_search,
+        ):
+            retrieve_knowledge_node(state)
+            retrieve_multimodal_assets_node(state)
+        self.assertEqual("酒店住宿标准", text_search.call_args.args[0])
+        self.assertEqual("上次的酒店发票", image_search.call_args.args[0])
+        self.assertEqual("alice", image_search.call_args.kwargs["owner_username"])
+
+    @patch.object(config, "rag_context_reuse_enabled", True)
+    @patch("app.agent.nodes.get_llm_model")
+    def test_reuse_and_visual_search_can_coexist(self, get_llm_model):
+        """验证复用文本仍可找图，本轮附件只暴露类型；get_llm_model 模拟规划模型，无返回值。"""
+        router = get_llm_model.return_value.with_structured_output.return_value
+        router.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="reuse_recent", visual_query="昨天的票据", reason="已有规定，需要旧图",
+        )
+        recent = [KnowledgeContextItem(content="限额 500 元")]
+        request = AgentChatRequest(
+            conversation_id="mixed", message="按刚才的标准核对两张票据",
+            attachments=[AgentChatAttachment(modality="image", objectKey="private-key", contentText="private-text")],
+        )
+        result = decide_retrieval_node({"request": request, "recent_knowledge_context": recent})
         self.assertFalse(result["should_retrieve"])
-        self.assertEqual("tool", result["source_route"])
-        self.assertEqual("search_tickets", result["tool_hint"])
-        self.assertEqual("skip", result["retrieval_route"])
-        self.assertIn("search_tickets", result["retrieval_reason"])
-        get_llm_model.assert_not_called()
+        self.assertTrue(result["should_retrieve_multimodal"])
+        self.assertEqual(recent, result["knowledge_context"])
+        prompt = router.invoke.call_args.args[0][-1]["content"]
+        self.assertIn("本轮附件类型：image", prompt)
+        self.assertNotIn("private-", prompt)
 
     @patch("app.agent.nodes.get_llm_model")
-    def test_decide_retrieval_node_skips_rag_for_external_recent_news_query(self, get_llm_model):
-        state = {
-            "request": AgentChatRequest(
-                conversation_id="conv-0",
-                message="最近有什么AI相关的消息？",
-            ),
-        }
-
-        result = decide_retrieval_node(state)
-
-        self.assertFalse(result["should_retrieve"])
-        self.assertEqual("tool", result["source_route"])
-        self.assertEqual("web_search", result["tool_hint"])
-        self.assertEqual("skip", result["retrieval_route"])
-        self.assertIn("web_search", result["retrieval_reason"])
-        get_llm_model.assert_not_called()
-
-    @patch("app.agent.nodes.get_llm_model")
-    def test_decide_retrieval_node_forces_rag_for_internal_access_policy_query(self, get_llm_model):
-        state = {
-            "request": AgentChatRequest(
-                conversation_id="conv-0",
-                message="在公司网络外访问工作台需要先做什么？",
-            ),
-        }
-
-        result = decide_retrieval_node(state)
-
-        self.assertTrue(result["should_retrieve"])
-        self.assertEqual("rag", result["source_route"])
-        self.assertEqual("search", result["retrieval_route"])
-        self.assertIn("工作台访问", result["retrieval_reason"])
-        get_llm_model.assert_not_called()
-
-    @patch("app.agent.nodes.get_llm_model")
-    def test_decide_retrieval_node_forces_rag_for_refund_policy_query(self, get_llm_model):
-        state = {
-            "request": AgentChatRequest(
-                conversation_id="conv-0",
-                message="退款已经超过二十四小时还是处理中，应该怎么办？",
-            ),
-        }
-
-        result = decide_retrieval_node(state)
-
-        self.assertTrue(result["should_retrieve"])
-        self.assertEqual("rag", result["source_route"])
-        self.assertEqual("search", result["retrieval_route"])
-        self.assertIn("退款", result["retrieval_reason"])
-        get_llm_model.assert_not_called()
+    def test_invalid_plan_never_falls_back_to_keywords(self, get_llm_model):
+        """模拟模型输出不合法的计划，验证不会按旧关键词猜测或执行；无返回值。"""
+        router = get_llm_model.return_value.with_structured_output.return_value
+        router.invoke.return_value = {"knowledge": "unknown", "reason": "异常响应"}
+        request = AgentChatRequest(conversation_id="invalid", message="把退款超时的工单改成处理中")
+        with self.assertLogs("app.agent.nodes", level="ERROR"):
+            result = decide_retrieval_node({"request": request})
+        self.assertEqual("fallback", result["route_origin"])
+        self.assertEqual("direct", result["source_route"])
+        self.assertIsNone(result["tool_hint"])
+        self.assertFalse(result["standalone_tool_request"])
+        self.assertEqual("prepare_prompt", route_after_retrieval_decision(result))
 
     @patch("app.agent.nodes.get_llm_model")
     def test_decide_retrieval_node_passes_history_to_router(self, get_llm_model):
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=True,
-            should_reuse_recent_context=False,
+        router_llm.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="search",
             reason="追问涉及企业制度",
         )
         get_llm_model.return_value.with_structured_output.return_value = router_llm
@@ -187,9 +227,8 @@ class NodesTest(TestCase):
     def test_decide_retrieval_node_reuses_recent_context_when_sufficient(self, get_llm_model):
         recent_context = [KnowledgeContextItem(content="临时权限最长可以申请 30 天。")]
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=False,
-            should_reuse_recent_context=True,
+        router_llm.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="reuse_recent",
             reason="最近片段已经包含答案",
         )
         get_llm_model.return_value.with_structured_output.return_value = router_llm
@@ -215,9 +254,8 @@ class NodesTest(TestCase):
     def test_decide_retrieval_node_does_not_reuse_recent_context_when_disabled(self, get_llm_model):
         recent_context = [KnowledgeContextItem(content="临时权限最长可以申请 30 天。")]
         router_llm = Mock()
-        router_llm.invoke.return_value = Mock(
-            should_retrieve=False,
-            should_reuse_recent_context=True,
+        router_llm.invoke.return_value = SourceRouteDecision(
+            standalone_tool_request=False, knowledge="reuse_recent",
             reason="模型误判为可复用",
         )
         get_llm_model.return_value.with_structured_output.return_value = router_llm

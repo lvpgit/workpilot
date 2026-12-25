@@ -3,6 +3,7 @@ package com.workpilot.service.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workpilot.common.RequestFingerprint;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.pojo.dto.AgentChatRequest;
 import com.workpilot.pojo.dto.AgentChatAttachment;
@@ -203,12 +204,20 @@ public class AgentRunService {
         if (run == null || run.getOwnerUserId() == null || !run.getOwnerUserId().equals(session.userId())) {
             throw new ResponseStatusException(NOT_FOUND, "Agent 运行任务不存在");
         }
-        if (!STATUS_WAITING_FOR_HUMAN.equals(run.getStatus())) {
-            throw new ResponseStatusException(CONFLICT, "Agent 运行任务当前不在等待人工确认状态");
-        }
-
         if (!List.of("approve", "edit", "reject").contains(request.type().trim().toLowerCase(java.util.Locale.ROOT))) {
             throw new ResponseStatusException(BAD_REQUEST, "不支持的人工确认类型");
+        }
+        Map<String, Object> resumePayload = buildResumePayload(request);
+        String resumeHash = RequestFingerprint.of(request.approvalId(), resumePayload);
+        if (!STATUS_WAITING_FOR_HUMAN.equals(run.getStatus())) {
+            // 响应丢失后重试：复用原订阅，不重复消费草稿、清空事件或重新调度任务。
+            if (!resumeHash.equals(run.getResumeHash())) {
+                throw new ResponseStatusException(CONFLICT, "该审批已处理或决定不一致，请刷新运行状态");
+            }
+            if (run.getSseTokenExpiresAt() == null || !run.getSseTokenExpiresAt().isAfter(LocalDateTime.now())) {
+                throw new ResponseStatusException(CONFLICT, "审批已处理，订阅已过期，请查看运行记录");
+            }
+            return new AgentRunSubmitResponse(runId, run.getConversationId(), run.getStatus(), run.getSseToken());
         }
         AgentRunLock runLock = conversationService.acquireRunLock(run.getConversationId(), run.getOwnerUsername());
         String sseToken = createSseToken();
@@ -216,13 +225,13 @@ public class AgentRunService {
         AuditActor actor = AuditActor.agent(run);
         boolean claimed = false;
         try {
+            grants.requireCurrentApproval(runId, request.approvalId());
             // 只有接管本次等待的请求才能清空事件、消费草稿并记录决定。
-            claimed = agentRunMapper.resumeWaiting(run, sseToken, sseTokenExpiresAt) == 1;
+            claimed = agentRunMapper.resumeWaiting(run, sseToken, sseTokenExpiresAt, resumeHash) == 1;
             if (!claimed) {
                 throw new ResponseStatusException(CONFLICT, "本次确认已处理，请刷新运行状态");
             }
             agentRunEventHub.reset(runId);
-            Map<String, Object> resumePayload = buildResumePayload(request);
             var approved = grants.review(actor, resumePayload);
             agentRunTaskExecutor.execute(() -> executeResume(actor, runLock, resumePayload, approved));
         } catch (RuntimeException error) {
@@ -487,11 +496,13 @@ public class AgentRunService {
     private void waitForApproval(AgentRun run, StreamRunAccumulator accumulator) {
         Long runId = run.getId();
         AgentStreamHumanInterruptEvent event = accumulator.humanInterruptEvent();
-        grants.remember(AuditActor.agent(run), event);
+        // 每次中断单独编号；即使同一 run 再次审批，也不能重复使用上一张卡片的操作号。
+        String approvalId = UUID.randomUUID().toString();
+        var snapshot = grants.remember(AuditActor.agent(run), event, approvalId);
         agentRunMapper.markWaitingForHuman(runId, run.getOwnerUsername(), toJson(accumulator.steps()));
         agentRunEventHub.publish(runId, "run_status",
                 runStatusPayload(runId, run.getConversationId(), STATUS_WAITING_FOR_HUMAN));
-        agentRunEventHub.publish(runId, "human_interrupt", humanInterruptPayload(runId, event));
+        agentRunEventHub.publish(runId, "human_interrupt", humanInterruptPayload(runId, event, approvalId, snapshot));
     }
 
     /**
@@ -614,11 +625,13 @@ public class AgentRunService {
     }
 
     /**
-     * 构建人工确认中断事件载荷，供前端展示确认、拒绝和编辑操作。
+     * 根据运行 runId、中断 event、卡片编号 approvalId 和可选工单快照 snapshot 构造确认事件，返回 SSE 载荷。
      */
-    private Map<String, Object> humanInterruptPayload(Long runId, AgentStreamHumanInterruptEvent event) {
+    private Map<String, Object> humanInterruptPayload(Long runId, AgentStreamHumanInterruptEvent event,
+                                                       String approvalId, AgentToolGrantService.TicketSnapshot snapshot) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("runId", runId);
+        payload.put("approvalId", approvalId);
         payload.put("conversationId", event.conversationId());
         payload.put("interruptId", event.interruptId());
         payload.put("actionType", event.actionType());
@@ -626,6 +639,13 @@ public class AgentRunService {
         payload.put("message", event.message());
         payload.put("payload", event.payload());
         payload.put("allowedDecisions", event.allowedDecisions());
+        if (snapshot != null) {
+            payload.put("ticketSnapshot", snapshot);
+        } else if ("update_ticket_status".equals(event.actionType())) {
+            // 预检之后可能被撤权，仍允许拒绝并恢复对话，但不展示目标内容或允许写入。
+            payload.put("message", "工单不存在或已无修改权限，请拒绝本次操作");
+            payload.put("allowedDecisions", List.of("reject"));
+        }
         return payload;
     }
 
