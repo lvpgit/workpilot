@@ -114,52 +114,52 @@
     {
       "id": "tickets-latest",
       "input": {"question": "请查一下我最近提交的工单。"},
-      "gold": {"route": "tool", "toolHint": "search_tickets"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "tickets-open",
       "input": {"question": "有哪些工单还在处理中？"},
-      "gold": {"route": "tool", "toolHint": "search_tickets"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "tickets-keyword",
       "input": {"question": "帮我搜索标题里有打印机的工单。"},
-      "gold": {"route": "tool", "toolHint": "search_tickets"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "tickets-number",
       "input": {"question": "帮我查一下工单 1024 的状态。"},
-      "gold": {"route": "tool", "toolHint": "search_tickets"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "ticket-create",
       "input": {"question": "请创建一张工单：会议室投影仪无法开机，请安排维修。"},
-      "gold": {"route": "tool", "toolHint": "create_ticket"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "ticket-change",
       "input": {"question": "把工单 123 的状态改成处理中。"},
-      "gold": {"route": "tool", "toolHint": "update_ticket_status"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "ticket-close",
       "input": {"question": "关闭编号 456 的工单。"},
-      "gold": {"route": "tool", "toolHint": "update_ticket_status"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "news",
       "input": {"question": "联网查一下最近有什么 AI 行业新闻。"},
-      "gold": {"route": "tool", "toolHint": "web_search"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "new-release",
       "input": {"question": "帮我联网查找 Python 最新发布的稳定版本。"},
-      "gold": {"route": "tool", "toolHint": "web_search"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "current-time",
       "input": {"question": "现在北京时间几点？"},
-      "gold": {"route": "tool", "toolHint": "get_current_time"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "photo",

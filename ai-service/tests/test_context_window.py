@@ -30,8 +30,8 @@ class ContextWindowTest(TestCase):
 
         self.assertEqual(6, estimate_messages_chars(messages))
 
-    def test_current_turn_keeps_its_tool_exchange(self):
-        """独立请求排除历史与摘要，保留本轮调用和结果。无入参和返回值。"""
+    def test_recent_turns_and_current_tool_exchange_coexist(self):
+        """验证预算充足时保留摘要、问答历史与本轮工具链。无入参和返回值。"""
         messages = [
             SystemMessage(content="系统"), SystemMessage(content="摘要"),
             HumanMessage(content="旧请求"), AIMessage(content="旧回答"),
@@ -39,8 +39,8 @@ class ContextWindowTest(TestCase):
             AIMessage(content="", tool_calls=[{"name": "search_tickets", "args": {}, "id": "q"}]),
             ToolMessage(content="查询结果", tool_call_id="q"),
         ]
-        window = build_llm_context_window(messages, 48, 32, 24000, current_turn_only=True)
-        self.assertEqual([messages[0], *messages[4:]], window)
+        window = build_llm_context_window(messages, 48, 32, 24000)
+        self.assertEqual(messages, window)
 
     def test_build_llm_context_window_keeps_system_and_current_user(self):
         messages = [

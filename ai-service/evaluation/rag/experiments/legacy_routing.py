@@ -11,7 +11,6 @@ class RuleDecision:
 
     route: str
     reason: str
-    tool_hint: str | None = None
 
 
 _TICKET_QUERY_KEYWORDS = (
@@ -116,11 +115,7 @@ def _classify_high_confidence_source_route(message: str) -> RuleDecision | None:
             reason="问题在查找或追问历史视觉附件资源",
         )
     if ticket:
-        return RuleDecision(
-            route="tool",
-            tool_hint="search_tickets",
-            reason="问题是工单业务数据查询，应跳过知识库检索并优先使用 search_tickets 工具",
-        )
+        return RuleDecision(route="direct", reason="工单实时数据查询无需检索知识库")
     if access:
         return RuleDecision(
             route="rag",
@@ -132,9 +127,5 @@ def _classify_high_confidence_source_route(message: str) -> RuleDecision | None:
             reason="问题涉及企业退款或售后处理规范，应检索企业内部知识库",
         )
     if _is_external_web_search_query(message):
-        return RuleDecision(
-            route="tool",
-            tool_hint="web_search",
-            reason="问题涉及外部互联网或最新信息，应跳过知识库检索并优先使用 web_search 工具",
-        )
+        return RuleDecision(route="direct", reason="外部最新信息无需检索企业知识库")
     return None

@@ -14,14 +14,13 @@ from app.agent.source_router import SourceRouteDecision
 from app.agent.state import add_conversation_turns
 from app.config import config
 from app.schemas import AgentChatRequest, KnowledgeContextItem
-from app.tools import AGENT_TOOLS
 from evaluation import DATASETS_DIR
 from evaluation.rag import OUTPUTS_DIR
 from evaluation.rag.core.dataset import DatasetModel, QueryInput, Text
 from evaluation.rag.experiments.legacy_routing import match_route_rule
 
 DEFAULT_DATASET = DATASETS_DIR / "dev-routing.json"
-Route = Literal["rag", "multimodal", "both", "reuse_recent", "tool", "direct"]
+Route = Literal["rag", "multimodal", "both", "reuse_recent", "direct"]
 ROUTES = get_args(Route)
 SEARCH = ("rag", "both")
 Mode = Literal["rules", "baseline", "probe", "probe-v2"]
@@ -54,10 +53,9 @@ class RouteInput(QueryInput):
 
 
 class RouteGold(DatasetModel):
-    """标注目标来源；工具名和是否值得改写仅在对应任务中评分。"""
+    """标注检索来源和可选的改写判断。direct 表示不检索，不限制主模型使用工具。"""
 
     route: Route
-    tool_hint: Text | None = None
     should_rewrite: StrictBool | None = None
 
 
@@ -73,10 +71,6 @@ class RouteCase(DatasetModel):
         """拒绝缺少复用证据或与目标路由矛盾的附加标注。"""
         if self.gold.route == "reuse_recent" and not self.input.recent_knowledge:
             raise ValueError("复用题必须提供最近知识片段")
-        if self.gold.route == "tool" and not self.gold.tool_hint:
-            raise ValueError("工具题必须标注 toolHint")
-        if self.gold.route == "direct" and self.gold.tool_hint:
-            raise ValueError("直接回答题不能标注 toolHint")
         if self.gold.should_rewrite is not None and self.gold.route not in SEARCH:
             raise ValueError("仅新查知识库的题可标注 shouldRewrite")
         return self
@@ -111,7 +105,6 @@ class Prediction(DatasetModel):
     raw_route: Route | None
     route: Route
     should_retrieve: bool
-    tool_hint: str | None
     reason: str
     should_rewrite: bool | None = None
 
@@ -141,7 +134,7 @@ def predict(item: RouteInput, mode: Mode) -> Prediction | None:
             return None
         return Prediction(
             origin="rule", raw_route=rule.route, route=rule.route, should_retrieve=rule.route in SEARCH,
-            tool_hint=rule.tool_hint, reason=rule.reason,
+            reason=rule.reason,
         )
 
     history = add_conversation_turns([], [turn.model_dump() for turn in item.history])
@@ -157,8 +150,6 @@ def predict(item: RouteInput, mode: Mode) -> Prediction | None:
         },
         decision_type=ProbeDecision if mode in ("probe", "probe-v2") else SourceRouteDecision,
         extra_instructions=REWRITE_PROBE_INSTRUCTIONS if mode == "probe-v2" else "",
-        # 评测没有用户委托，只提供工具说明，不绑定或调用工具，也不从题目标签推断权限。
-        tool_descriptions={tool.name: tool.description for tool in AGENT_TOOLS},
     )
 
     decision, state = result.decision, result.update
@@ -167,7 +158,7 @@ def predict(item: RouteInput, mode: Mode) -> Prediction | None:
     return Prediction(
         origin=result.origin, raw_route=decision.route if decision else None,
         route=state["source_route"], should_retrieve=state["should_retrieve"],
-        tool_hint=state["tool_hint"], reason=state["retrieval_reason"],
+        reason=state["retrieval_reason"],
         should_rewrite=decision.should_rewrite if isinstance(decision, ProbeDecision) else None,
     )
 
@@ -209,7 +200,7 @@ def compare_rewrite_probes(dataset: RoutingDataset, previous: list[Record], curr
 
 
 def build_report(records: list[Record], mode: Mode) -> str:
-    """按生效路由统计六分类、知识库二分类和可选的改写判断，列出需复查的题目。"""
+    """按生效路由统计五分类、知识库二分类和可选的改写判断，列出需复查的题目。"""
     rows = [row for row in records if row.actual is not None]
     origins = Counter(row.actual.origin for row in rows)
     lines = [
@@ -229,7 +220,7 @@ def build_report(records: list[Record], mode: Mode) -> str:
     matrix = confusion_matrix(expected, actual, labels=ROUTES)
     p, r, f1, support = precision_recall_fscore_support(expected, actual, labels=ROUTES, zero_division=0)
     lines.extend([
-        "", "## 信息来源", "",
+        "", "## 检索来源", "", "direct 表示不检索资料；主模型是否正确调用工具不在此处评分。", "",
         f"准确率 {accuracy_score(expected, actual):.1%}，Macro-F1 {f1[support > 0].mean():.1%}"
         "（仅平均有标注样本的类别，零分母按 0 计）。", "",
         "| 预期 / 实际 | " + " | ".join(ROUTES) + " | Precision | Recall | F1 |",
@@ -242,16 +233,6 @@ def build_report(records: list[Record], mode: Mode) -> str:
         "", "## 是否新查文本知识库", "",
         binary_report([route in SEARCH for route in expected], [row.actual.should_retrieve for row in rows]),
     ])
-    # 主路由和工具可以同时出现，既要发现漏选工具，也要发现咨询类问题误选工具。
-    tools = [row for row in rows if row.expected.tool_hint]
-    unexpected = sum(not row.expected.tool_hint and bool(row.actual.tool_hint) for row in rows)
-    matched = sum(row.expected.route == row.actual.route and row.expected.tool_hint == row.actual.tool_hint
-                  for row in rows)
-    lines.append(f"\n主路由和工具建议均正确 {matched}/{len(rows)}，不需要工具却建议使用 {unexpected} 题。")
-    if tools:
-        correct = sum(row.expected.tool_hint == row.actual.tool_hint for row in tools)
-        lines.append(f"工具题建议名称正确 {correct}/{len(tools)}，不代表实际调用成功。")
-
     # 规则命中、异常回退、错分到不查库的题均无可用改写判断，不拿 False 填充。
     labeled = [row for row in rows if row.expected.should_rewrite is not None]
     judged = [row for row in labeled if row.can_score_rewrite]
@@ -266,8 +247,6 @@ def build_report(records: list[Record], mode: Mode) -> str:
         issues = []
         if gold.route != pred.route:
             issues.append(f"{gold.route} → {pred.route}")
-        if gold.tool_hint != pred.tool_hint:
-            issues.append(f"工具 {gold.tool_hint or '无'} → {pred.tool_hint or '无'}")
         if row.can_score_rewrite and gold.should_rewrite != pred.should_rewrite:
             issues.append(f"改写 {gold.should_rewrite} → {pred.should_rewrite}")
         if pred.origin == "fallback":

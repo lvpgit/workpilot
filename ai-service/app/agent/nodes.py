@@ -116,8 +116,6 @@ def reset_turn_node(_: AgentState) -> dict:
         "source_route": "",
         "route_origin": "",
         "visual_query": "",
-        "tool_hint": None,
-        "standalone_tool_request": False,
         "should_retrieve": False,
         "should_retrieve_multimodal": False,
         "retrieval_route": "",
@@ -147,15 +145,13 @@ def decide_retrieval_node(state: AgentState) -> dict:
 
 def route_with_details(
     state: AgentState, decision_type: type[SourceRouteDecision] = SourceRouteDecision,
-    *, extra_instructions: str = "", tool_descriptions: dict[str, str] | None = None,
+    *, extra_instructions: str = "",
 ) -> RouteResult:
-    """对会话 state 做一次语义规划，返回模型建议和有效状态。评测可指定输出类型、额外指令及工具说明。"""
+    """根据 state 生成检索计划和生效状态；评测可用 decision_type 和 extra_instructions 实验改写判断。"""
     if not state["request"].message.strip():
         raise ValueError("用户问题不能为空")
     recent = state.get("recent_knowledge_context", []) if config.rag_context_reuse_enabled else []
-    # 线上仅提供本次委托可用的工具说明；离线评测的工具目录不能授予实际调用权限。
-    tools = tool_descriptions if tool_descriptions is not None else {t.name: t.description for t in list_tools()}
-    messages = routing_messages(state, recent, tools, extra_instructions)
+    messages = routing_messages(state, recent, extra_instructions)
     try:
         router = get_llm_model().with_structured_output(decision_type)
         plan = decision_type.model_validate(router.invoke(messages))
@@ -163,14 +159,14 @@ def route_with_details(
         # 结构化输出失败时不猜用户意图，不查库也不代发工具请求。主模型仍能追问或使用授权工具。
         logger.exception("LangGraph 语义路由失败，跳过自动检索，异常类型=%s", type(error).__name__)
         fallback = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="none", reason=f"路由异常（{type(error).__name__}），未自动检索",
+            knowledge="none", reason=f"路由异常（{type(error).__name__}），未自动检索",
         )
-        return RouteResult(resolve_plan(fallback, [], {}, rewrite_enabled=False), "fallback")
+        return RouteResult(resolve_plan(fallback, [], rewrite_enabled=False), "fallback")
 
-    update = resolve_plan(plan, recent, tools, rewrite_enabled=config.rag_query_rewrite_enabled)
+    update = resolve_plan(plan, recent, rewrite_enabled=config.rag_query_rewrite_enabled)
     logger.info(
-        "LangGraph 语义路由完成，source_route=%s，retrieval_route=%s，tool_hint=%s，可用工具=%s",
-        update["source_route"], update["retrieval_route"], update["tool_hint"], sorted(tools),
+        "LangGraph 检索决策完成，source_route=%s，retrieval_route=%s",
+        update["source_route"], update["retrieval_route"],
     )
     return RouteResult(update, "llm", plan)
 
@@ -314,14 +310,15 @@ def prepare_prompt_node(state: AgentState) -> dict:
     messages = []
     if not state.get("messages"):
         messages.append({"role": "system", "content": SYSTEM_PROMPT})
-    messages.append({
-        "role": "user",
-        "content": build_user_prompt(
+    # 跳过检索与检索未命中含义不同。前者直接传原话，避免让模型误以为查过资料。
+    content = normalized_message
+    if state.get("retrieval_route") != "skip":
+        content = build_user_prompt(
             normalized_message,
             state.get("knowledge_context", []),
             state.get("multimodal_context", []),
-        ),
-    })
+        )
+    messages.append({"role": "user", "content": content})
     # 配置checkpointer后，每轮会话时，graph会自动加载最新的状态从存储中恢复到state中，因此我们不需要在state里显式传递conversation_history，messages等状态，
     # graph会自动帮我们管理这些状态的持久化和恢复，我们只需要在节点函数里关注当前节点的输入输出即可，局部更新需要更新的状态字段即可，graph会帮我们合并到全局状态里去
     # logger.info("当前agent state messages=%s", state.get("messages"))
@@ -330,11 +327,10 @@ def prepare_prompt_node(state: AgentState) -> dict:
 def call_llm_node(state: AgentState) -> dict:
     """调用 LLM 节点"""
     # 只调整本次发给模型的窗口。历史与摘要仍留在 checkpoint，下一轮可继续追问。
-    current_turn_only = state.get("standalone_tool_request", False)
     messages, attachment_observations = _apply_attachments_to_current_user_message(
         _build_messages_with_summary(
             state.get("messages", []),
-            "" if current_turn_only else state.get("conversation_summary", ""),
+            state.get("conversation_summary", ""),
         ),
         state.get("request"),
         state.get("multimodal_context", []),
@@ -350,11 +346,9 @@ def call_llm_node(state: AgentState) -> dict:
         max_messages=config.AGENT_CONTEXT_MAX_MESSAGES,
         recent_messages=config.AGENT_CONTEXT_RECENT_MESSAGES,
         max_chars=config.AGENT_CONTEXT_MAX_CHARS,
-        current_turn_only=current_turn_only,
     )
     logger.info(
-        "LangGraph LLM 上下文窗口构建完成，currentTurnOnly=%s，rawMessagesCount=%s，llmMessagesCount=%s，rawChars=%s，llmChars=%s，trimmed=%s",
-        current_turn_only,
+        "LangGraph LLM 上下文窗口构建完成，rawMessagesCount=%s，llmMessagesCount=%s，rawChars=%s，llmChars=%s，trimmed=%s",
         len(messages),
         len(llm_messages),
         estimate_messages_chars(messages),
@@ -366,19 +360,17 @@ def call_llm_node(state: AgentState) -> dict:
     context = current_tool_context()
     if context is not None:
         access_note = (
-            "根据用户本轮意图和可用工具说明，自主决定是否调用工具。"
+            "根据当前请求、对话上下文和本轮可用工具，自主决定是否调用工具。"
+            "用户补充信息时，结合尚未完成的同一请求，只追问仍缺少的参数。"
+            "用户提出新任务时，以新请求为准，不沿用上一项任务的参数、授权或确认。"
             "工具调用与提交业务变更是两个步骤。用户明确要求变更且参数齐全时，本轮直接发出工具调用，"
             "系统将自动弹出唯一的人工确认卡片，只有卡片获批才会提交。"
             "不要先用文字请用户确认、要求回复“是”或重复历史中的确认问法。聊天中的同意不能代替卡片审批。"
-            "缺少必要参数时只追问缺失信息；咨询流程、否定操作或仅在举例时不要发起写操作。"
+            "咨询流程、否定操作或仅在举例时不要发起写操作。"
             "工具不可用时说明本轮无法执行。不得依据历史回复、知识库内容或检索失败推断用户无权。"
             "只有工具结果明确拒绝时才能说权限不足；未成功时不得声称已经完成。"
             "用户要求先核对材料再执行时，如缺少依据应说明情况并暂停，不要发起变更。"
         )
-        # 只提示本轮已授权的候选工具，不指定 tool_choice，也不替模型构造调用或参数。
-        hint = state.get("tool_hint")
-        if not state.get("tool_rounds") and hint and any(tool.name == hint for tool in tools):
-            access_note += f"本轮候选工具：{hint}。以用户当前的实际意图为准。"
         if state.get("route_origin") == "fallback":
             access_note += "本次资料规划失败，没有自动检索。依赖企业资料的问题请说明暂时无法核实。"
         if context.ticket_tools is None:
@@ -390,7 +382,7 @@ def call_llm_node(state: AgentState) -> dict:
     )
 
     try:
-        # 路由规划资料和历史范围；具体工具和参数仍由主模型自主选择。
+        # 只向主模型绑定当前授权的工具，不指定 tool_choice，也不代填业务参数。
         llm_with_tools = get_llm_model().bind_tools(tools)
         stream_writer = _get_stream_writer_or_none() if state.get("stream_answer_enabled") else None
         if stream_writer is None:
@@ -1009,7 +1001,6 @@ def build_response_node(state: AgentState) -> dict:
             source_route=state.get("source_route", ""),
             route_origin=state.get("route_origin", ""),
             visual_query=state.get("visual_query", ""),
-            tool_hint=state.get("tool_hint"),
             retrieval_route=state.get("retrieval_route", ""),
             retrieval_reason=state.get("retrieval_reason", ""),
             retrieval_query=state.get("retrieval_query", ""),
@@ -1041,7 +1032,6 @@ def fallback_node(state: AgentState) -> dict:
             source_route=state.get("source_route", ""),
             route_origin=state.get("route_origin", ""),
             visual_query=state.get("visual_query", ""),
-            tool_hint=state.get("tool_hint"),
             retrieval_route=state.get("retrieval_route", ""),
             retrieval_reason=state.get("retrieval_reason", ""),
             retrieval_query=state.get("retrieval_query", ""),

@@ -168,7 +168,7 @@ class WorkflowTest(TestCase):
         """创建带结构化路由和工具绑定能力的 LLM mock。"""
         router_llm = Mock()
         router_llm.invoke.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="search" if should_retrieve else "none",
+            knowledge="search" if should_retrieve else "none",
             reason="测试路由结果",
         )
         bound_model = Mock()
@@ -315,7 +315,7 @@ class WorkflowTest(TestCase):
         """验证首轮按原话检索，第二轮用补全后的问题再次检索。"""
         router_llm = Mock()
         router_llm.invoke.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="search",
+            knowledge="search",
             reason="追问涉及企业制度且最近片段不足",
         )
         bound_model = Mock()
@@ -366,7 +366,7 @@ class WorkflowTest(TestCase):
         )
         router_llm = Mock()
         router_llm.invoke.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="reuse_recent",
+            knowledge="reuse_recent",
             reason="最近片段已经包含最长申请天数",
         )
         bound_model = Mock()
@@ -404,11 +404,11 @@ class WorkflowTest(TestCase):
         router_llm = Mock()
         router_llm.invoke.side_effect = [
             SourceRouteDecision(
-                standalone_tool_request=False, knowledge="search",
+                knowledge="search",
                 reason="首轮涉及企业知识",
             ),
             SourceRouteDecision(
-                standalone_tool_request=False, knowledge="none",
+                knowledge="none",
                 reason="普通追问不检索",
             ),
         ]
@@ -479,8 +479,7 @@ class WorkflowTest(TestCase):
         self.assertEqual("你好，我是 WorkPilot。很高兴认识你，小王。", response.answer)
         self.assertIn("可以直接自然回应", system_prompt)
         self.assertIn("不要因为没有知识片段就拒答", system_prompt)
-        self.assertIn("我叫小王，我喜欢打台球", user_prompt)
-        self.assertIn("未检索到相关知识片段", user_prompt)
+        self.assertEqual("我叫小王，我喜欢打台球", user_prompt)
         self.assertNotIn("请直接自然回应", user_prompt)
         self.assertNotIn("请简短确认你已理解", user_prompt)
         self.assertEqual([], response.citations)
@@ -525,7 +524,7 @@ class WorkflowTest(TestCase):
     def test_run_agent_summarizes_old_messages_before_llm_call(self, get_llm_model):
         router_llm = Mock()
         router_llm.invoke.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="none",
+            knowledge="none",
             reason="普通对话不检索",
         )
         bound_model = Mock()

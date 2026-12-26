@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 STREAM_STEP_LABELS = {
     "reset_turn": "初始化本轮状态",
-    "decide_retrieval": "判断本轮需要的信息来源",
+    "decide_retrieval": "判断本轮是否需要检索资料",
     "rewrite_retrieval_query": "准备检索问题",
     "retrieve_knowledge": "检索知识库",
     "retrieve_multimodal_assets": "检索历史视觉资源",
@@ -302,7 +302,7 @@ def _extract_step_observations(node: str, update: Any) -> list[str]:
 
     # 审批暂停时还没有最终 steps，只推送路由标签，不暴露原始材料、参数或委托凭据。
     if node == "decide_retrieval":
-        fields = ("source_route", "retrieval_route", "route_origin", "tool_hint")
+        fields = ("source_route", "retrieval_route", "route_origin")
         return [f"{key}={update[key]}" for key in fields if update.get(key)]
 
     observations = update.get("tool_observations")

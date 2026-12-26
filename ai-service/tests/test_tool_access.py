@@ -32,9 +32,7 @@ class ToolAccessTest(TestCase):
         self.http = self.enterContext(patch("app.agent.tool_context.urlopen"))
         self.model = self.enterContext(patch("app.agent.nodes.get_llm_model")).return_value
         self.router = self.model.with_structured_output.return_value.invoke
-        self.router.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="none", tool_hint=READ, reason="查询业务数据"
-        )
+        self.router.return_value = SourceRouteDecision(knowledge="none", reason="无需查库")
         self.bound = self.model.bind_tools.return_value
         self.update = self.enterContext(patch("app.tools.update_ticket_status._update_ticket_status_in_backend"))
         self.create = self.enterContext(patch("app.agent.nodes.create_ticket"))
@@ -53,11 +51,8 @@ class ToolAccessTest(TestCase):
         return self.graph.invoke({"request": request}, self.config, context=ToolContext("initial"))
 
     def test_model_requests_status_confirmation_in_stream(self):
-        """验证路由和主模型使用同一批授权工具，只有模型生成调用才发起审批。无入参和返回值。"""
+        """独立操作保留历史，只由主模型根据授权工具提出本轮审批。无入参和返回值。"""
         self.http.return_value = self.access(READ, CHANGE)
-        self.router.return_value = SourceRouteDecision(
-            knowledge="none", tool_hint=CHANGE, standalone_tool_request=True, reason="工单与目标状态明确",
-        )
         # 复现同一会话里曾出现过“先回复是”的错误示范。
         prior = "请回复“是”，我将为您发起变更请求。"
         self.graph.update_state(self.config, {
@@ -77,20 +72,21 @@ class ToolAccessTest(TestCase):
         ):
             events = list(workflow.run_agent_stream(request, ToolContext("initial")))
 
-        # 路由只读工具说明，不执行操作；主模型看到用户原话和完整的授权工具列表。
+        # 路由只看检索输入；工具绑定与历史窗口均由主模型节点处理。
         router_messages = self.router.call_args.args[0]
-        self.assertIn(CHANGE, router_messages[0]["content"])
+        self.assertNotIn(CHANGE, router_messages[0]["content"])
         self.assertNotIn(CREATE, router_messages[0]["content"])
         self.assertIn(request.message, router_messages[1]["content"])
         self.assertIn("将 7 号工单改为已解决", router_messages[1]["content"])
         self.assertNotIn(prior, router_messages[1]["content"])
         sent = self.bound.stream.call_args.args[0]
-        self.assertEqual(["system", "system", "human"], [message.type for message in sent])
+        self.assertEqual(["system", "system", "system", "human", "ai", "human"], [m.type for m in sent])
         self.assertEqual("系统规则", sent[1].content)
-        self.assertIn(request.message, sent[-1].content)
-        self.assertIn(prior, [m.content for m in self.graph.get_state(self.config).values["messages"]])
+        self.assertIn("过去的操作曾要求先口头确认", sent[2].content)
+        self.assertEqual(prior, sent[-2].content)
+        self.assertEqual(request.message, sent[-1].content)
         instruction = sent[0].content
-        self.assertIn("本轮候选工具：update_ticket_status", instruction)
+        self.assertNotIn("本轮候选工具", instruction)
         self.assertIn("不要先用文字请用户确认", instruction)
         bound = self.model.bind_tools.call_args
         self.assertNotIn("tool_choice", bound.kwargs)
@@ -98,9 +94,9 @@ class ToolAccessTest(TestCase):
         retrieve.assert_not_called()
         steps = [event["message"] for event in events if event["type"] == "step"]
         self.assertIn("route_origin=llm", steps)
-        self.assertIn("source_route=tool", steps)
+        self.assertIn("source_route=direct", steps)
         self.assertIn("retrieval_route=skip", steps)
-        self.assertIn("tool_hint=update_ticket_status", steps)
+        self.assertFalse(any(step.startswith("tool_hint=") for step in steps))
         self.assertNotIn("tool_call=update_ticket_status", steps)
         self.assertTrue(self.http.call_args.args[0].full_url.endswith("/tickets/access?ticketId=12"))
         self.assertFalse(any(event["type"] == "answer_delta" for event in events))
@@ -109,13 +105,38 @@ class ToolAccessTest(TestCase):
         self.assertEqual(args, events[-1]["payload"])
         self.update.assert_not_called()
 
-    def test_followup_keeps_history_after_standalone_request(self):
-        """在同一个会话连续提问，验证独立请求的窗口不会影响下轮指代。无入参和返回值。"""
-        self.http.return_value = self.access(READ, CHANGE)
-        self.router.side_effect = [
-            SourceRouteDecision(knowledge="none", tool_hint=READ, standalone_tool_request=True, reason="独立问题"),
-            SourceRouteDecision(standalone_tool_request=False, knowledge="none", tool_hint=CHANGE, reason="需要上轮工单编号"),
+    def test_create_ticket_keeps_parameters_across_turns(self):
+        """复现连续补充工单字段的三轮对话，验证窗口和审批数据，无入参和返回值。"""
+        self.http.return_value = self.access(CREATE)
+        title = "测试2026-12-26-v1"
+        questions = [f"帮我创建一个{title}的工单", "工单描述：测试，URGENT", f"标题：{title}"]
+        replies = ["请提供工单描述和优先级。", "请提供工单标题。"]
+        args = {"title": title, "description": "测试", "priority": "URGENT"}
+        # 故意模拟重复追问，分别检查第二、三轮的模型输入，不能只检查最终的模拟回答。
+        self.bound.invoke.side_effect = [
+            AIMessage(content=replies[0]), AIMessage(content=replies[1]),
+            AIMessage(content="", tool_calls=[{"name": CREATE, "id": "create", "args": args}]),
         ]
+        history = []
+        with patch("app.agent.nodes.retrieve_knowledge") as retrieve:
+            for index, question in enumerate(questions):
+                request = AgentChatRequest(conversation_id="access-test", message=question)
+                result = self.graph.invoke({"request": request}, self.config, context=ToolContext("initial"))
+                sent = self.bound.invoke.call_args.args[0]
+                history.append(question)
+                self.assertEqual(history, [m.content for m in sent if m.type in {"human", "ai"}])
+                if index < len(replies):
+                    self.assertFalse(result.get("__interrupt__"))
+                    history.append(replies[index])
+        retrieve.assert_not_called()
+        self.assertEqual(3, self.router.call_count)
+        self.assertEqual(3, self.bound.invoke.call_count)
+        self.assertEqual(args, result["__interrupt__"][0].value["payload"])
+        self.create.invoke.assert_not_called()
+
+    def test_followup_keeps_previous_ticket_reference(self):
+        """在同一会话连续提问，验证追问能看到上一轮工单编号。无入参和返回值。"""
+        self.http.return_value = self.access(READ, CHANGE)
         self.bound.invoke.return_value = AIMessage(content="工单编号是 12。")
         for question in ("查一下工单 12", "把刚才那张改为处理中"):
             request = AgentChatRequest(conversation_id="access-test", message=question)
@@ -131,9 +152,6 @@ class ToolAccessTest(TestCase):
     def test_no_change_receipt_survives_stream_and_history(self):
         """审批前已被网页改到目标状态时，核验流式回执、最终结果和历史消息一致。无入参和返回值。"""
         self.http.return_value = self.access(READ, CHANGE)
-        self.router.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="none", tool_hint=CHANGE, reason="请求变更"
-        )
         self.bound.stream.return_value = [AIMessageChunk(content="", tool_calls=[{
             "id": "change", "name": CHANGE, "args": {"ticket_id": 12, "status": "RESOLVED"},
         }])]
@@ -182,12 +200,34 @@ class ToolAccessTest(TestCase):
                 self.assertEqual(outcome, result["outcome"])
                 self.assertEqual(outcome == "SUCCESS", result["updated"])
 
-    def test_tool_hint_does_not_force_a_write(self):
-        """即使路由建议修改，也不能替没有返回工具调用的模型发起审批。无入参和返回值。"""
+    def test_topic_change_does_not_force_a_write(self):
+        """从建单切换到制度咨询时，检索新问题，不能根据旧请求发起审批。无入参和返回值。"""
+        self.http.return_value = self.access(CREATE)
+        prior = AgentChatRequest(conversation_id="access-test", message="帮我建一张工单")
+        self.bound.invoke.return_value = AIMessage(content="请提供标题、描述和优先级。")
+        self.graph.invoke({"request": prior}, self.config, context=ToolContext("initial"))
+
+        # 仍保留上轮问答，新的检索计划只决定要查的资料。
+        self.router.return_value = SourceRouteDecision(knowledge="search", reason="临时权限期限需要查制度")
+        self.bound.invoke.return_value = AIMessage(content="当前没有足够的制度依据。")
+        request = AgentChatRequest(conversation_id="access-test", message="先不建了，公司临时权限最长几天？")
+        with (
+            patch("app.agent.nodes.rewrite_retrieval_query", return_value="临时权限最长期限"),
+            patch("app.agent.nodes.retrieve_knowledge", return_value=[]) as retrieve,
+            patch.object(config, "rag_query_rewrite_enabled", True),
+        ):
+            result = self.graph.invoke({"request": request}, self.config, context=ToolContext("initial"))
+        retrieve.assert_called_once()
+        sent = self.bound.invoke.call_args.args[0]
+        self.assertEqual(prior.message, sent[-3].content)
+        self.assertIn(request.message, sent[-1].content)
+        self.assertIn("未检索到相关知识片段", sent[-1].content)
+        self.assertFalse(result.get("__interrupt__"))
+        self.create.invoke.assert_not_called()
+
+    def test_skip_does_not_force_a_write(self):
+        """未检索时也不能替没有返回工具调用的模型发起审批。无入参和返回值。"""
         self.http.return_value = self.access(READ, CHANGE)
-        self.router.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="none", tool_hint=CHANGE, reason="请求变更"
-        )
         self.bound.invoke.return_value = AIMessage(content="请确认要处理的是哪张工单。")
         request = AgentChatRequest(conversation_id="access-test", message="请把工单 12 改为处理中")
         result = self.graph.invoke({"request": request}, self.config, context=ToolContext("initial"))
@@ -291,7 +331,7 @@ class ToolAccessTest(TestCase):
         self.create.invoke.assert_not_called()
 
     def test_executor_rechecks_access_and_keeps_non_ticket_tools(self):
-        """预检服务故障时，路由、绑定和执行均关闭工单能力，其他工具仍可用。"""
+        """预检服务故障时，绑定和执行均关闭工单能力，其他工具仍可用。"""
         self.http.side_effect = TimeoutError()
         context = ToolContext("offline")
         tool = Mock()

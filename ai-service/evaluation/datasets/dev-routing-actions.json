@@ -3,22 +3,22 @@
     {
       "id": "ticket-status-with-date",
       "input": {"question": "帮我将编号为12的测试2026-12-25工单改为处理中"},
-      "gold": {"route": "tool", "toolHint": "update_ticket_status"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "ticket-title-refund",
       "input": {"question": "请把标题为“退款超时”的 31 号工单改成处理中。"},
-      "gold": {"route": "tool", "toolHint": "update_ticket_status"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "ticket-title-access",
       "input": {"question": "请创建一张工单：VPN 权限申请提交后报错，请帮忙排查。"},
-      "gold": {"route": "tool", "toolHint": "create_ticket"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "ticket-search",
       "input": {"question": "查一下我提交的退款异常工单中，哪些还在处理中？"},
-      "gold": {"route": "tool", "toolHint": "search_tickets"}
+      "gold": {"route": "direct"}
     },
     {
       "id": "ticket-policy",
@@ -43,7 +43,7 @@
     {
       "id": "ticket-and-policy",
       "input": {"question": "查一下 19 号工单的状态，并说明公司制度对这一状态的处理时限有什么要求。"},
-      "gold": {"route": "rag", "toolHint": "search_tickets"}
+      "gold": {"route": "rag"}
     },
     {
       "id": "past-evidence",
@@ -58,6 +58,47 @@
     {
       "id": "approval-consultation",
       "input": {"question": "按公司的工单流程，谁可以批准关闭工单？我只是咨询，不要操作。"},
+      "gold": {"route": "rag"}
+    },
+    {
+      "id": "ticket-fill-description",
+      "input": {
+        "history": [
+          {"userMessage": "帮我创建一个测试2026-12-26-v1的工单", "assistantAnswer": "请提供工单描述和优先级。"}
+        ],
+        "question": "工单描述：测试，URGENT"
+      },
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "ticket-repeat-title",
+      "input": {
+        "history": [
+          {"userMessage": "帮我创建一个测试2026-12-26-v1的工单", "assistantAnswer": "请提供工单描述和优先级。"},
+          {"userMessage": "工单描述：测试，URGENT", "assistantAnswer": "请提供工单标题。"}
+        ],
+        "question": "标题：测试2026-12-26-v1"
+      },
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "independent-operation-after-policy",
+      "input": {
+        "history": [
+          {"userMessage": "公司账号锁定后如何解锁？", "assistantAnswer": "需要按账号管理制度处理。"}
+        ],
+        "question": "把 12 号工单改为处理中。"
+      },
+      "gold": {"route": "direct"}
+    },
+    {
+      "id": "switch-from-ticket-to-policy",
+      "input": {
+        "history": [
+          {"userMessage": "帮我新建一个工单。", "assistantAnswer": "请提供标题、描述和优先级。"}
+        ],
+        "question": "先不建了。按公司规定，临时权限最长能申请几天？"
+      },
       "gold": {"route": "rag"}
     }
   ]

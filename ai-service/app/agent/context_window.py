@@ -18,12 +18,10 @@ def build_llm_context_window(
     max_messages: int,
     recent_messages: int,
     max_chars: int,
-    *,
-    current_turn_only: bool = False,
 ) -> list[Any]:
     """构建发送给 LLM 的受控上下文窗口。
 
-    current_turn_only 为真时只返回必保消息，否则按条数和字符预算补充历史。
+    按条数和字符预算补充历史，检索决策不参与窗口选择。
     该函数不会修改传入的原始 messages。裁剪优先保留：
     - 首条 system prompt；
     - 当前轮最近的 user message；
@@ -51,10 +49,7 @@ def build_llm_context_window(
     normalized_max_chars = max(1, max_chars)
 
     required_indices = _required_message_indices(messages)
-    selected_indices = required_indices.copy()
-    # 独立操作不重放旧问答，但必须保留本轮的工具调用和结果。
-    if not current_turn_only:
-        selected_indices.update(range(max(0, len(messages) - normalized_recent_messages), len(messages)))
+    selected_indices = required_indices.union(range(max(0, len(messages) - normalized_recent_messages), len(messages)))
 
     selected_indices = _drop_oldest_optional_by_count(
         messages,

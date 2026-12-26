@@ -17,7 +17,6 @@ def build_steps(
     source_route: str = "",
     route_origin: str = "",
     visual_query: str = "",
-    tool_hint: str | None = None,
     retrieval_route: str = "",
     retrieval_reason: str = "",
     retrieval_query: str = "",
@@ -27,14 +26,12 @@ def build_steps(
 ) -> list[str]:
     """构建前端展示的执行步骤，并附带结构化检索观测信息。"""
     steps = [
-        "识别用户意图",
+        "判断本轮是否需要检索资料",
         f"source_route={source_route or 'unknown'}",
         f"retrieval_route={retrieval_route or 'unknown'}",
     ]
     if route_origin:
         steps.append(f"route_origin={route_origin}")
-    if tool_hint:
-        steps.append(f"tool_hint={tool_hint}")
     if retrieval_reason:
         steps.append(f"retrieval_reason={retrieval_reason}")
     if retrieval_query:

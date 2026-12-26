@@ -79,9 +79,9 @@ class EndToEndTest(TestCase):
         self.assertEqual(self.report()["summary"]["validCounts"]["faithfulness"], 0)
 
     def test_wrong_route_and_abstention(self):
-        """误走工具分支时不强行检索，拒答结果与正常问答指标分别统计。"""
+        """误判为不检索时不强行检索，拒答结果与正常问答指标分别统计。"""
         self.dataset.cases.append(load_dataset(DATASETS_DIR / "dev-workpilot.json").cases[-1])
-        self.route.return_value.update.update(source_route="tool", should_retrieve=False)
+        self.route.return_value.update.update(source_route="direct", should_retrieve=False)
         self.assertEqual(execute(self.dataset, self.folder, 2, False), 0)
         self.search.assert_not_called()
         self.rewrite.assert_not_called()

@@ -29,8 +29,6 @@ class AgentState(TypedDict, total=False):
     source_route: str
     route_origin: str
     visual_query: str
-    tool_hint: str | None
-    standalone_tool_request: bool
     should_retrieve: bool
     should_retrieve_multimodal: bool
     retrieval_route: str

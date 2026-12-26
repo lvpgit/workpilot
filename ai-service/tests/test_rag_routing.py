@@ -35,7 +35,7 @@ class RoutingTest(TestCase):
             self.assertNotEqual(case.input.recent_knowledge, other.input.recent_knowledge)
 
     def test_invalid_gold(self):
-        """拒绝无证据复用、缺失工具名、无关改写标注和重复题号。"""
+        """拒绝无证据复用、旧工具路由、无关改写标注和重复题号。"""
         for gold in [{"route": "reuse_recent"}, {"route": "tool"}, {"route": "direct", "shouldRewrite": False}]:
             with self.assertRaises(ValidationError):
                 RouteCase.model_validate({"id": "x", "input": {"question": "你好"}, "gold": gold})
@@ -64,7 +64,7 @@ class RoutingTest(TestCase):
             with self.subTest(question=question):
                 self.assertIsNone(predict(RouteInput(question=question), "rules"))
         self.assertEqual(predict(RouteInput(question="之前上传的截图里有什么？"), "rules").route, "multimodal")
-        self.assertEqual(predict(RouteInput(question="查一下最近的工单"), "rules").tool_hint, "search_tickets")
+        self.assertEqual(predict(RouteInput(question="查一下最近的工单"), "rules").route, "direct")
         model.assert_not_called()
 
     @patch("app.agent.nodes.get_llm_model")
@@ -72,7 +72,7 @@ class RoutingTest(TestCase):
         """双路题在完整评测中由模型选来源，而不是由规则先后顺序决定。"""
         invoke = model.return_value.with_structured_output.return_value.invoke
         invoke.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="search", visual_query="之前的截图", reason="读取图片并对照制度"
+            knowledge="search", visual_query="之前的截图", reason="读取图片并对照制度"
         )
         for case in self.cases.values():
             if case.gold.route == "both":
@@ -89,7 +89,7 @@ class RoutingTest(TestCase):
             item = self.cases[case_id].input
             self.assertIsNone(predict(item, "rules"))
             invoke.return_value = SourceRouteDecision(
-                standalone_tool_request=False, knowledge=knowledge, reason="检查片段是否包含下一步操作"
+                knowledge=knowledge, reason="检查片段是否包含下一步操作"
             )
             route = "rag" if knowledge == "search" else "reuse_recent"
             prediction = predict(item, "baseline")
@@ -105,7 +105,7 @@ class RoutingTest(TestCase):
         self.assertEqual("rule", predict(item, "rules").origin)
         model.assert_not_called()
         invoke = model.return_value.with_structured_output.return_value.invoke
-        invoke.return_value = SourceRouteDecision(standalone_tool_request=False, knowledge="search", reason="查制度")
+        invoke.return_value = SourceRouteDecision(knowledge="search", reason="查制度")
         prediction = predict(item, "baseline")
         self.assertEqual(("llm", "rag"), (prediction.origin, prediction.route))
         self.assertNotIn(item.recent_knowledge[0].content, invoke.call_args.args[0][-1]["content"])
@@ -118,7 +118,7 @@ class RoutingTest(TestCase):
         structured = model.return_value.with_structured_output
         invoke = structured.return_value.invoke
         invoke.return_value = SourceRouteDecision(
-            standalone_tool_request=False, knowledge="reuse_recent", reason="已有保存期限"
+            knowledge="reuse_recent", reason="已有保存期限"
         )
         result = predict(case.input, "baseline")
         structured.assert_called_once_with(SourceRouteDecision)
@@ -134,7 +134,7 @@ class RoutingTest(TestCase):
     def test_effective_route_and_fallback(self, model):
         """模型选复用却无片段时改查库；路由异常单独标记，不猜测资料来源。"""
         invoke = model.return_value.with_structured_output.return_value.invoke
-        invoke.return_value = SourceRouteDecision(standalone_tool_request=False, knowledge="reuse_recent", reason="复用")
+        invoke.return_value = SourceRouteDecision(knowledge="reuse_recent", reason="复用")
         item = RouteInput(question="公司会议室怎么预订？")
         result = predict(item, "baseline")
         self.assertEqual((result.raw_route, result.route, result.origin), ("reuse_recent", "rag", "llm"))
@@ -149,7 +149,7 @@ class RoutingTest(TestCase):
         """双路错分成知识库仍算查库命中；规则未判断改写时不应计为负例。"""
         structured = model.return_value.with_structured_output
         structured.return_value.invoke.return_value = ProbeDecision(
-            standalone_tool_request=False, knowledge="search", reason="查库", should_rewrite=True
+            knowledge="search", reason="查库", should_rewrite=True
         )
         case = self.cases["insufficient-export"]
         result = predict(case.input, "probe")
@@ -177,9 +177,9 @@ class RoutingTest(TestCase):
         structured = model.return_value.with_structured_output
         invoke = structured.return_value.invoke
         invoke.side_effect = [
-            SourceRouteDecision(standalone_tool_request=False, knowledge="search", reason="查制度"),
-            ProbeDecision(standalone_tool_request=False, knowledge="search", reason="查制度", should_rewrite=False),
-            ProbeDecision(standalone_tool_request=False, knowledge="search", reason="查制度", should_rewrite=True),
+            SourceRouteDecision(knowledge="search", reason="查制度"),
+            ProbeDecision(knowledge="search", reason="查制度", should_rewrite=False),
+            ProbeDecision(knowledge="search", reason="查制度", should_rewrite=True),
         ]
         results = [predict(item, mode) for mode in ("baseline", "probe", "probe-v2")]
         self.assertEqual([result.should_rewrite for result in results], [None, False, True])
@@ -192,20 +192,29 @@ class RoutingTest(TestCase):
         self.assertEqual(new[1:], old[1:])
 
     @patch("app.agent.nodes.get_llm_model")
-    def test_operation_dataset_scores_tool_and_knowledge_together(self, model):
-        """验证模型桩 model 的工具建议与主路由分别评分，不实际操作工单，无返回值。"""
+    def test_operation_dataset_only_scores_retrieval(self, model):
+        """用模型桩 model 验证业务问题只评检索选择，不传工具目录，无返回值。"""
         path = DEFAULT_DATASET.with_name("dev-routing-actions.json")
         suite = RoutingDataset.model_validate_json(path.read_text(encoding="utf-8"))
         case = next(case for case in suite.cases if case.id == "ticket-and-policy")
         invoke = model.return_value.with_structured_output.return_value.invoke
-        invoke.return_value = SourceRouteDecision(standalone_tool_request=False, knowledge="search", reason="漏选业务数据")
+        invoke.return_value = SourceRouteDecision(knowledge="search", reason="需查制度")
         prediction = predict(case.input, "baseline")
-        self.assertIn("search_tickets", invoke.call_args.args[0][0]["content"])
+        self.assertNotIn("search_tickets", invoke.call_args.args[0][0]["content"])
         record = Record(id=case.id, question=case.input.question, expected=case.gold, actual=prediction)
         report = build_report([record], "baseline")
         self.assertIn("准确率 100.0%", report)
-        self.assertIn("主路由和工具建议均正确 0/1", report)
-        self.assertIn("工具 search_tickets → 无", report)
+        self.assertNotIn("工具建议", report)
+        self.assertNotIn("toolHint", prediction.model_dump(by_alias=True))
+
+        # 连续补充标题、描述的样例必须把前两轮用户信息交给路由，不能只传最后一句。
+        followup = next(case for case in suite.cases if case.id == "ticket-repeat-title")
+        invoke.return_value = SourceRouteDecision(knowledge="none", reason="补充参数")
+        self.assertEqual("direct", predict(followup.input, "baseline").route)
+        prompt = invoke.call_args.args[0][1]["content"]
+        self.assertIn("帮我创建一个测试2026-12-26-v1的工单", prompt)
+        self.assertIn("工单描述：测试，URGENT", prompt)
+        self.assertIn(followup.input.question, prompt)
 
     def test_probe_comparison_matches_ids_and_excludes_unjudged_cases(self):
         """用交集比较新旧判断和历史基线，不把漏查、缺失预测或标注变化当成收益。"""
@@ -216,7 +225,7 @@ class RoutingTest(TestCase):
             """按题目和模拟预测生成记录，None 代表路由跳过文本检索。"""
             actual = Prediction(
                 origin="llm", raw_route=case.gold.route, route="direct" if rewrite is None else "rag",
-                should_retrieve=rewrite is not None, tool_hint=None, reason="测试", should_rewrite=rewrite,
+                should_retrieve=rewrite is not None, reason="测试", should_rewrite=rewrite,
             )
             return Record(id=case.id, question=case.input.question, expected=case.gold, actual=actual)
 
