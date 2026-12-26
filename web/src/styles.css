@@ -133,6 +133,23 @@ textarea {
   color: #111827;
 }
 
+.inbox-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.unread-count {
+  min-width: 20px;
+  padding: 2px 5px;
+  background: #215ec2;
+  color: #fff;
+  border-radius: 12px;
+  font-size: 12px;
+  text-align: center;
+}
+
 .content {
   min-height: 0;
   height: 100vh;
@@ -426,23 +443,49 @@ textarea {
 }
 
 @media (max-width: 860px) {
-  .app-shell:has(.ticket-page) {
+  .app-shell:has(.ticket-page, .inbox-page) {
     grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .app-shell:has(.ticket-page) :is(.sidebar, .content) {
+  .app-shell:has(.ticket-page, .inbox-page) :is(.sidebar, .content) {
     height: auto;
     padding: 12px;
   }
 
-  .app-shell:has(.ticket-page) .brand {
+  .app-shell:has(.ticket-page, .inbox-page) .brand {
     margin-bottom: 8px;
   }
 
-  .app-shell:has(.ticket-page) .nav {
+  .app-shell:has(.ticket-page, .inbox-page) .nav {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
+  }
+
+  .content:has(.inbox-page) :is(.topbar, .user-strip) {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .content:has(.inbox-page) .topbar {
+    margin-bottom: 10px;
+  }
+
+  .content:has(.inbox-page) .topbar h1 {
+    margin: 0;
+    font-size: 21px;
+  }
+
+  .content:has(.inbox-page) :is(.topbar p, .status-dot, .current-user span) {
+    display: none;
+  }
+
+  .content:has(.inbox-page) .current-user {
+    min-width: 0;
+    max-width: 140px;
+    overflow-wrap: anywhere;
   }
 }
 

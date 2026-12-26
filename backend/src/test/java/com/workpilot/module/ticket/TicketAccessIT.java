@@ -4,6 +4,7 @@ import com.workpilot.pojo.vo.AuditActor;
 import com.workpilot.mapper.AgentRunMapper;
 import com.workpilot.mapper.AuditLogMapper;
 import com.workpilot.mapper.TicketEventMapper;
+import com.workpilot.mapper.NotificationMapper;
 import com.workpilot.mapper.TicketMapper;
 import com.workpilot.pojo.entity.AgentRun;
 import com.workpilot.mapper.TicketWriteMapper;
@@ -16,6 +17,7 @@ import com.workpilot.pojo.vo.AuthSession;
 import com.workpilot.pojo.vo.TicketDepartment;
 import com.workpilot.pojo.vo.TicketView;
 import com.workpilot.service.impl.AuditLogService;
+import com.workpilot.service.impl.NotificationDispatcher;
 import com.workpilot.service.impl.TicketService;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.mapping.Environment;
@@ -46,6 +48,9 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 /** 显式运行的 MySQL 集成测试。使用 ticket_access_fixture.sql 样例，业务写入逐例回滚。 */
 class TicketAccessIT {
@@ -68,6 +73,7 @@ class TicketAccessIT {
         config.addMapper(TicketMapper.class);
         config.addMapper(TicketEventMapper.class);
         config.addMapper(UserMapper.class);
+        config.addMapper(NotificationMapper.class);
         config.addMapper(AuditLogMapper.class);
         var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
         var manager = new DataSourceTransactionManager(dataSource);
@@ -87,12 +93,14 @@ class TicketAccessIT {
             new TransactionTemplate(manager).executeWithoutResult(status -> {
                 operations.assign(actor, id, operator.userId(), 0L);
                 assertThat(operations.history(operator.userId(), id)).hasSize(1);
+                assertThat(session.getMapper(NotificationMapper.class).dueEvents()).hasSize(1);
                 service.recordTicketFailure(actor, "工单状态更新", 2L,
                         new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN));
                 status.setRollbackOnly();
             });
             assertThat(operations.detail(operator.userId(), id).assigneeId()).isNull();
             assertThat(operations.history(operator.userId(), id)).isEmpty();
+            assertThat(session.getMapper(NotificationMapper.class).dueEvents()).isEmpty();
             assertThat(service.findRecent(10, actor.runId())).extracting(row -> row.result()).containsExactly("DENIED");
         } finally {
             new JdbcTemplate(dataSource).update("DELETE FROM audit_logs WHERE run_id = ?", actor.runId());
@@ -113,6 +121,7 @@ class TicketAccessIT {
         config.addMapper(AgentRunMapper.class);
         config.addMapper(TicketMapper.class);
         config.addMapper(TicketEventMapper.class);
+        config.addMapper(NotificationMapper.class);
         config.addMapper(TicketWriteMapper.class);
         config.addMapper(AuditLogMapper.class);
         sql = new SqlSessionFactoryBuilder().build(config).openSession(false);
@@ -177,6 +186,7 @@ class TicketAccessIT {
         var assignment = new AssignTicketRequest(operator.userId(), 0L);
         assertThat(writes.assign(actor, "assign", id, assignment).version()).isOne();
         assertThat(writes.assign(actor, "assign", id, assignment).version()).isOne();
+        assertThat(sql.getMapper(NotificationMapper.class).dueEvents()).hasSize(1);
         var change = new UpdateTicketStatusRequest("IN_PROGRESS", 1L);
         assertThat(writes.changeStatus(agent, "change", id, change).updated()).isTrue();
         assertThat(writes.changeStatus(agent, "change", id, change).updated()).isTrue();
@@ -245,6 +255,75 @@ class TicketAccessIT {
             jdbc.update("DELETE FROM ticket_events WHERE run_id = ?", actor.runId());
             jdbc.update("DELETE FROM audit_logs WHERE run_id = ?", actor.runId());
             jdbc.update("DELETE FROM tickets WHERE title = ?", key);
+        }
+    }
+
+    /** 验证提交后重启、写信失败回滚、补发去重及已读隔离。无入参和返回值。 */
+    @Test
+    void assignmentDeliverySurvivesRestartAndRetry() {
+        var dataSource = sql.getConfiguration().getEnvironment().getDataSource();
+        var jdbc = new JdbcTemplate(dataSource);
+        var transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        var config = new Configuration(new Environment("outbox", new SpringManagedTransactionFactory(), dataSource));
+        config.setMapUnderscoreToCamelCase(true);
+        config.addMapper(NotificationMapper.class);
+        var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
+        var inbox = session.getMapper(NotificationMapper.class);
+
+        // 先指派再转派，提交后才启动消费者，不依赖工单此时的处理人。
+        var actor = new AuditActor(operator.userId(), operator.username(), -System.nanoTime());
+        Long id = tickets.create(actor, new CreateTicketRequest("通知测试", "仅测试", "HIGH", null));
+        tickets.assign(actor, id, operator.userId(), 0L);
+        tickets.assign(actor, id, operator.userId(), 1L);
+        tickets.assign(actor, id, admin.userId(), 1L);
+        assertThat(inbox.dueEvents()).isEmpty();
+        sql.commit();
+        try {
+            var pending = inbox.dueEvents();
+            assertThat(pending).hasSize(2);
+            long first = pending.getFirst();
+            long second = pending.getLast();
+            // 仅让第一封信插入失败，抢占标记须回滚，第二封仍正常投递。
+            var failing = mock(NotificationMapper.class, delegatesTo(inbox));
+            doThrow(new IllegalStateException("模拟写信失败")).when(failing).deliver(first);
+            new NotificationDispatcher(failing, transactions).dispatch();
+            assertThat(jdbc.queryForObject("""
+                    SELECT attempts FROM notification_outbox
+                    WHERE id = ? AND delivered_at IS NULL AND next_attempt_at > CURRENT_TIMESTAMP
+                    """, Integer.class, first)).isOne();
+            assertThat(inbox.unreadCount(operator.userId())).isZero();
+            assertThat(inbox.inbox(admin.userId(), null, 20)).singleElement().satisfies(message -> {
+                assertThat(message.eventId()).isEqualTo(second);
+                assertThat(message.eventType()).isEqualTo("REASSIGNED");
+            });
+            assertThat(inbox.markRead(operator.userId(), second)).isZero();
+            assertThat(inbox.unreadCount(admin.userId())).isOne();
+
+            // 模拟重试时间已到，在新消费者中补发；重新投递已读通知也不能重置已读时间。
+            jdbc.update("UPDATE notification_outbox SET next_attempt_at = CURRENT_TIMESTAMP WHERE id = ?", first);
+            var restarted = new NotificationDispatcher(inbox, transactions);
+            restarted.dispatch();
+            assertThat(inbox.dueEvents()).isEmpty();
+            assertThat(inbox.claim(first)).isZero();
+            assertThat(inbox.unreadCount(operator.userId())).isOne();
+            assertThat(inbox.markRead(operator.userId(), first)).isOne();
+            assertThat(inbox.markRead(operator.userId(), first)).isZero();
+            inbox.deliver(first);
+            assertThat(inbox.inbox(operator.userId(), null, 20)).singleElement().satisfies(message -> {
+                assertThat(message.ticketId()).isEqualTo(id);
+                assertThat(message.eventType()).isEqualTo("ASSIGNED");
+                assertThat(message.readAt()).isNotNull();
+            });
+            assertThat(inbox.inbox(operator.userId(), first, 20)).isEmpty();
+            assertThat(inbox.markRead(admin.userId(), null)).isOne();
+            assertThat(inbox.unreadCount(admin.userId())).isZero();
+        } finally {
+            // 只有这次独立事务提交的临时工单需要显式清理。
+            jdbc.update("DELETE FROM notifications WHERE ticket_id = ?", id);
+            jdbc.update("DELETE FROM notification_outbox WHERE ticket_id = ?", id);
+            jdbc.update("DELETE FROM ticket_events WHERE ticket_id = ?", id);
+            jdbc.update("DELETE FROM audit_logs WHERE run_id = ?", actor.runId());
+            jdbc.update("DELETE FROM tickets WHERE id = ?", id);
         }
     }
 
@@ -448,6 +527,10 @@ class TicketAccessIT {
         Long id = tickets.list(operator.userId(), null, "[RBAC-D]", null, null).getFirst().id();
         var actor = AuditActor.web(operator);
         tickets.assign(actor, id, operator.userId(), 0L);
+        var inbox = sql.getMapper(NotificationMapper.class);
+        long eventId = inbox.dueEvents().getFirst();
+        inbox.deliver(eventId);
+        assertThat(inbox.unreadCount(operator.userId())).isOne();
         // 在财务部增加一个有处理能力的账号，其他测试不修改初始样例。
         try (var stmt = sql.getConnection().createStatement()) {
             stmt.executeUpdate("""
@@ -465,6 +548,11 @@ class TicketAccessIT {
         assertThat(tickets.detail(viewer.userId(), id).canChangeStatus()).isTrue();
         assertThat(tickets.history(viewer.userId(), id)).hasSize(2);
         assertThatThrownBy(() -> tickets.history(operator.userId(), id)).hasMessageContaining("404");
+        // 旧收件人失去可见权限后，列表、未读数、已读写入同时受限。
+        assertThat(inbox.inbox(operator.userId(), null, 20)).isEmpty();
+        assertThat(inbox.unreadCount(operator.userId())).isZero();
+        assertThat(inbox.markRead(operator.userId(), eventId)).isZero();
+        assertThat(inbox.markRead(operator.userId(), null)).isZero();
         assertThatThrownBy(() -> tickets.assignees(operator.userId(), id)).hasMessageContaining("404");
     }
 

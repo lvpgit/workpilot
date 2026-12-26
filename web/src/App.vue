@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import NotificationInbox from './NotificationInbox.vue'
 import {
   activateDocument,
   activateDocumentVersion,
@@ -16,6 +17,7 @@ import {
   previewAgentRunAttachmentText,
   getAgentRunStatus,
   getDocumentDetail,
+  getUnreadCount,
   getUserAccess,
   importAgentAttachmentToKnowledge,
   importAgentAttachmentSegmentToKnowledge,
@@ -36,6 +38,7 @@ import {
   purgeDocument,
   purgeDocumentVersion,
   clearCurrentSession,
+  readNotification,
   resumeAgentRun,
   retryDocumentVersionIndex,
   setCurrentSession,
@@ -67,13 +70,18 @@ import {
   type TicketAssignee,
   type TicketDepartment,
   type TicketEvent,
+  type TicketNotification,
   type UserAccess
 } from './api'
 
 const CURRENT_USER_STORAGE_KEY = 'workpilot.currentUser'
 const CONVERSATION_ID_STORAGE_KEY = 'workpilot.conversationId'
 
-const activeView = ref<'workspace' | 'knowledge' | 'tickets' | 'audit'>('workspace')
+type View = 'workspace' | 'knowledge' | 'tickets' | 'inbox' | 'audit'
+const activeView = ref<View>('workspace')
+const unreadCount = ref(0)
+let unreadTimer: number | undefined
+let unreadRequest = 0
 const currentUser = ref<CurrentUser | null>(null)
 const access = ref<UserAccess | null>(null)
 const conversationId = ref(localStorage.getItem(CONVERSATION_ID_STORAGE_KEY) || '')
@@ -513,6 +521,7 @@ function runTicketWrite(write: () => Promise<void>) {
 /** 恢复当前账号权限后加载工作台，工单列表在进入工单页时再获取。 */
 async function loadInitialData() {
   if (!await refreshAccess()) return
+  void refreshUnreadCount()
   const [documentData, deletedDocumentData, conversationData] = await Promise.allSettled([
     listDocuments(),
     canCreateDocument() ? listDeletedDocuments() : [],
@@ -542,6 +551,8 @@ function logout() {
   resetConversationState()
   currentUser.value = null
   access.value = null
+  unreadCount.value = 0
+  unreadRequest++
   ticketDepartments.value = []
   handlingDeptId.value = null
   ticketForm.value = { title: '', description: '', priority: 'MEDIUM' }
@@ -586,10 +597,47 @@ function canViewAudit() {
   return hasRole('ADMIN', 'VIEWER')
 }
 
-function switchView(view: 'workspace' | 'knowledge' | 'tickets' | 'audit') {
+/** 在可见页面更新未读数，无入参和返回值；后台刷新不打断聊天或触发全局加载。 */
+async function refreshUnreadCount() {
+  if (document.hidden || !currentUser.value || !canReadTickets()) return
+  // 只接收最新请求，避免已读操作或退出账号后又显示旧角标。
+  const requestId = ++unreadRequest
+  try {
+    const count = await getUnreadCount()
+    if (requestId === unreadRequest) unreadCount.value = count
+  } catch {
+    // 暂时断网时保留上次结果，等待下一轮；401 仍由统一请求入口处理。
+  }
+}
+
+/** 打开通知 notice 对应的工单并定位到处理历史，无返回值。 */
+async function openNotifiedTicket(notice: TicketNotification) {
+  const session = currentUser.value?.sessionId
+  if (!session || loading.value) return
+  await safeRun(async () => {
+    if (!notice.readAt) await readNotification(notice.eventId)
+    if (session !== currentUser.value?.sessionId || activeView.value !== 'inbox') return
+    void refreshUnreadCount()
+    // 工单可能已被再次转派，只展示此刻仍有权查看的记录。
+    await loadTicketPage()
+    if (session !== currentUser.value?.sessionId || activeView.value !== 'inbox') return
+    if (!tickets.value.some(ticket => ticket.id === notice.ticketId)) {
+      throw new Error('这张工单已不存在或你已无权查看。')
+    }
+    activeView.value = 'tickets'
+    await nextTick()
+  })
+  const ticket = tickets.value.find(row => row.id === notice.ticketId)
+  if (session !== currentUser.value?.sessionId || activeView.value !== 'tickets' || !ticket) return
+  toggleTicketPanel(ticket, 'history')
+  document.getElementById(`ticket-${ticket.id}`)?.scrollIntoView({ block: 'center' })
+}
+
+function switchView(view: View) {
   if (view === 'audit' && !canViewAudit()) return
   activeView.value = view
   if (view === 'tickets') safeRun(loadTicketPage)
+  if (view === 'inbox') void refreshUnreadCount()
   if (view === 'audit') refreshAuditLogs('')
 }
 
@@ -1663,6 +1711,7 @@ function pageTitle() {
     workspace: 'Agent 工作台',
     knowledge: '知识库管理',
     tickets: '工单流转',
+    inbox: '站内信',
     audit: '审计日志'
   }
   return titles[activeView.value]
@@ -2234,6 +2283,8 @@ function handleUnauthorized() {
 
 onMounted(() => {
   window.addEventListener('workpilot:unauthorized', handleUnauthorized)
+  document.addEventListener('visibilitychange', refreshUnreadCount)
+  unreadTimer = window.setInterval(refreshUnreadCount, 20000)
 
   const storedUser = readStoredCurrentUser()
   if (!storedUser) return
@@ -2245,6 +2296,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('workpilot:unauthorized', handleUnauthorized)
+  document.removeEventListener('visibilitychange', refreshUnreadCount)
+  window.clearInterval(unreadTimer)
   clearAttachmentPreviewUrls()
 })
 </script>
@@ -2295,6 +2348,13 @@ onUnmounted(() => {
         <button :class="{ active: activeView === 'workspace' }" @click="activeView = 'workspace'">工作台</button>
         <button :class="{ active: activeView === 'knowledge' }" @click="switchView('knowledge')">知识库</button>
         <button :class="{ active: activeView === 'tickets' }" @click="switchView('tickets')">工单</button>
+        <button v-if="canReadTickets()" class="inbox-link" :class="{ active: activeView === 'inbox' }"
+                @click="switchView('inbox')">
+          站内信
+          <span v-if="unreadCount" class="unread-count" :aria-label="`${unreadCount} 条未读`">
+            {{ unreadCount > 99 ? '99+' : unreadCount }}
+          </span>
+        </button>
         <button v-if="canViewAudit()" :class="{ active: activeView === 'audit' }" @click="switchView('audit')">审计日志</button>
       </nav>
       <div v-if="activeView === 'workspace'" class="conversation-rail">
@@ -3021,6 +3081,9 @@ onUnmounted(() => {
         </section>
       </section>
 
+      <NotificationInbox v-if="activeView === 'inbox' && canReadTickets()" :unread-count="unreadCount"
+                         :busy="loading" @open="openNotifiedTicket" @refresh="refreshUnreadCount" />
+
       <section v-if="activeView === 'tickets'" class="ticket-page" :class="{ 'page-grid': canCreateTicket() && canReadTickets() }">
         <form v-if="canCreateTicket()" class="panel form-panel" @submit.prevent="submitTicket">
           <h2>新增工单</h2>
@@ -3076,7 +3139,7 @@ onUnmounted(() => {
                 <td colspan="5" class="muted">{{ loading ? '加载中…' : '暂无可见工单' }}</td>
               </tr>
               <template v-for="ticket in tickets" :key="ticket.id">
-                <tr :class="{ 'ticket-expanded': ticketPanel?.id === ticket.id }">
+                <tr :id="`ticket-${ticket.id}`" :class="{ 'ticket-expanded': ticketPanel?.id === ticket.id }">
                   <td>{{ ticket.title }}<small>#{{ ticket.id }}</small></td>
                   <td>{{ ticket.priority }}</td>
                   <td><span class="status-badge">{{ statusLabel(ticket.status) }}</span></td>

@@ -32,6 +32,21 @@ public interface TicketEventMapper {
                 @Param("type") String type, @Param("before") String before, @Param("after") String after);
 
     /**
+     * 在工单事务内记录本次指派的通知，避免投递时从已变化的工单上重新推断处理人。
+     * @param ticketId 工单编号
+     * @param version 本次变更后的版本
+     * @param type 指派或转派
+     * @param recipientId 新处理人 ID
+     * @return 无
+     */
+    @Insert("""
+            INSERT INTO notification_outbox (ticket_id, ticket_version, event_type, recipient_id)
+            VALUES (#{ticketId}, #{version}, #{type}, #{recipientId})
+            """)
+    void enqueueAssignment(@Param("ticketId") Long ticketId, @Param("version") long version,
+                           @Param("type") String type, @Param("recipientId") Long recipientId);
+
+    /**
      * 查询用户有权阅读的工单历史，不从全局审计表推断业务进度。
      * @param userId 当前用户 ID
      * @param id 工单 ID

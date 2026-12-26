@@ -207,6 +207,16 @@ export interface TicketEvent {
   createdAt: string
 }
 
+/** 个人站内信中的一次有效指派或转派，已读时间为空表示未读。 */
+export interface TicketNotification {
+  eventId: number
+  ticketId: number
+  title: string
+  eventType: 'ASSIGNED' | 'REASSIGNED'
+  createdAt: string
+  readAt: string | null
+}
+
 /** 当前账号创建工单时可选的有效负责部门。 */
 export interface TicketDepartment {
   id: number
@@ -380,7 +390,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const payload = await response.json().catch(() => null)
 
   if (!response.ok) {
-    if (response.status === 401 && typeof window !== 'undefined') {
+    // 后台轮询可能在切换账号后才返回，旧会话的 401 不能让新账号退出。
+    if (response.status === 401 && headers['X-Session-Id'] === authHeaders['X-Session-Id']
+        && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('workpilot:unauthorized'))
     }
     throw new ApiError(payload?.message || `Request failed: ${response.status}`, response.status)
@@ -412,6 +424,26 @@ export function assignTicket(id: number, assigneeId: number, version: number): P
 /** 按工单 id 查询当前可见的历史，返回时间倒序的变更列表。 */
 export function listTicketEvents(id: number): Promise<TicketEvent[]> {
   return request(`/tickets/${id}/events`)
+}
+
+/** 查询当前账号的可见未读数，无入参，返回数量。 */
+export function getUnreadCount(): Promise<number> {
+  return request('/notifications/unread-count')
+}
+
+/** 以 before 为上一页末尾事件编号，返回本页通知和下一页游标，首页不传。 */
+export function listNotifications(before?: number): Promise<{ items: TicketNotification[]; nextBefore: number | null }> {
+  return request(before == null ? '/notifications' : `/notifications?before=${before}`)
+}
+
+/** 将 eventId 对应的个人通知标为已读，返回本次变更条数。 */
+export function readNotification(eventId: number): Promise<number> {
+  return request(`/notifications/${eventId}/read`, { method: 'PATCH' })
+}
+
+/** 标记本人全部可见通知为已读，无入参，返回本次变更条数。 */
+export function readAllNotifications(): Promise<number> {
+  return request('/notifications/read-all', { method: 'PATCH' })
 }
 
 export function submitAgentRun(conversationId: string, message: string): Promise<AgentRunSubmitResponse> {

@@ -252,8 +252,10 @@ public class TicketService {
                 throw new ResponseStatusException(FORBIDDEN, "处理人不可选或工单归属已变化，请核对后重试");
             }
             TicketView after = visibleTicket(actor.userId(), id);
-            events.append(id, actor, transfer ? "REASSIGNED" : "ASSIGNED",
-                    assignmentLabel(before), assignmentLabel(after));
+            // 工单、业务历史和待发通知一起提交。实际投递失败不会撤销已提交的指派。
+            String type = transfer ? "REASSIGNED" : "ASSIGNED";
+            events.append(id, actor, type, assignmentLabel(before), assignmentLabel(after));
+            events.enqueueAssignment(id, after.version(), type, assigneeId);
             auditLogService.recordTicket(actor, action, id, null, "SUCCESS", "已更新工单处理人");
             return after;
         } catch (RuntimeException error) {
